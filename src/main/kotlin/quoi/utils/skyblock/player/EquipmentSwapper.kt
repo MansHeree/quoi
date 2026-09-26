@@ -5,19 +5,17 @@ import quoi.QuoiMod.mc
 import quoi.annotations.Init
 import quoi.api.commands.QuoiCommand
 import quoi.api.commands.internal.GreedyString
-import quoi.utils.ChatUtils
 import quoi.utils.ChatUtils.modMessage
 import quoi.utils.StringUtils.noControlCodes
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
-import quoi.utils.skyblock.player.container.ContainerUtils
-import quoi.utils.skyblock.player.container.task.ContainerTask
+import quoi.utils.skyblock.player.container.menuSettings
+import quoi.utils.skyblock.player.container.task.ContainerManager
 import quoi.utils.skyblock.player.container.task.ContainerTaskResult
 import quoi.utils.skyblock.player.container.task.containerTask
 import quoi.utils.skyblock.player.container.task.item
 
 @Init
 object EquipmentSwapper {
-    private var task: ContainerTask? = null
 
     init {
         QuoiCommand.command.sub("equip") { name: GreedyString ->
@@ -33,7 +31,7 @@ object EquipmentSwapper {
         timeout: Int = 20,
     ): Boolean {
         val player = mc.player ?: return false
-        if (task != null) return false
+        if ((name.isBlank() && itemId == null) || ContainerManager.active) return false
 
         val matches = { stack: ItemStack ->
             !stack.isEmpty && if (itemId != null) stack.skyblockId == itemId
@@ -44,33 +42,20 @@ object EquipmentSwapper {
 
         val newTask = containerTask(
             name = "Equipment",
-            force = fastMode,
-            preventMovement = true,
-            blockInput = blockInput,
-            fastMode = fastMode,
+            settings = menuSettings(blockInput = blockInput, fastMode = fastMode),
         ) {
-            action { ChatUtils.command("stats") }
-            awaitContainer("Stats & Equipment", waitForItems = true, timeout = timeout)
+            openContainer("stats", "Stats & Equipment", timeout = timeout)
 
             quickMove(item(matches).inv, timeout = timeout, failureMessage = "Could not find $name in your inventory.")
-            afterClick { mc.player?.closeContainer() }
+            closeContainer()
 
             awaitContainer("Stats & Equipment", timeout = timeout)
 
             onFinished { result ->
-                if (result is ContainerTaskResult.Failure) {
-                    modMessage("&cFailed to equip $name: ${result.message}")
-                }
-                if (result != ContainerTaskResult.Busy && ContainerUtils.containerId != 0) {
-                    mc.player?.closeContainer()
-                }
-
-                task = null
+                if (result is ContainerTaskResult.Failure) modMessage("&c${result.message}.")
             }
         }
 
-        task = newTask
-        newTask.run()
-        return newTask.result != ContainerTaskResult.Busy
+        return newTask.run().result == null
     }
 }

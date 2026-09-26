@@ -64,8 +64,6 @@
     "accessors.ClientboundMoveEntityPacketAccessor",
     "accessors.RenderSetupAccessor",
     "accessors.RenderTypeAccessor",
-    "accessors.MultiPlayerGameModeAccessor",
-    "accessors.ItemInHandRendererAccessor",
     "accessors.ItemStackLayerRenderStateAccessor"
   ]
 }

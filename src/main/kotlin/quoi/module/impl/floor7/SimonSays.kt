@@ -19,7 +19,7 @@ import quoi.api.events.*
 import quoi.api.events.core.on
 import quoi.api.events.core.Priority
 import quoi.api.skyblock.dungeon.Dungeon
-import quoi.api.skyblock.dungeon.Stage
+import quoi.api.skyblock.dungeon.enums.Stage
 import quoi.api.skyblock.location.Island
 import quoi.api.skyblock.location.invoke
 import quoi.module.Module
@@ -30,11 +30,10 @@ import quoi.utils.EntityUtils
 import quoi.utils.StringUtils
 import quoi.utils.WorldUtils.state
 import quoi.utils.getDirection
+import quoi.utils.skyblock.player.PlayerUtils.rightClick
 import quoi.utils.render.drawFilledBox
 import quoi.utils.skyblock.player.RotationUtils.rotate
 import quoi.utils.skyblock.player.RotationUtils.rotationTask
-import quoi.utils.skyblock.player.PlayerUtils.rightClick
-import quoi.utils.skyblock.player.interact.AuraManager
 import kotlin.math.hypot
 import kotlin.random.Random
 
@@ -227,10 +226,12 @@ object SimonSays : Module(
                 val target = pendingSolverButton
                 if (target != null && active && auto && doingSS && !Dungeon.isDead &&
                     clicks.getOrNull(progress) == target && target.state.block == Blocks.STONE_BUTTON) {
-                    val hit = player.pick(5.0, 1.0f, false) as? BlockHitResult
+                    val hit = mc.hitResult as? BlockHitResult
                     if (hit?.type == HitResult.Type.BLOCK && hit.blockPos == target) {
-                        gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit)
-                        player.swing(InteractionHand.MAIN_HAND)
+                        player.rightClick()
+                        smoothClickInFlight = false
+                        rotationReady = false
+                        return@on
                     }
                 }
                 pendingSolverButton = null
@@ -384,11 +385,14 @@ object SimonSays : Module(
     }
 
     private fun sendStartClick() {
+        val hit = mc.hitResult as? BlockHitResult
+        if (hit == null || hit.type != HitResult.Type.BLOCK || hit.blockPos != startButton) {
+            startTicksRemaining = 1
+            return
+        }
         reset()
-        if (startUsesCrosshair) {
-            pendingStartClick = true
-            player.rightClick()
-        } else clickButton(startButton)
+        pendingStartClick = true
+        player.rightClick()
         startStep++
         startTicksRemaining = startClickDelay
         if (startStep >= startClicks) {
@@ -404,6 +408,10 @@ object SimonSays : Module(
         if (advanceProgress && pendingSolverButton != null) return
 
         val shouldSmooth = auto && smoothRotate && pos != startButton
+        if (!shouldSmooth) {
+            val hit = mc.hitResult as? BlockHitResult ?: return
+            if (hit.type != HitResult.Type.BLOCK || hit.blockPos != pos) return
+        }
         if (!shouldSmooth) lastClickTime = System.currentTimeMillis()
         if (advanceProgress) {
             pendingSolverButton = pos
@@ -420,8 +428,7 @@ object SimonSays : Module(
             aimAtButton(pos) { if (pendingSolverButton == pos) rotationReady = true }
         } else {
             clickedButton = pos
-            AuraManager.interactBlock(pos)
-            player.swing(InteractionHand.MAIN_HAND)
+            player.rightClick()
         }
 
     }
