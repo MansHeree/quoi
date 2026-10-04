@@ -58,6 +58,7 @@ object ModuleManager : EventListener {
             P4PlatformHighlight,
             SimonSays,
             AutoP5,
+            quoi.module.impl.dungeon.autop3.AutoP3,
             TerminalAura,
             TickTimers,
             AutoInvincibility,

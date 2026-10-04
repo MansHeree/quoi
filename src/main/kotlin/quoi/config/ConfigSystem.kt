@@ -33,6 +33,7 @@ object ConfigSystem {
         .registerTypeAdapterFactory(typeAdapter<TriggerAction>())
         .registerTypeAdapterFactory(typeAdapter<TriggerCondition>())
         .registerTypeAdapterFactory(typeAdapter<Trigger>())
+        .registerTypeAdapterFactory(typeAdapter<quoi.module.impl.dungeon.autop3.rings.P3Action>())
         .registerTypeAdapterFactory(routeNodeAdapter<RouteNode>(RouteRegistry._nodeTypes))
         .registerTypeAdapterFactory(routeNodeAdapter<RouteAwait>(RouteRegistry.awaitTypes))
         .setPrettyPrinting()

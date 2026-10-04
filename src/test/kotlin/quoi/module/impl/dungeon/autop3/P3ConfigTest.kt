@@ -1,0 +1,40 @@
+package quoi.module.impl.dungeon.autop3
+
+import com.google.gson.GsonBuilder
+import com.google.gson.reflect.TypeToken
+import kotlin.test.*
+import quoi.config.typeAdapter
+import quoi.config.typedEntries
+import quoi.module.impl.dungeon.autop3.rings.*
+
+class P3ConfigTest {
+    private val gson = GsonBuilder().registerTypeAdapterFactory(typeAdapter<P3Action>()).create()
+    private val listType = object : TypeToken<List<P3Ring>>() {}.type
+
+    @Test
+    fun everyActionSurvivesSaveAndReload() {
+        val originals = typedEntries<P3Action>().map { (_, create) -> P3Ring(1.0, 2.0, 3.0, create()) }
+        assertEquals(12, originals.size)
+        val restored: List<P3Ring> = gson.fromJson(gson.toJson(originals, listType), listType)
+        assertEquals(originals.map { it.action::class }, restored.map { it.action::class })
+    }
+
+    @Test
+    fun anglesItemsAndTriggerOptionsSurviveReload() {
+        val ring = P3Ring(12.0, 34.0, 56.0, UseAction(125f, -32f, "ASPECT_OF_THE_VOID"),
+            listOf(RotateAction(-90f, 20f)), radius = 1.25, delay = 150, trigger = true, termclose = true)
+        ring.setActive()
+        ring.setTriggered()
+        val restored: List<P3Ring> = gson.fromJson(gson.toJson(listOf(ring), listType), listType)
+        val copy = restored.single()
+        val action = assertIs<UseAction>(copy.action)
+        assertEquals(125f, action.yaw)
+        assertEquals(-32f, action.pitch)
+        assertEquals("ASPECT_OF_THE_VOID", action.item)
+        assertEquals(-90f, assertIs<RotateAction>(copy.subActions.single()).yaw)
+        assertEquals(1.25, copy.radius)
+        assertEquals(150, copy.delay)
+        assertTrue(copy.trigger && copy.termclose)
+        assertFalse(copy.active || copy.triggered)
+    }
+}
