@@ -225,8 +225,12 @@ object SimonSays : Module(
 
             val next = clicks.getOrNull(progress)
             if (rotationMode.selected != RotationAnimation.Mode.None) {
-                val target = if (!doneFirst && startClicks > 1) clicks.getOrNull(1) else next ?: clicks.firstOrNull()
-                if (target != null) aimAtButton(target)
+                val target = when {
+                    clicks.size >= 5 && progress >= clicks.size -> null
+                    !doneFirst && startClicks > 1 -> clicks.getOrNull(1)
+                    else -> next ?: clicks.firstOrNull()
+                }
+                if (target != null) aimAtButton(target) else aim = null
             } else aim = null
 
             val waitReason = when {
