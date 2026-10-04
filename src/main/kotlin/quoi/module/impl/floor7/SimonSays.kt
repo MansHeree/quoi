@@ -50,7 +50,6 @@ object SimonSays : Module(
     private val thirdCol by colourPicker("Third colour", Colour.RED.withAlpha(0.5f), allowAlpha = true).childOf(::solver)
 
     private val auto by switch("Auto")
-    private val delay by slider("Delay", 200, 50, 500, 10, "Minimum time between clicks. Smooth rotation can run during this cooldown.", unit = "ms").childOf(::auto)
     private val startClicks by slider("Start Clicks", 3, 1, 10, 1, "Number of clicks sent to start the device.").childOf(::auto)
     private val startDelay by slider("Start delay", 150, 50, 1250, 10, "Minimum time between start clicks.", unit = "ms").childOf(::auto)
     private val rotationMode by selector("Rotation mode", RotationAnimation.Mode.None, desc = "None clicks without turning. Natural varies movement; Curve follows a smooth timed turn.").childOf(::auto)
@@ -58,6 +57,9 @@ object SimonSays : Module(
     private val announceTime by switch("Announce time", desc = "Announces device completion time in party chat")
 
     private var lastClickTime = 0L
+    @Volatile private var serverTick = 0
+    private var lastSolutionClickTick: Int? = null
+    private var lastWaitReason: String? = null
     private var progress = 0
     private var doneFirst = false
     private var doingSS = false
@@ -78,12 +80,13 @@ object SimonSays : Module(
     private var lastRotationLog = 0L
 
     private inline fun trace(event: String, details: () -> String = { "" }) {
-        if (diagnosticLogging) logger.info("[SimonSaysDiag] {} | {} | start={}/{} doing={} progress={}/{} first={} pending={} aim={} ready={}",
+        if (diagnosticLogging) logger.info("[SimonSaysDiag] t=${System.currentTimeMillis()} {} | {} | start={}/{} doing={} progress={}/{} first={} pending={} aim={} ready={}",
             event, details(), startActive, startStep, doingSS, progress, clicks.size, doneFirst,
             pendingClick?.pos, aim?.pos, aim?.ready)
     }
 
     init {
+        on<TickEvent.Server> { serverTick = ticks }
         on<WorldEvent.Change> { fullReset("world-change") }
 
         on<DungeonEvent.PhaseComplete> { trace("phase-complete"); start(usingCrosshair = true) }
@@ -106,6 +109,7 @@ object SimonSays : Module(
                     return@on
                 }
                 if (clicks.getOrNull(progress) == target) progress++
+                lastSolutionClickTick = serverTick
                 aim = null
             }
             if (startActive || packet.hitResult.blockPos != startButton) return@on
@@ -159,7 +163,7 @@ object SimonSays : Module(
                     val i = clicks.indexOf(pos)
                     if (i != -1) {
                         progress = i + 1
-                        trace("server-button-powered") { "pos=$pos index=$i" }
+                        trace("button-powered-observed") { "pos=$pos index=$i; may be local prediction, not server confirmation" }
                     }
                 }
             }
@@ -168,7 +172,7 @@ object SimonSays : Module(
         on<TickEvent.Start> {
             if (diagnosticLogging && (startActive || doingSS) && System.currentTimeMillis() - lastTickLog >= 500) {
                 lastTickLog = System.currentTimeMillis()
-                trace("tick") { "dead=${Dungeon.isDead} distanceSq=${player.distanceToSqr(startButton.center)} auto=$auto mode=${rotationMode.selected} delay=$delay startDelay=$startDelay rotationTime=$rotationTime next=${clicks.getOrNull(progress)} hit=${mc.hitResult} sinceClickMs=${lastTickLog - lastClickTime} sequence=$clicks" }
+                trace("tick") { "dead=${Dungeon.isDead} distanceSq=${player.distanceToSqr(startButton.center)} auto=$auto mode=${rotationMode.selected} serverTick=$serverTick lastSolutionTick=$lastSolutionClickTick startDelay=$startDelay rotationTime=$rotationTime next=${clicks.getOrNull(progress)} hit=${mc.hitResult} sinceClickMs=${lastTickLog - lastClickTime} sequence=$clicks" }
             }
             if (startActive) {
                 if (Dungeon.isDead || player.distanceToSqr(startButton.center) > 25 ||
@@ -224,23 +228,39 @@ object SimonSays : Module(
                 if (target != null) aimAtButton(target)
             } else aim = null
 
-            if (!canClick || next == null || next.state.block != Blocks.STONE_BUTTON || now - lastClickTime < delay) return@on
+            val waitReason = when {
+                !canClick -> "sequence-not-ready"
+                next == null -> "sequence-exhausted"
+                next.state.block != Blocks.STONE_BUTTON -> "button-not-present"
+                lastSolutionClickTick?.let { serverTick - it < 3 } == true -> "server-tick-cooldown"
+                else -> null
+            }
+            if (waitReason != null) {
+                logWait(waitReason)
+                return@on
+            }
+            if (next == null) return@on
             if (rotationMode.selected != RotationAnimation.Mode.None) {
-                if (aim?.pos != next || aim?.ready != true) return@on
+                // Like Noamm's triggerbot, the actual hit decides readiness, not the animation duration.
                 val hit = player.pick(5.0, 1.0f, false) as? BlockHitResult
                 if (hit?.type != HitResult.Type.BLOCK || hit.blockPos != next) {
-                    trace("raycast-mismatch") { "expected=$next actual=$hit yaw=${player.yRot} pitch=${player.xRot}" }
-                    aim = null
+                    logWait("crosshair-not-on-next-button")
                     return@on
                 }
+                logWait(null)
                 pendingClick = PendingClick(next, now)
                 trace("rotated-click") { "pos=$next hit=$hit" }
                 val result = gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit)
                 trace("local-interaction-result") { "$result" }
                 player.swing(InteractionHand.MAIN_HAND)
             } else {
+                logWait(null)
                 pendingClick = PendingClick(next, now)
                 clickButton(next)
+            }
+            // useItemOn posts the outgoing packet synchronously; begin the next turn now.
+            if (pendingClick == null && rotationMode.selected != RotationAnimation.Mode.None) {
+                clicks.getOrNull(progress)?.let { aimAtButton(it) }
             }
         }
 
@@ -284,8 +304,16 @@ object SimonSays : Module(
         }
     }
 
+    private fun logWait(reason: String?) {
+        if (reason == lastWaitReason) return
+        lastWaitReason = reason
+        trace("click-gate") { "reason=${reason ?: "ready"} serverTick=$serverTick lastClickTick=$lastSolutionClickTick next=${clicks.getOrNull(progress)} aimReady=${aim?.ready}" }
+    }
+
     private fun fullReset(reason: String = "unspecified") {
         trace("full-reset") { reason }
+        lastSolutionClickTick = null
+        lastWaitReason = null
         startActive = false
         startStep = 0
         nextStartClickAt = 0L
