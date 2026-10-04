@@ -80,6 +80,7 @@ repositories {
 }
 
 dependencies {
+    testImplementation(kotlin("test"))
     minecraft("com.mojang:minecraft:$mcVersion")
 
     implementation("net.fabricmc:fabric-loader:${property("loader_version")}")

@@ -54,6 +54,7 @@ object SimonSays : Module(
     private val startDelay by slider("Start delay", 150, 50, 1250, 10, "Minimum time between start clicks.", unit = "ms").childOf(::auto)
     private val rotationMode by selector("Rotation mode", RotationAnimation.Mode.None, desc = "None clicks without turning. Natural varies movement; Curve follows a smooth timed turn.").childOf(::auto)
     private val rotationTime by slider("Rotation time", 180, 50, 500, 10, "Base turn duration. Larger turns take longer; natural movement varies.", unit = "ms").childOf(::rotationMode) { it.selected != RotationAnimation.Mode.None }
+    private val maxTurnSpeed by slider("Max turn speed", 180, 60, 540, 10, "Caps camera speed during Simon Says. Lower values make turns slower; clicking still happens as soon as the button is under the crosshair.", unit = "deg/s").childOf(::rotationMode) { it.selected != RotationAnimation.Mode.None }
     private val announceTime by switch("Announce time", desc = "Announces device completion time in party chat")
 
     private var lastClickTime = 0L
@@ -241,15 +242,10 @@ object SimonSays : Module(
             }
             if (next == null) return@on
             if (rotationMode.selected != RotationAnimation.Mode.None) {
-                // The cooldown runs between clicks; it must not bypass a still-running turn.
-                if (aim?.pos != next || aim?.ready != true) {
-                    logWait("rotation-not-finished")
-                    return@on
-                }
+                // Click on the first eligible tick that actually hits the expected button.
                 val hit = player.pick(5.0, 1.0f, false) as? BlockHitResult
                 if (hit?.type != HitResult.Type.BLOCK || hit.blockPos != next) {
                     logWait("crosshair-not-on-next-button")
-                    aim = null
                     return@on
                 }
                 logWait(null)
@@ -262,6 +258,9 @@ object SimonSays : Module(
                 logWait(null)
                 pendingClick = PendingClick(next, now)
                 clickButton(next)
+            }
+            if (pendingClick == null && rotationMode.selected != RotationAnimation.Mode.None) {
+                clicks.getOrNull(progress)?.let { aimAtButton(it) }
             }
         }
 
@@ -384,6 +383,7 @@ object SimonSays : Module(
 
         val rotatingPlayer = player
         val motion = RotationAnimation(player.yRot.toDouble(), player.xRot.toDouble(), rotationTime, target.mode)
+        val limiter = SimonSaysTurnLimiter(maxTurnSpeed.toDouble())
 
         rotationTask {
             if (aim !== target || mc.player !== rotatingPlayer || !active || !auto ||
@@ -394,11 +394,12 @@ object SimonSays : Module(
             }
             val direction = getDirection(target.point)
             val step = motion.sample(direction.yaw.toDouble(), direction.pitch.toDouble(), mc.options.sensitivity().get())
-            rotate(step.yaw, step.pitch)
-            target.ready = step.finished
-            if (diagnosticLogging && (step.finished || System.currentTimeMillis() - lastRotationLog >= 250)) {
+            val limited = limiter.sample(yRot.toDouble(), xRot.toDouble(), step.yaw, step.pitch, System.nanoTime() / 1_000_000)
+            rotate(limited.yaw, limited.pitch)
+            target.ready = step.finished && limited.caughtUp
+            if (diagnosticLogging && (target.ready || System.currentTimeMillis() - lastRotationLog >= 250)) {
                 lastRotationLog = System.currentTimeMillis()
-                trace("rotation-sample") { "pos=$pos wantedYaw=${direction.yaw} wantedPitch=${direction.pitch} yaw=${step.yaw} pitch=${step.pitch} finished=${step.finished} ageMs=${lastRotationLog - target.startedAt}" }
+                trace("rotation-sample") { "pos=$pos wantedYaw=${direction.yaw} wantedPitch=${direction.pitch} yaw=${limited.yaw} pitch=${limited.pitch} finished=${target.ready} animationFinished=${step.finished} maxTurnSpeed=$maxTurnSpeed ageMs=${lastRotationLog - target.startedAt}" }
             }
             target.ready
         }
