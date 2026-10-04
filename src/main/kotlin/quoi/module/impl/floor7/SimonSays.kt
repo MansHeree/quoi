@@ -280,11 +280,13 @@ object SimonSays : Module(
                     if ("Device" in name) active = true
                 }
 
-                if (finished) {
+                val boardCleared = clicks.size == 5 && clicks.all { it.state.isAir }
+                val clearedFinalRound = SimonSaysCompletion.clearedFinalRound(progress, clicks.size, boardCleared)
+                if (finished || clearedFinalRound) {
                     val time = StringUtils.formatTime(System.currentTimeMillis() - startTime)
                     modMessage("Simon Says took $time")
                     if (announceTime) ChatUtils.command("pc Simon Says took $time")
-                    trace("completed") { "elapsed=$time" }
+                    trace("completed") { "elapsed=$time source=${if (finished) "device-active-label" else "final-board-cleared"} announce=$announceTime" }
                     fullReset("completed")
                 } else if (!active) fullReset("device-label-missing")
             }
