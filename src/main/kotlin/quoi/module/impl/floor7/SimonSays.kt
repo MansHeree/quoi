@@ -241,10 +241,15 @@ object SimonSays : Module(
             }
             if (next == null) return@on
             if (rotationMode.selected != RotationAnimation.Mode.None) {
-                // Like Noamm's triggerbot, the actual hit decides readiness, not the animation duration.
+                // The cooldown runs between clicks; it must not bypass a still-running turn.
+                if (aim?.pos != next || aim?.ready != true) {
+                    logWait("rotation-not-finished")
+                    return@on
+                }
                 val hit = player.pick(5.0, 1.0f, false) as? BlockHitResult
                 if (hit?.type != HitResult.Type.BLOCK || hit.blockPos != next) {
                     logWait("crosshair-not-on-next-button")
+                    aim = null
                     return@on
                 }
                 logWait(null)
@@ -257,10 +262,6 @@ object SimonSays : Module(
                 logWait(null)
                 pendingClick = PendingClick(next, now)
                 clickButton(next)
-            }
-            // useItemOn posts the outgoing packet synchronously; begin the next turn now.
-            if (pendingClick == null && rotationMode.selected != RotationAnimation.Mode.None) {
-                clicks.getOrNull(progress)?.let { aimAtButton(it) }
             }
         }
 
