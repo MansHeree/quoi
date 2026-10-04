@@ -1,5 +1,6 @@
 package quoi.api.skyblock.dungeon.odonscanning
 
+import kotlin.jvm.optionals.getOrNull
 import net.minecraft.client.gui.components.PlayerFaceExtractor
 import net.minecraft.network.protocol.game.ClientboundMapItemDataPacket
 import net.minecraft.resources.Identifier
@@ -39,12 +40,12 @@ import quoi.api.skyblock.dungeon.Dungeon.floor
 import quoi.api.skyblock.dungeon.odonscanning.tiles.OdonDoor
 import quoi.api.skyblock.dungeon.odonscanning.tiles.OdonRoom
 import quoi.api.skyblock.dungeon.odonscanning.tiles.RoomType
-import quoi.module.impl.dungeon.autoclear.impl.InteractiveMap
-import quoi.module.impl.dungeon.DungeonMap
-import quoi.utils.StringUtils.width
 import quoi.api.vec.Vec2i
+import quoi.module.impl.dungeon.DungeonMap
+import quoi.module.impl.dungeon.autoclear.impl.InteractiveMap
 import quoi.module.impl.dungeon.autoclear.pathToDoor
 import quoi.module.impl.dungeon.autoclear.pathToRoom
+import quoi.utils.StringUtils.width
 import quoi.utils.equalsOneOf
 import quoi.utils.level
 import quoi.utils.rad
@@ -55,7 +56,6 @@ import quoi.utils.ui.rendering.Font
 import quoi.utils.ui.rendering.NVGRenderer
 import quoi.utils.ui.rendering.NVGRenderer.defaultFont
 import quoi.utils.ui.watch
-import kotlin.jvm.optionals.getOrNull
 
 object MapRenderer {
 
@@ -214,7 +214,9 @@ object MapRenderer {
                                     if (border) {
                                         ctx.rect(w - t / 2, h - t / 2, w + t.toInt(), h + t.toInt(), col.rgb)
                                     }
+                                    //$ map_player_face {
                                     PlayerFaceExtractor.extractRenderState(ctx, it, w, h, w)
+                                    //$}
                                 } ?: ctx.drawImage(WHITE_MARKER, 0, 0, w, h)
                                 else -> ctx.drawImage(WHITE_MARKER, 0, 0, w, h)
                             }
@@ -267,7 +269,6 @@ object MapRenderer {
             // l corner: 2 connections, not a line, not a part of 2x2
             listOf(n, s, w, e).count { c -> c } == 2 && !long && !twoByTwo
         }.map { it.placement }.toSet()
-
 
         components.forEach { comp ->
 
@@ -451,7 +452,6 @@ object MapRenderer {
         val halfTile = halfRoom + 2
         val centreX = startCoords!!.x + halfRoom
         val centreZ = startCoords!!.z + halfRoom
-
 
         for (x in 0..10) {
             for (z in 0..10) {

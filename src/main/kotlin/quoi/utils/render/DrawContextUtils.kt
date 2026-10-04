@@ -1,10 +1,8 @@
 package quoi.utils.render
 
-import quoi.QuoiMod.mc
-import quoi.api.colour.Colour
-import quoi.utils.ChatUtils.literal
-import quoi.utils.rad
-import quoi.utils.ui.data.Gradient
+import java.util.Optional
+import java.util.UUID
+import kotlin.math.*
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.PlayerFaceExtractor
 import net.minecraft.client.renderer.RenderPipelines
@@ -15,16 +13,18 @@ import net.minecraft.client.resources.DefaultPlayerSkin
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.util.FormattedCharSequence
-import net.minecraft.util.Mth.wrapDegrees
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.player.PlayerSkin
 import org.joml.Matrix3x2f
 import org.joml.Quaternionf
 import org.joml.Vector3f
+import quoi.QuoiMod.mc
+import quoi.api.colour.Colour
+import quoi.utils.ChatUtils.literal
 import quoi.utils.connection
-import java.util.Optional
-import java.util.UUID
-import kotlin.math.*
+import quoi.utils.rad
+import quoi.utils.ui.data.Gradient
+import net.minecraft.util.Mth.wrapDegrees
 
 object DrawContextUtils {
 
@@ -190,10 +190,12 @@ object DrawContextUtils {
             if (skin.body.texturePath() != defaultSkin.body.texturePath()) textureCache[uuid] = skin
             skin
         }
+        //$ player_face {
         withMatrix {
             pose().rotate(180f.rad)
             PlayerFaceExtractor.extractRenderState(this, textures, x, y, size)
         }
+        //$}
     }
 
     fun GuiGraphicsExtractor.drawImage(image: Identifier, x: Int, y: Int, width: Int, height: Int) {

@@ -1,6 +1,7 @@
 package quoi.module.impl.mining
 
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
+import kotlin.math.sqrt
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityType
@@ -30,7 +31,6 @@ import quoi.utils.render.drawText
 import quoi.utils.skyblock.item.ItemUtils.extraAttributes
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.vec3
-import kotlin.math.sqrt
 
 object MineshaftESP : Module(
     "Mineshaft ESP",
@@ -115,8 +115,8 @@ object MineshaftESP : Module(
             if (!hideLootedCorpses) return@on
             val type = CorpseType.entries.firstOrNull { unformatted.trim() == "${it.name} CORPSE LOOT!" } ?: return@on
             val looted = waypoints.asSequence()
-                .filter { (pos, corpseType) -> corpseType == type && player.distanceToSqr(pos.center) <= 25.0 }
-                .minByOrNull { (pos, _) -> player.distanceToSqr(pos.center) }
+                .filter { (pos, corpseType) -> corpseType == type && player.distanceToSqr(pos.vec3.add(0.5, 0.5, 0.5)) <= 25.0 }
+                .minByOrNull { (pos, _) -> player.distanceToSqr(pos.vec3.add(0.5, 0.5, 0.5)) }
                 ?.key
                 ?: return@on
 
@@ -169,7 +169,9 @@ object MineshaftESP : Module(
     private val Entity.espType: MineshaftMob?
         get() = when {
             !isAlive -> null
+            //$ wolf_entity_type {
             type == EntityType.WOLF -> MineshaftMob.GLACITE_MUTT
+            //$}
             this is Player -> MineshaftMob.fromName(cleanName)
             else -> null
         }

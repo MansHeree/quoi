@@ -10,6 +10,7 @@ import kotlinx.serialization.json.put
 import net.minecraft.ChatFormatting
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.Style
+import net.minecraft.network.chat.TextColor
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
@@ -289,12 +290,14 @@ object PetUtils : EventListener, Shortcuts {
 
     private val Style.petRarity: PetRarity
         get() = when (color?.value) {
+            //$ pet_rarity_colors {
             ChatFormatting.WHITE.color -> PetRarity.COMMON
             ChatFormatting.GREEN.color -> PetRarity.UNCOMMON
             ChatFormatting.BLUE.color -> PetRarity.RARE
             ChatFormatting.DARK_PURPLE.color -> PetRarity.EPIC
             ChatFormatting.GOLD.color -> PetRarity.LEGENDARY
             ChatFormatting.LIGHT_PURPLE.color -> PetRarity.MYTHIC
+            //$}
             else -> PetRarity.UNKNOWN
         }
 

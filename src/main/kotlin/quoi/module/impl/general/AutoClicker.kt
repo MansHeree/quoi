@@ -1,5 +1,7 @@
 package quoi.module.impl.general
 
+import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.*
 import quoi.QuoiMod.scope
 import quoi.api.events.MouseEvent
@@ -19,8 +21,6 @@ import quoi.utils.skyblock.item.ItemUtils.skyblockUuid
 import quoi.utils.skyblock.player.PlayerUtils.isLookingAtBreakable
 import quoi.utils.skyblock.player.PlayerUtils.leftClick
 import quoi.utils.skyblock.player.PlayerUtils.rightClick
-import kotlin.random.Random
-import kotlin.time.Duration.Companion.milliseconds
 
 // https://github.com/Noamm9/CatgirlAddons/blob/main/src/main/kotlin/catgirlroutes/module/impl/misc/AutoClicker.kt
 object AutoClicker: Module(

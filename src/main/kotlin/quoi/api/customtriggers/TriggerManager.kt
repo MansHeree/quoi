@@ -1,5 +1,6 @@
 package quoi.api.customtriggers
 
+import java.io.File
 import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import quoi.QuoiMod.logger
@@ -7,14 +8,13 @@ import quoi.QuoiMod.mc
 import quoi.api.customtriggers.actions.TriggerAction
 import quoi.api.customtriggers.conditions.TriggerCondition
 import quoi.api.customtriggers.triggers.Trigger
-import quoi.api.skyblock.location.Location
 import quoi.api.events.*
 import quoi.api.events.core.EventListener
 import quoi.api.events.core.on
+import quoi.api.skyblock.location.Location
 import quoi.config.ConfigMap
 import quoi.config.ConfigSystem
 import quoi.config.configPath
-import java.io.File
 import quoi.config.typedEntries
 import quoi.module.impl.misc.CustomTriggers
 import quoi.utils.ChatUtils.modMessage

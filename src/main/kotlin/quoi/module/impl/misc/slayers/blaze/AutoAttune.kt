@@ -1,6 +1,5 @@
 package quoi.module.impl.misc.slayers.blaze
 
-import net.minecraft.network.protocol.game.ServerboundSwingPacket
 import net.minecraft.world.InteractionHand
 import quoi.api.events.ChatEvent
 import quoi.api.events.PacketEvent
@@ -14,13 +13,18 @@ import quoi.utils.StringUtils.noControlCodes
 import quoi.utils.skyblock.item.ItemUtils.lore
 import quoi.utils.skyblock.player.PlayerUtils.rightClick
 import quoi.utils.skyblock.player.SwapManager
+//$ punch_packet_import {
+import net.minecraft.network.protocol.game.ServerboundSwingPacket
+//$}
 
 object AutoAttune : ToggleableGroup(BlazeSlayer, "Auto attune") {
     private var lastSwap = -1L
 
     init {
+        //$ punch_packet_event {
         on<PacketEvent.Sent, ServerboundSwingPacket> {
             if (packet.hand != InteractionHand.MAIN_HAND) return@on
+        //$}
             if (System.currentTimeMillis() - lastSwap < 400L) return@on
             if (BlazeSlayer.attune == null) return@on
 

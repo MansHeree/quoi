@@ -1,5 +1,6 @@
 package quoi.api.abobaui.elements
 
+import kotlin.experimental.ExperimentalTypeInference
 import quoi.api.abobaui.AbobaUI
 import quoi.api.abobaui.constraints.Constraint
 import quoi.api.abobaui.constraints.Constraints
@@ -18,7 +19,6 @@ import quoi.api.abobaui.transforms.Transform
 import quoi.api.colour.Colour
 import quoi.utils.render.DrawContextUtils.pushScissor
 import quoi.utils.ui.rendering.NVGRenderer
-import kotlin.experimental.ExperimentalTypeInference
 
 abstract class Element(
     val constraints: Constraints,

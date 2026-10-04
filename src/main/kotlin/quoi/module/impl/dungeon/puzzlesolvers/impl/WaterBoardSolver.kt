@@ -3,11 +3,9 @@ package quoi.module.impl.dungeon.puzzlesolvers.impl
 import com.google.gson.JsonObject
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
+import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket
 import net.minecraft.world.InteractionHand
-import net.minecraft.world.InteractionResult
 import net.minecraft.world.level.block.Blocks
-import net.minecraft.world.phys.BlockHitResult
-import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import quoi.api.colour.Colour
 import quoi.api.events.*
@@ -89,18 +87,18 @@ object WaterBoardSolver : SettingGroup(PuzzleSolvers, "Water board"), Reposition
             }
         }
 
-        on<UseItemOnPostEvent> {
+        on<PacketEvent.Sent, ServerboundUseItemOnPacket> {
             if (!solver && !auto && !triggerbot) return@on
-            if (hand == InteractionHand.OFF_HAND || interactionResult != InteractionResult.SUCCESS) return@on
+            if (packet.hand == InteractionHand.OFF_HAND) return@on
             if (solutions.isEmpty()) return@on
-            LeverBlock.entries.find { it.leverPos == hitResult.blockPos }?.let {
+            LeverBlock.entries.find { it.leverPos == packet.hitResult.blockPos }?.let {
                 if (it == LeverBlock.WATER && openedWaterTicks == -1) openedWaterTicks = tickCounter
                 it.i++
             }
         }
 
         on<TickEvent.Server> {
-            if (solver || auto || triggerbot) mc.execute { tickCounter++ }
+            if (solver || auto || triggerbot) tickCounter++
         }
 
         on<TickEvent.End> {
@@ -108,7 +106,7 @@ object WaterBoardSolver : SettingGroup(PuzzleSolvers, "Water board"), Reposition
             if (ClearExecutor.active) return@on
             val room = Dungeon.currentRoom ?: return@on
             if (patternIdentifier == -1 || solutions.isEmpty()) return@on
-            if (player.y != 59.0 || mc.screen != null || atChest) return@on
+            if (player.y != 59.0 || PuzzleSolvers.screenBlocksAuto || atChest) return@on
 
             repositionTicker?.let {
                 if (it.tick()) Scheduler.scheduleTask {
@@ -145,13 +143,10 @@ object WaterBoardSolver : SettingGroup(PuzzleSolvers, "Water board"), Reposition
         }
 
         on<TickEvent.End> {
-            if (!triggerbot || mc.screen != null) return@on
+            if (!triggerbot || auto) return@on
             if (patternIdentifier == -1 || solutions.isEmpty()) return@on
 
             val (lever, time) = solutionList.firstOrNull() ?: return@on
-            val hitResult = mc.hitResult as? BlockHitResult ?: return@on
-            if (hitResult.type != HitResult.Type.BLOCK || hitResult.blockPos != lever.leverPos) return@on
-
             val remaining = openedWaterTicks - tickCounter + time * 20
             val water = lever == LeverBlock.WATER
             if (!(water && (openedWaterTicks == -1 || remaining <= 0)) && !(!water && remaining <= 0)) return@on
@@ -159,11 +154,7 @@ object WaterBoardSolver : SettingGroup(PuzzleSolvers, "Water board"), Reposition
             val now = System.currentTimeMillis()
             if (now - lastClick < triggerbotDelay) return@on
 
-            val result = mc.gameMode?.useItemOn(player, InteractionHand.MAIN_HAND, hitResult) ?: return@on
-            if (!result.consumesAction()) return@on
-
-            player.swing(InteractionHand.MAIN_HAND)
-            lastClick = now
+            if (PuzzleSolvers.triggerBlock(lever.leverPos)) lastClick = now
         }
 
         on<WorldEvent.Change> {
@@ -174,7 +165,7 @@ object WaterBoardSolver : SettingGroup(PuzzleSolvers, "Water board"), Reposition
     override fun shouldHandle(event: Event): Boolean {
         if (!super.shouldHandle(event)) return false
 
-        if (event is DungeonEvent.Room.Enter) return true
+        if (event is DungeonEvent.Room.Enter || event is WorldEvent.Change) return true
 
         return Dungeon.currentRoom?.name == "Water Board"
     }

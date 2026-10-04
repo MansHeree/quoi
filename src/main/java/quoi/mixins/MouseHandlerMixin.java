@@ -1,20 +1,21 @@
 package quoi.mixins;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import net.minecraft.client.gui.screens.inventory.ContainerScreen;
-import org.objectweb.asm.Opcodes;
-import org.spongepowered.asm.mixin.Shadow;
-import quoi.api.events.MouseEvent;
-import quoi.module.impl.general.chat.impl.ChatPeek;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.client.input.MouseButtonInfo;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import quoi.api.events.MouseEvent;
+import quoi.api.input.CatMouse;
 import quoi.module.impl.general.Tweaks;
+import quoi.module.impl.general.chat.impl.ChatPeek;
 
 @Mixin(MouseHandler.class)
 public class MouseHandlerMixin {
@@ -60,7 +61,9 @@ public class MouseHandlerMixin {
             at = @At("HEAD"),
             cancellable = true
     )
+    //$ mouse_move_handler {
     private void onMouseMove(long window, double mx, double my, CallbackInfo ci) {
+    //$}
         if (checkShit(window)) return;
         if (new MouseEvent.Move(mx, my).post()) {
             this.xpos = mx;
@@ -97,7 +100,9 @@ public class MouseHandlerMixin {
     @Inject(method = "releaseMouse", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;getWindow()Lcom/mojang/blaze3d/platform/Window;"))
     private void odin$correctCursorPosition(CallbackInfo ci) {
         if (Minecraft.getInstance().screen instanceof ContainerScreen && Tweaks.shouldHookMouse()) {
+            //$ release_mouse {
             InputConstants.grabOrReleaseMouse(Minecraft.getInstance().getWindow(), InputConstants.CURSOR_NORMAL, this.beforeX, this.beforeY);
+            //$}
             this.xpos = this.beforeX;
             this.ypos = this.beforeY;
         }

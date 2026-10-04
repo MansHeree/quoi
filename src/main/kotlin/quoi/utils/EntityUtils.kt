@@ -1,20 +1,20 @@
 package quoi.utils
 
-import quoi.QuoiMod.mc
-import quoi.api.colour.Colour
+import kotlin.math.sqrt
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.player.Player
-import net.minecraft.world.level.ClipContext
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
+import quoi.QuoiMod.mc
 import quoi.annotations.Init
+import quoi.api.colour.Colour
 import quoi.utils.skyblock.player.PlayerUtils.eyePosition
-import kotlin.math.sqrt
 
 @Init
 object EntityUtils {
@@ -36,7 +36,6 @@ object EntityUtils {
 
     inline val Entity.interpolatedBox: AABB
         get() = boundingBox.move(renderX - x, renderY - y, renderZ - z)
-
 
     inline val Entity.distanceToCamera: Double get() {
         val cameraPos = mc.gameRenderer.mainCamera.position()

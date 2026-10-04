@@ -1,5 +1,7 @@
 package quoi.module.impl.render.clickgui
 
+import com.mojang.blaze3d.Blaze3D
+import java.net.URI
 import net.minecraft.util.Util
 import quoi.annotations.AlwaysActive
 import quoi.annotations.Internal
@@ -65,8 +67,8 @@ import quoi.utils.ui.elements.themedInput
 import quoi.utils.ui.hud.HudManager
 import quoi.utils.ui.onHover
 import quoi.utils.ui.rendering.NVGRenderer
+import quoi.utils.ui.rendering.NVGRenderer.defaultFont
 import quoi.utils.ui.screens.UIScreen.Companion.open
-import java.net.URI
 
 @AlwaysActive
 @OptIn(Internal::class)
@@ -259,7 +261,7 @@ object ClickGui : Module(
                 val img = when (module.tag) {
                     Tag.LEGACY -> theme.refreshImage
                     Tag.BETA   -> theme.bugImage
-                    else -> theme.chevronImage
+                    Tag.NONE -> theme.chevronImage
                 }
 
                 image(
@@ -326,7 +328,7 @@ object ClickGui : Module(
 
             val y = (element.y + 7 / 2).px
 
-            val lines = NVGRenderer.wrapText(desc, 200f, 14f, NVGRenderer.defaultFont)
+            val lines = NVGRenderer.wrapText(desc, 200f, 14f, defaultFont)
 
             popup = popup(constrain(x, y, Bounding, Bounding), smooth = false) {
                 block(

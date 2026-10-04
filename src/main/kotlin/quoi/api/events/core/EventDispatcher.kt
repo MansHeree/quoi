@@ -1,23 +1,9 @@
 package quoi.api.events.core
 
-import quoi.QuoiMod.mc
-import quoi.api.events.ChatEvent
-import quoi.api.events.DungeonEvent
-import quoi.api.events.GameEvent
-import quoi.api.events.GuiEvent
-import quoi.api.events.PacketEvent
-import quoi.api.events.RenderEvent
-import quoi.api.events.ServerEvent
-import quoi.api.events.TickEvent
-import quoi.api.events.WorldEvent
-import quoi.api.skyblock.dungeon.Dungeon
-import quoi.api.skyblock.dungeon.Dungeon.dungeonItemDrops
-import quoi.utils.StringUtils.containsOneOf
-import quoi.utils.equalsOneOf
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements
@@ -38,7 +24,22 @@ import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.item.ItemEntity
 import quoi.QuoiMod
+import quoi.QuoiMod.mc
+import quoi.api.events.ChatEvent
+import quoi.api.events.DungeonEvent
+import quoi.api.events.GameEvent
+import quoi.api.events.GuiEvent
+import quoi.api.events.PacketEvent
+import quoi.api.events.RenderEvent
+import quoi.api.events.ServerEvent
+import quoi.api.events.TickEvent
+import quoi.api.events.WorldEvent
+import quoi.api.input.CatMouse
+import quoi.api.skyblock.dungeon.Dungeon
+import quoi.api.skyblock.dungeon.Dungeon.dungeonItemDrops
+import quoi.utils.StringUtils.containsOneOf
 import quoi.utils.StringUtils.noControlCodes
+import quoi.utils.equalsOneOf
 
 /**
  * Bridges fabric's own event hooks and packet handling.
@@ -87,6 +88,7 @@ object EventDispatcher {
         }
 
         ClientPlayConnectionEvents.DISCONNECT.register { handler, _ ->
+            WorldEvent.Change().post()
             ServerEvent.Disconnect(handler.serverData?.ip ?: "SinglePlayer").post()
         }
 

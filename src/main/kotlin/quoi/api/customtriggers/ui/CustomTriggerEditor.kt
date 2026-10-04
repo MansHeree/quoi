@@ -1,19 +1,22 @@
 package quoi.api.customtriggers.ui
 
+import quoi.QuoiMod.mc
+import quoi.api.abobaui.constraints.Constraint
 import quoi.api.abobaui.constraints.impl.positions.Centre
 import quoi.api.abobaui.constraints.impl.size.Bounding
 import quoi.api.abobaui.constraints.impl.size.Copying
 import quoi.api.abobaui.constraints.impl.size.Fill
 import quoi.api.abobaui.dsl.*
+import quoi.api.abobaui.elements.Element
 import quoi.api.abobaui.elements.ElementScope
 import quoi.api.abobaui.elements.impl.Block.Companion.outline
 import quoi.api.abobaui.elements.impl.Popup
 import quoi.api.abobaui.elements.impl.RefreshableGroup
+import quoi.api.abobaui.elements.impl.Scrollable
 import quoi.api.abobaui.elements.impl.Scrollable.Companion.scroll
 import quoi.api.abobaui.elements.impl.Text
-import quoi.utils.ui.rendering.NVGRenderer
-import quoi.api.abobaui.elements.impl.Text.Companion.textSupplied
 import quoi.api.abobaui.elements.impl.Text.Companion.maxWidth
+import quoi.api.abobaui.elements.impl.Text.Companion.textSupplied
 import quoi.api.abobaui.elements.impl.popup
 import quoi.api.abobaui.elements.impl.refreshableGroup
 import quoi.api.colour.Colour
@@ -23,14 +26,11 @@ import quoi.api.customtriggers.TriggerManager.triggers
 import quoi.api.input.CursorShape
 import quoi.config.TypeNamed
 import quoi.config.typeName
-import quoi.QuoiMod.mc
-import quoi.utils.ui.elements.switch
-import quoi.utils.ui.elements.themedInput
-import quoi.api.abobaui.constraints.Constraint
-import quoi.api.abobaui.elements.Element
-import quoi.api.abobaui.elements.impl.Scrollable
 import quoi.utils.ThemeManager.theme
 import quoi.utils.ui.cursor
+import quoi.utils.ui.elements.switch
+import quoi.utils.ui.elements.themedInput
+import quoi.utils.ui.rendering.NVGRenderer
 
 class CustomTriggerEditor {
     private var selectedGroup = "General"

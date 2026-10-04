@@ -1,18 +1,20 @@
 package quoi.utils.ui.screens
 
-import quoi.QuoiMod.mc
-import quoi.api.abobaui.AbobaUI
-import quoi.api.input.CatKeyboard.Modifier.isCtrlDown
-import quoi.api.input.Keybinds
-import quoi.utils.Scheduler.scheduleTask
-import quoi.utils.sf
-import quoi.utils.ui.rendering.NVGSpecialRenderer
+//~ ui_frame
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.CharacterEvent
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
+import quoi.QuoiMod.mc
+import quoi.api.abobaui.AbobaUI
+import quoi.api.input.CatKeyboard.Modifier.isCtrlDown
+import quoi.api.input.CatMouse
+import quoi.api.input.Keybinds
+import quoi.utils.Scheduler.scheduleTask
+import quoi.utils.sf
+import quoi.utils.ui.rendering.NVGSpecialRenderer
 
 class UIScreen(val instance: AbobaUI.Instance, val background: Boolean = true ) : Screen(Component.literal(instance.title)) {
 
@@ -21,13 +23,18 @@ class UIScreen(val instance: AbobaUI.Instance, val background: Boolean = true ) 
     }
 
     override fun extractRenderState(ctx: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, deltaTicks: Float) {
+        //$ screen_extract_before {
         super.extractRenderState(ctx, mouseX, mouseY, deltaTicks)
+        //$}
         instance.ctx = ctx
         instance.eventManager.onMouseMove(mouseX * sf.toFloat(), mouseY * sf.toFloat())
         NVGSpecialRenderer.draw(ctx, 0, 0, ctx.guiWidth(), ctx.guiHeight()) {
             instance.render(true)
         }
         instance.render(false)
+        //$ screen_extract_after {
+        // Empty.
+        //$}
     }
 
     override fun mouseClicked(mouseButtonEvent: MouseButtonEvent, doubled: Boolean) =
@@ -41,16 +48,17 @@ class UIScreen(val instance: AbobaUI.Instance, val background: Boolean = true ) 
     override fun keyPressed(keyEvent: KeyEvent): Boolean {
         val a = instance.eventManager.onKeyTyped(keyEvent.key)
 
-        val ctrlHotkeys = setOf(
-            Keybinds.KEY_V,
-            Keybinds.KEY_C,
-            Keybinds.KEY_W,
-            Keybinds.KEY_X,
-            Keybinds.KEY_A
+        val ctrlHotkeys = mapOf(
+            Keybinds.KEY_V to 'v',
+            Keybinds.KEY_C to 'c',
+            Keybinds.KEY_W to 'w',
+            Keybinds.KEY_X to 'x',
+            Keybinds.KEY_A to 'a'
         )
+        val shortcut = ctrlHotkeys[keyEvent.key]
         var b = false
-        if (isCtrlDown && keyEvent.key in ctrlHotkeys) {
-            b = instance.eventManager.onKeyTyped(keyEvent.key.toChar())
+        if (isCtrlDown && shortcut != null) {
+            b = instance.eventManager.onKeyTyped(shortcut)
         }
         return a || b || super.keyPressed(keyEvent)
     }

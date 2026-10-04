@@ -25,8 +25,8 @@ import quoi.utils.skyblock.item.ItemUtils.loreString
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.item.ItemUtils.skyblockUuid
 import quoi.utils.skyblock.player.PetUtils.pet
-import quoi.utils.skyblock.player.container.menuSettings
 import quoi.utils.skyblock.player.container.ContainerUtils.clickSlot
+import quoi.utils.skyblock.player.container.menuSettings
 import quoi.utils.skyblock.player.container.task.ContainerTaskResult
 import quoi.utils.skyblock.player.container.task.containerTask
 
@@ -50,7 +50,6 @@ object PetKeybinds : Module(
     private val petKeys = (1..9).map { i ->
         KeybindComponent("Pet $i", Keybinds.KEY_0 + i, "Pet $i on the list.").childOf(::advanced).value
     }
-
 
     private val petsRegex = Regex(
         """^(?:\((\d+)/(\d+)\) )?Pets(?: \((\d+)/(\d+)\))?$""",

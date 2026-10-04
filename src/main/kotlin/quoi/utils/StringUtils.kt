@@ -1,14 +1,14 @@
 package quoi.utils
 
+import java.util.*
+import kotlin.math.max
+import kotlin.math.min
 import net.minecraft.ChatFormatting
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.MutableComponent
 import net.minecraft.network.chat.Style
 import net.minecraft.network.chat.contents.PlainTextContents
 import quoi.QuoiMod.mc
-import java.util.*
-import kotlin.math.max
-import kotlin.math.min
 
 object StringUtils {
 
@@ -19,11 +19,15 @@ object StringUtils {
 
     val Component.formattedString: String get() = buildString {
         val rgbMap = ChatFormatting.entries
+            //$ legacy_format_colors {
             .mapNotNull { it.color?.let { color -> color to it } }
+            //$}
             .toMap()
 
         visit<Unit>({ style, content ->
+            //$ text_style_color {
             style.color?.value?.let { rgbMap[it]?.let(::append) }
+            //$}
             if (style.isBold) append(ChatFormatting.BOLD)
             if (style.isItalic) append(ChatFormatting.ITALIC)
             if (style.isUnderlined) append(ChatFormatting.UNDERLINE)

@@ -1,7 +1,7 @@
 package quoi.utils
 
+import kotlin.math.*
 import net.minecraft.core.BlockPos
-import net.minecraft.util.Mth.wrapDegrees
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.AABB
@@ -17,7 +17,7 @@ import quoi.api.world.RaycastResult
 import quoi.utils.WorldUtils.shape
 import quoi.utils.skyblock.item.TeleportUtils.traverseVoxels
 import quoi.utils.skyblock.player.PlayerUtils.eyePosition
-import kotlin.math.*
+import net.minecraft.util.Mth.wrapDegrees
 
 // todo cleanup
 
@@ -46,7 +46,6 @@ operator fun BlockPos.component1(): Int = x
 operator fun BlockPos.component2(): Int = y
 operator fun BlockPos.component3(): Int = z
 
-
 operator fun Vec3.unaryMinus(): Vec3 = Vec3(-x, -y, -z)
 
 fun Vec3.addVec(x: Number = 0.0, y: Number = 0.0, z: Number = 0.0): Vec3 =
@@ -68,6 +67,9 @@ inline val Vec3.floorPos: BlockPos get() = BlockPos(x, ceil(y - 1.0), z)
 
 inline val BlockPos.aabb: AABB get() = AABB(this)
 inline val BlockPos.vec3: Vec3 get() = Vec3(x.toDouble(), y.toDouble(), z.toDouble())
+//$ block_center_extension {
+// Empty.
+//$}
 inline val BlockPos.bounds: AABB? get() {
     return level.let { level ->
         level.getBlockState(this).getShape(level, this).singleEncompassing()

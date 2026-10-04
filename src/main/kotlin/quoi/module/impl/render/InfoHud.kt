@@ -1,5 +1,7 @@
 package quoi.module.impl.render
 
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import quoi.api.ServerInfo.averagePing
 import quoi.api.ServerInfo.averageTps
 import quoi.api.ServerInfo.currentPing
@@ -25,8 +27,6 @@ import quoi.utils.ui.elements.clock
 import quoi.utils.ui.hud.impl.TextHud
 import quoi.utils.ui.rendering.NVGRenderer
 import quoi.utils.ui.textPair
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 
 object InfoHud : Module(
     name = "Info HUD",

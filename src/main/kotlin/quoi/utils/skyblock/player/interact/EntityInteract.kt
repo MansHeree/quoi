@@ -3,9 +3,13 @@ package quoi.utils.skyblock.player.interact
 import net.minecraft.network.protocol.game.ServerboundInteractPacket
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.phys.Vec3
 import quoi.QuoiMod.mc
 import quoi.utils.skyblock.player.PlayerUtils.eyePosition
 import quoi.utils.skyblock.player.interact.AuraManager.debugBox
+//$ block_center_import {
+// Empty.
+//$}
 
 class EntityInteract(private val entity: Entity, private val action: AuraAction) {
     fun execute() { // todo improve
@@ -26,14 +30,18 @@ class EntityInteract(private val entity: Entity, private val action: AuraAction)
                 )
 
                 mc.connection?.send(
+                    //$ interact_entity_packet {
                     ServerboundInteractPacket(entity.id, InteractionHand.MAIN_HAND, entity.boundingBox.center.subtract(entity.position()), player.isShiftKeyDown)
+                    //$}
                 )
 
                 debugBox(hitVec)
             }
         } else {
             mc.connection?.send(
+                //$ interact_entity_packet {
                 ServerboundInteractPacket(entity.id, InteractionHand.MAIN_HAND, entity.boundingBox.center.subtract(entity.position()), player.isShiftKeyDown)
+                //$}
             )
             debugBox(entity.boundingBox.center)
         }

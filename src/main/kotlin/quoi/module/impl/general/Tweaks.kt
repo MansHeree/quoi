@@ -1,6 +1,7 @@
 package quoi.module.impl.general
 
 import com.mojang.blaze3d.vertex.PoseStack
+import net.minecraft.sounds.SoundSource
 import net.minecraft.world.item.ItemDisplayContext
 import quoi.api.events.TickEvent
 import quoi.api.events.core.on
@@ -9,7 +10,6 @@ import quoi.api.skyblock.location.Location.currentArea
 import quoi.api.skyblock.location.Location.inSkyblock
 import quoi.module.Module
 import quoi.module.settings.UIComponent.Companion.childOf
-import net.minecraft.sounds.SoundSource
 
 object Tweaks : Module(
     name = "Tweaks",

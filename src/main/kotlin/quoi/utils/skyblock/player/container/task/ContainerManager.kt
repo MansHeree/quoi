@@ -1,5 +1,6 @@
 package quoi.utils.skyblock.player.container.task
 
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -26,7 +27,6 @@ import quoi.utils.skyblock.player.MovementUtils.stop
 import quoi.utils.skyblock.player.PlayerUtils.suppressItemUse
 import quoi.utils.skyblock.player.PlayerUtils.restoreItemUse
 import quoi.utils.skyblock.player.container.ContainerUtils
-import kotlin.coroutines.coroutineContext
 
 /**
  * Manages execution of [ContainerTask]s

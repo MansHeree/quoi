@@ -1,7 +1,10 @@
 package quoi.api.input
 
+import com.mojang.blaze3d.platform.InputConstants
 import quoi.QuoiMod.mc
+//$ keyboard_backend_import {
 import org.lwjgl.glfw.GLFW
+//$}
 
 object CatKeyboard {
     val modifierCodes = intArrayOf(
@@ -43,10 +46,12 @@ object CatKeyboard {
     fun getKeyName(key: Int): String? {
         if (key == Keybinds.KEY_NONE) return "None"
 
+        //$ key_name {
         val scancode = GLFW.glfwGetKeyScancode(key)
         if (scancode == -1) return null
 
         return GLFW.glfwGetKeyName(key, scancode) ?: when (key) {
+        //$}
             Keybinds.KEY_SPACE -> "Space"
             Keybinds.KEY_ENTER -> "Enter"
             Keybinds.KEY_TAB -> "Tab"
@@ -63,14 +68,18 @@ object CatKeyboard {
             Keybinds.KEY_RIGHT_CONTROL -> "RCtrl"
             Keybinds.KEY_LEFT_ALT -> "LAlt"
             Keybinds.KEY_RIGHT_ALT -> "RAlt"
+            //$ function_key_names {
             in Keybinds.KEY_F1..GLFW.GLFW_KEY_F25 -> "F${key - Keybinds.KEY_F1 + 1}"
+            //$}
             else -> null
         }
     }
 
     @JvmStatic
     fun isKeyDown(key: Int): Boolean {
+        //$ key_state {
         val state = GLFW.glfwGetKey(mc.window.handle(), key)
         return state == GLFW.GLFW_PRESS || state == GLFW.GLFW_REPEAT
+        //$}
     }
 }

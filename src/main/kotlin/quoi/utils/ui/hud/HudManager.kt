@@ -1,5 +1,9 @@
 package quoi.utils.ui.hud
 
+import kotlin.collections.forEach
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import quoi.QuoiMod.mc
 import quoi.api.abobaui.constraints.Constraint
 import quoi.api.abobaui.constraints.Positions
@@ -22,8 +26,12 @@ import quoi.api.colour.Colour
 import quoi.api.colour.withAlpha
 import quoi.api.events.GuiEvent
 import quoi.api.events.WorldEvent
+import quoi.api.events.core.EventListener
+import quoi.api.events.core.on
 import quoi.api.input.Keybinds
 import quoi.config.Config
+import quoi.module.impl.misc.Test
+import quoi.module.impl.render.clickgui.ClickGui.clickGui
 import quoi.module.settings.UIComponent
 import quoi.module.settings.impl.ColourPickerComponent
 import quoi.utils.Scheduler.scheduleTask
@@ -34,15 +42,7 @@ import quoi.utils.ui.popupY
 import quoi.utils.ui.rendering.NVGRenderer
 import quoi.utils.ui.screens.UIContainer
 import quoi.utils.ui.screens.UIOverlay
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
-import quoi.api.events.core.EventListener
-import quoi.api.events.core.on
-import quoi.module.impl.misc.Test
-import quoi.module.impl.render.clickgui.ClickGui.clickGui
 import quoi.utils.ui.screens.UIScreen.Companion.open
-import kotlin.collections.forEach
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 object HudManager : EventListener {
     val huds = arrayListOf<Hud>()
@@ -83,12 +83,13 @@ object HudManager : EventListener {
         }
     }
 
+    @Suppress("SENSELESS_COMPARISON") // Minecraft can leave font unset during startup.
     fun init() {
         stupid = true
-//        if (mc.font == null) {
-//            scheduleTask { init() }
-//            return
-//        }
+        if (mc.font == null) {
+            scheduleTask { init() }
+            return
+        }
         if (!mc.isSameThread) {
             mc.execute { init() }
             return
@@ -305,7 +306,6 @@ object HudManager : EventListener {
         val width = (maxX - minX).px
         val height = (maxY - minY).px
 
-
         return popup(constraints = constrain(px, py, width, height), smooth = true) {
             outlineBlock(
                 constraints = copies(),
@@ -373,7 +373,6 @@ object HudManager : EventListener {
                         lineY = centreY
                     }
                 }
-
 
                 parent.children?.forEach { other ->
                     if (other !is Hud.Element || other in selectedHuds || !other.enabled) return@forEach
@@ -501,7 +500,6 @@ object HudManager : EventListener {
     fun ElementScope<*>.settings(pos: Positions, hud: Hud, onClose: () -> Unit, hudElement: Element? = null, onValue: () -> Unit = {}) = popup(copies(), smooth = false) {
         if (hud.settings.size == 4) return@popup
 
-
         onClick {
             closePopup()
             onClose()
@@ -601,7 +599,6 @@ object HudManager : EventListener {
                         }
                     }
                 }
-
 
                 block(
                     size(260.px, 10.px),

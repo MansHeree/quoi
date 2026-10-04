@@ -1,5 +1,6 @@
 package quoi.module.impl.floor7
 
+import kotlin.random.Random
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth.wrapDegrees
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket
@@ -35,7 +36,11 @@ import quoi.utils.render.drawFilledBox
 import quoi.utils.skyblock.player.RotationUtils.rotate
 import quoi.utils.skyblock.player.RotationUtils.rotationTask
 import kotlin.math.hypot
-import kotlin.random.Random
+import quoi.utils.skyblock.player.interact.AuraManager
+//$ block_center_import {
+// Empty.
+//$}
+
 
 @Suppress("UNNECESSARY_SAFE_CALL")
 object SimonSays : Module(

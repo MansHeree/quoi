@@ -1,5 +1,6 @@
 package quoi.module.impl.dungeon
 
+import java.util.concurrent.ConcurrentHashMap
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket
 import net.minecraft.world.entity.EquipmentSlot
@@ -13,10 +14,10 @@ import quoi.api.events.PacketEvent
 import quoi.api.events.RenderEvent
 import quoi.api.events.WorldEvent
 import quoi.api.events.core.on
-import quoi.api.skyblock.location.Island
 import quoi.api.skyblock.dungeon.Dungeon.BLOOD_START_REGEX
 import quoi.api.skyblock.dungeon.Dungeon.currentRoom
 import quoi.api.skyblock.dungeon.odonscanning.tiles.RoomType
+import quoi.api.skyblock.location.Island
 import quoi.api.skyblock.location.invoke
 import quoi.module.Module
 import quoi.utils.ChatUtils.literal
@@ -24,7 +25,9 @@ import quoi.utils.StringUtils.toFixed
 import quoi.utils.render.drawText
 import quoi.utils.render.drawWireFrameBox
 import quoi.utils.skyblock.item.ItemUtils.texture
-import java.util.concurrent.ConcurrentHashMap
+//$ block_center_import {
+// Empty.
+//$}
 
 // based on https://github.com/soshimee/soshimeeaddons/blob/main/features/bloodHelper/index.js
 object BloodCamp : Module( // todo auto
@@ -40,8 +43,13 @@ object BloodCamp : Module( // todo auto
     init {
         on<PacketEvent.Received, ClientboundMoveEntityPacket> {
             if (currentRoom?.data?.type != RoomType.BLOOD) return@on
+            //$ movement_zero_delta {
             if (packet.xa.toInt() == 0 && packet.ya.toInt() == 0 && packet.za.toInt() == 0) return@on
+            //$}
             val entity = packet.getEntity(level) as? ArmorStand ?: return@on
+            //$ decode_movement_delta {
+            // Empty.
+            //$}
 
             val headItem = entity.getItemBySlot(EquipmentSlot.HEAD)
             if (headItem.item != Items.PLAYER_HEAD) return@on
@@ -50,10 +58,12 @@ object BloodCamp : Module( // todo auto
 
             val centre = currentRoom!!.getRealCoords(BlockPos(15, 75, 15)).center
             if (entity.position().distanceToSqr(centre) > 400.0) return@on
+            //$ legacy_movement_delta {
 
             val dx = packet.xa / 4096.0
             val dy = packet.ya / 4096.0
             val dz = packet.za / 4096.0
+            //$}
 
             val bloodEntity = entities.getOrPut(entity.id) {
                 BloodEntity(
@@ -65,7 +75,9 @@ object BloodCamp : Module( // todo auto
                 )
             }
 
+            //$ store_movement_delta {
             bloodEntity.vecs.add(Vec3(dx, dy, dz))
+            //$}
 
             var vec = Vec3.ZERO
             for (v in bloodEntity.vecs) {

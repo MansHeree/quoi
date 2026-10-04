@@ -1,20 +1,21 @@
 package quoi.module.impl.render
 
-import quoi.api.events.core.on
+import com.mojang.blaze3d.Blaze3D
+import java.io.File
 import net.fabricmc.fabric.api.client.screen.v1.Screens
 import net.minecraft.client.gui.components.AbstractWidget
 import net.minecraft.client.gui.screens.TitleScreen
+import net.minecraft.util.Util
 import quoi.api.colour.Colour
 import quoi.api.colour.withAlpha
 import quoi.api.events.GuiEvent
 import quoi.api.events.TickEvent
+import quoi.api.events.core.on
 import quoi.module.Module
 import quoi.module.settings.UIComponent.Companion.childOf
 import quoi.module.settings.impl.SelectorComponent
 import quoi.ui.CustomMainMenuScreen
 import quoi.utils.StringUtils.noControlCodes
-import java.io.File
-import net.minecraft.util.Util
 
 object CustomMainMenu : Module(
     "Custom Main Menu",
@@ -88,6 +89,8 @@ object CustomMainMenu : Module(
             val extraButtons = Screens.getWidgets(screen)
                 .filter(::isExternalTitleButton)
 
+            // Replacing the screen while TitleScreen.init() is still on the stack leaves
+            // the GUI state inconsistent. Defer it to the next client task instead.
             mc.submit {
                 if (mc.screen === screen) mc.setScreen(CustomMainMenuScreen(extraButtons))
             }

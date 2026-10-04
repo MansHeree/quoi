@@ -30,11 +30,11 @@
     "FontMixin",
     "GuiMessage",
     "GuiMessageLineMixin",
-    "GuiMixin",
+    "${gui_mixin}",
     "AvatarRendererMixin",
     "ItemCooldownsMixin",
     "ItemInHandLayerMixin",
-    "ItemInHandRendererMixin",
+    "${hand_mixin}",
     "ItemStackMixin",
     "ItemStackRenderStateMixin",
     "NoGemstoneDesyncMixin",
@@ -64,6 +64,6 @@
     "accessors.ClientboundMoveEntityPacketAccessor",
     "accessors.RenderSetupAccessor",
     "accessors.RenderTypeAccessor",
-    "accessors.ItemStackLayerRenderStateAccessor"
+    "accessors.ItemStackLayerRenderStateAccessor"${additional_mixins}
   ]
 }

@@ -19,7 +19,9 @@ object CustomRenderLayer {
         configure: RenderSetup.RenderSetupBuilder.() -> Unit = {}
     ): RenderType {
         val setup = RenderSetupAccessor.invokeBuilder(pipeline)
+            //$ render_buffer_size {
             .bufferSize(RenderType.TRANSIENT_BUFFER_SIZE)
+            //$}
             .apply(configure)
             .createRenderSetup()
         return RenderTypeAccessor.invokeCreate(name, setup)

@@ -445,7 +445,7 @@ object ChatReplacements : ToggleableGroup(
         Regex("You already tipped everyone that has boosters active, so there isn't anybody to be tipped right now!"),
         Regex("""^You tipped (\d+) players? in (\d+) (?:different )?games?!$"""),
         Regex("""^Cannot join SkyBlock for a moment! \(Queue join in cooldown\)$"""),
-        Regex("""No one has a network booster active right now! Try again later."""),
+        Regex("No one has a network booster active right now! Try again later."),
     )
 
     private val pfClassChangeRegex = Regex("""^Party Finder > (.+?) set their class to (\w+) Level (\d+)!$""")

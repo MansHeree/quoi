@@ -1,5 +1,6 @@
 package quoi.module.impl.general.inventory.impl
 
+import kotlin.math.pow
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import quoi.api.abobaui.dsl.alignOpposite
 import quoi.api.abobaui.dsl.at
@@ -36,7 +37,6 @@ import quoi.utils.ui.cursor
 import quoi.utils.ui.delegateClick
 import quoi.utils.ui.hud.Hud
 import quoi.utils.ui.inHudEditor
-import kotlin.math.pow
 
 object InventorySearch : SettingGroup(Inventory, HudComponent("Search Bar", Hud("Search Bar", Inventory, false))) {
     private val bgColour by colourPicker("Background colour", Colour.GREY.withAlpha(100), allowAlpha = true)

@@ -12,9 +12,9 @@ import quoi.utils.ChatUtils.modMessage
 import quoi.utils.skyblock.item.ItemUtils.extraAttributes
 import quoi.utils.skyblock.player.container.ContainerOptions
 import quoi.utils.skyblock.player.container.task.ContainerTask
+import quoi.utils.skyblock.player.container.task.containerTask
 import quoi.utils.skyblock.player.container.task.inv
 import quoi.utils.skyblock.player.container.task.menu
-import quoi.utils.skyblock.player.container.task.containerTask
 
 object AutoBookCombine : Module(
     "Auto Book Combine",

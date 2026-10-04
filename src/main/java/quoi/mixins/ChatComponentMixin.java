@@ -1,12 +1,17 @@
 package quoi.mixins;
 
-import quoi.api.events.ChatEvent;
-import quoi.mixininterfaces.IGuiMessage;
-import quoi.mixininterfaces.IChatComponent;
-import quoi.mixininterfaces.ISearchMode;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.multiplayer.chat.GuiMessage;
+import net.minecraft.client.multiplayer.chat.GuiMessageSource;
+import net.minecraft.client.multiplayer.chat.GuiMessageTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MessageSignature;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -17,16 +22,10 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
-import java.util.List;
-import net.minecraft.client.multiplayer.chat.GuiMessage;
-import net.minecraft.client.multiplayer.chat.GuiMessageSource;
-import net.minecraft.client.multiplayer.chat.GuiMessageTag;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.ChatComponent;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MessageSignature;
+import quoi.api.events.ChatEvent;
+import quoi.mixininterfaces.IChatComponent;
+import quoi.mixininterfaces.IGuiMessage;
+import quoi.mixininterfaces.ISearchMode;
 import quoi.module.impl.general.chat.impl.ChatPeek;
 import quoi.module.impl.general.chat.impl.DisableAutoScroll;
 import quoi.module.impl.general.chat.impl.InfiniteChatLimit;
@@ -119,12 +118,18 @@ public abstract class ChatComponentMixin implements IChatComponent {
     }
 
     @ModifyVariable(
+            //$ chat_extract_target {
             method = "extractRenderState*",
+            //$}
             at = @At("HEAD"),
+            //$ chat_focus_args {
             argsOnly = true
+            //$}
     )
+    //$ chat_focus_handler {
     private ChatComponent.DisplayMode renderFocused(ChatComponent.DisplayMode mode) {
         return ChatPeek.displayMode(mode);
+    //$}
     }
 
     @ModifyExpressionValue(

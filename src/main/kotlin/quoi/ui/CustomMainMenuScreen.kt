@@ -1,17 +1,24 @@
 package quoi.ui
 
+import com.mojang.blaze3d.Blaze3D
 import com.mojang.blaze3d.platform.NativeImage
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.URI
+import javax.imageio.ImageIO
+import kotlin.math.max
 import net.minecraft.SharedConstants
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.AbstractWidget
 import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.narration.NarrationElementOutput
-import net.minecraft.client.input.MouseButtonEvent
-import net.minecraft.client.input.MouseButtonInfo
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen
 import net.minecraft.client.gui.screens.options.OptionsScreen
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen
+import net.minecraft.client.input.MouseButtonEvent
+import net.minecraft.client.input.MouseButtonInfo
 import net.minecraft.client.multiplayer.ServerData
 import net.minecraft.client.multiplayer.TransferState
 import net.minecraft.client.multiplayer.resolver.ServerAddress
@@ -24,15 +31,12 @@ import quoi.QuoiMod
 import quoi.api.colour.Colour
 import quoi.api.colour.withAlpha
 import quoi.module.impl.render.CustomMainMenu
-import quoi.utils.render.DrawContextUtils.drawText
-import quoi.utils.ThemeManager.theme
 import quoi.utils.StringUtils.noControlCodes
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.net.URI
-import javax.imageio.ImageIO
-import kotlin.math.max
+import quoi.utils.ThemeManager.theme
+import quoi.utils.render.DrawContextUtils.drawText
+//$ menu_mouse_import {
+// Empty.
+//$}
 
 class CustomMainMenuScreen(
     private val externalTitleButtons: List<AbstractWidget> = emptyList(),
@@ -56,18 +60,22 @@ class CustomMainMenuScreen(
             y += buttonHeight + BUTTON_GAP
         }
 
-        addButton("Singleplayer") { minecraft?.setScreen(SelectWorldScreen(this)) }
-        addButton("Multiplayer") { minecraft?.setScreen(JoinMultiplayerScreen(this)) }
+        addButton("Singleplayer") { minecraft.setScreen(SelectWorldScreen(this)) }
+        addButton("Multiplayer") { minecraft.setScreen(JoinMultiplayerScreen(this)) }
         if (CustomMainMenu.showHypixelButton) addButton("Join Hypixel") { joinServer("Hypixel", HYPIXEL_ADDRESS) }
         if (CustomMainMenu.showP3SimButton) addButton("Join P3Sim") { joinServer("P3Sim", p3SimAddress()) }
-        addButton("Options") { minecraft?.setScreen(OptionsScreen(this, requireNotNull(minecraft).options, false)) }
+        //$ options_screen {
+        addButton("Options") { minecraft.setScreen(OptionsScreen(this, minecraft.options, false)) }
+        //$}
         externalTitleButtons.forEach { button ->
             addRenderableWidget(CustomMenuButton(x, y, buttonWidth, buttonHeight, button.message.string.noControlCodes.trim(), ::menuColour) {
                 button.mouseClicked(
                     MouseButtonEvent(
                         button.x + button.width / 2.0,
                         button.y + button.height / 2.0,
+                        //$ menu_mouse_button {
                         MouseButtonInfo(0, 0),
+                        //$}
                     ),
                     false,
                 )
@@ -76,7 +84,7 @@ class CustomMainMenuScreen(
         }
 
         addRenderableWidget(
-            CustomMenuButton(x, height - buttonHeight - 10, buttonWidth, buttonHeight, "Quit", ::menuColour) { minecraft?.stop() }
+            CustomMenuButton(x, height - buttonHeight - 10, buttonWidth, buttonHeight, "Quit", ::menuColour) { minecraft.stop() }
         )
 
         addRenderableWidget(
@@ -106,7 +114,9 @@ class CustomMainMenuScreen(
     override fun extractBackground(guiGraphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, deltaTicks: Float) {
         val background = background()
         if (background != null) drawCover(guiGraphics, background)
+        //$ menu_panorama {
         else extractPanorama(guiGraphics, deltaTicks)
+        //$}
 
         val dim = (CustomMainMenu.dimAmount.coerceIn(0f, 1f) * 255).toInt() shl 24
         guiGraphics.fill(0, 0, width, height, dim)

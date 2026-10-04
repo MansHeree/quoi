@@ -17,6 +17,8 @@ public class AvatarRendererMixin {
             at = @At("RETURN")
     )
     private void quoi$itemAnimationsThirdPersonSwing(Avatar avatar, AvatarRenderState avatarRenderState, float tickProgress, CallbackInfo ci) {
+        //$ avatar_swing_state {
         avatarRenderState.attackTime = ItemAnimations.getThirdPersonSwingAnimation(avatarRenderState.attackTime, avatarRenderState.getMainHandItemStack(), avatarRenderState.id);
+        //$}
     }
 }

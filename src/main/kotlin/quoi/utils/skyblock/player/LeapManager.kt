@@ -227,9 +227,11 @@ object LeapManager : EventListener {
 
         val useKey = mc.options.keyUse.key
         mc.options.keyUse.isDown = when (useKey.type) {
+            //$ use_key_state {
             InputConstants.Type.MOUSE -> CatMouse.isButtonDown(useKey.value)
             InputConstants.Type.KEYSYM -> CatKeyboard.isKeyDown(useKey.value)
             InputConstants.Type.SCANCODE -> false
+            //$}
         }
     }
 }

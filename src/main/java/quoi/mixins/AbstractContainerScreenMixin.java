@@ -1,6 +1,5 @@
 package quoi.mixins;
 
-import quoi.api.events.GuiEvent;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -10,6 +9,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import quoi.api.events.GuiEvent;
 
 @Mixin(AbstractContainerScreen.class)
 public class AbstractContainerScreenMixin {
@@ -35,14 +35,18 @@ public class AbstractContainerScreenMixin {
     @Inject(
             method = "extractSlot",
             at = @At("HEAD"),
+            //$ slot_draw_options {
             cancellable = true
+            //$}
     )
-    private void quoi$onDrawSlot(GuiGraphicsExtractor context, Slot slot, int mouseX, int mouseY, CallbackInfo ci) {
+    private void quoi$onDrawSlot(GuiGraphicsExtractor context, Slot slot, int x, int y, CallbackInfo ci) {
         if (new GuiEvent.Slot.Draw((Screen) (Object) this, context, slot).post()) ci.cancel();
     }
 
     @Inject(
+            //$ slot_click_target {
             method = "slotClicked",
+            //$}
             at = @At("HEAD"),
             cancellable = true
     )

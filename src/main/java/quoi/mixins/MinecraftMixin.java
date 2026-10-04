@@ -7,6 +7,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.component.SwingAnimation;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -41,16 +42,26 @@ public class MinecraftMixin {
             method = "startAttack()Z",
             at = @At(
                     value = "INVOKE",
+                    //$ attack_swing_target {
                     target = "Lnet/minecraft/client/player/LocalPlayer;swing(Lnet/minecraft/world/InteractionHand;)V"
+                    //$}
             )
     )
+    //$ attack_swing_handler {
     private void redirectSwing(LocalPlayer instance, InteractionHand hand) {
+    //$}
         if (cancelSwing) {
             cancelSwing = false;
+            //$ cancel_attack_swing {
+            // Empty.
+            //$}
         } else {
+            //$ send_attack_swing {
             instance.swing(hand);
+            //$}
         }
     }
+    //$ minecraft_screen_hook {
 
     @Inject(
             method = "setScreen",
@@ -61,4 +72,5 @@ public class MinecraftMixin {
         if (ContainerManager.onSetScreen(screen)) ci.cancel();
 
     }
+    //$}
 }

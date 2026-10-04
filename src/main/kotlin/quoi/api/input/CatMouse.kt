@@ -1,9 +1,14 @@
 package quoi.api.input
 
 import quoi.QuoiMod.mc
+//$ mouse_backend_import {
 import org.lwjgl.glfw.GLFW
+//$}
 
 object CatMouse {
+    //$ sdl_mouse_buttons {
+    // Empty.
+    //$}
 
     fun getButtonName(code: Int): String {
         return when (code) {
@@ -19,16 +24,20 @@ object CatMouse {
         }
     }
 
+    //$ mouse_button_state {
     fun isButtonDown(code: Int): Boolean {
         val state = GLFW.glfwGetMouseButton(mc.window.handle(), code)
         return state == GLFW.GLFW_PRESS || state == GLFW.GLFW_REPEAT
     }
+    //$}
 
     val mx: Float get() = mc.mouseHandler.xpos().toFloat()
 
     val my: Float get() = mc.mouseHandler.ypos().toFloat()
 
     fun setCursor(cursor: Long) {
+        //$ set_cursor {
         GLFW.glfwSetCursor(mc.window.handle(), cursor)
+        //$}
     }
 }

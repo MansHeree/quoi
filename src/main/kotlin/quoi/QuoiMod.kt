@@ -1,5 +1,6 @@
 package quoi
 
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.rendering.v1.PictureInPictureRendererRegistry
@@ -14,8 +15,9 @@ import quoi.api.events.core.once
 import quoi.config.Config
 import quoi.module.ModuleManager
 import quoi.utils.ui.hud.HudManager
+//$ nanovg_renderer_import {
 import quoi.utils.ui.rendering.NVGSpecialRenderer
-import kotlin.coroutines.EmptyCoroutineContext
+//$}
 
 // todo add docs to some utils and apis
 object QuoiMod : ClientModInitializer, EventListener {
@@ -26,10 +28,12 @@ object QuoiMod : ClientModInitializer, EventListener {
     val logger: Logger = LogManager.getLogger("quoi")
 
     override fun onInitializeClient() {
+        //$ register_nanovg_renderer {
         PictureInPictureRendererRegistry.register { context ->
             NVGSpecialRenderer(context.bufferSource())
         }
 
+        //$}
         ModuleManager.initialise()
         AnnotationLoader.load()
 

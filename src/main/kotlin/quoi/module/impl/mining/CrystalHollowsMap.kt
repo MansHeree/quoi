@@ -1,5 +1,6 @@
 package quoi.module.impl.mining
 
+import java.util.*
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.resources.Identifier
 import quoi.QuoiMod.MOD_ID
@@ -13,6 +14,7 @@ import quoi.api.events.WorldEvent
 import quoi.api.events.core.on
 import quoi.api.skyblock.location.Island
 import quoi.module.Module
+import quoi.module.impl.mining.CrystalHollowsScanner.enabled as chScanner
 import quoi.module.impl.mining.CrystalHollowsScanner.foundRouteBlocks
 import quoi.module.impl.mining.CrystalHollowsScanner.foundStructures
 import quoi.module.impl.mining.CrystalHollowsScanner.routeScanner
@@ -30,9 +32,8 @@ import quoi.utils.render.DrawContextUtils.drawPlayerHead
 import quoi.utils.render.DrawContextUtils.drawText
 import quoi.utils.render.DrawContextUtils.rect
 import quoi.utils.render.DrawContextUtils.withMatrix
+import quoi.utils.ui.rendering.NVGRenderer.createImage
 import quoi.utils.ui.rendering.NVGRenderer.image
-import java.util.*
-import quoi.module.impl.mining.CrystalHollowsScanner.enabled as chScanner
 
 object CrystalHollowsMap : Module(
     "Crystal Hollows Map",

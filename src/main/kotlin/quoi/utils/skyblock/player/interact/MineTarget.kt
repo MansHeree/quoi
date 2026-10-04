@@ -1,5 +1,6 @@
 package quoi.utils.skyblock.player.interact
 
+import kotlin.math.ceil
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket
@@ -8,18 +9,17 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.state.BlockState
 import quoi.QuoiMod.mc
 import quoi.annotations.Internal
+import quoi.utils.WorldUtils.startPrediction
 import quoi.utils.WorldUtils.state
 import quoi.utils.connection
 import quoi.utils.gameMode
 import quoi.utils.getDirection
-import quoi.utils.skyblock.player.PlayerUtils.eyePosition
 import quoi.utils.getHitResult
 import quoi.utils.level
 import quoi.utils.player
+import quoi.utils.skyblock.player.PlayerUtils.eyePosition
 import quoi.utils.skyblock.player.RotationUtils.resetRotation
 import quoi.utils.skyblock.player.RotationUtils.rotateSilently
-import quoi.utils.WorldUtils.startPrediction
-import kotlin.math.ceil
 
 @OptIn(Internal::class)
 class MineTarget(
@@ -33,7 +33,6 @@ class MineTarget(
     var finished = false
         private set
     private var doStop = false
-
 
     private var ticksMined = 0
     private var customDelta = -1f
@@ -156,7 +155,6 @@ class MineTarget(
 
     fun onBlockUpdate(pos: BlockPos, state: BlockState) =
         mc.execute { if (pos == this.pos && state.isAir) finished = true }
-
 
     fun onSlotChange(stack: ItemStack) {
         if (ItemStack.matches(item, stack)) return

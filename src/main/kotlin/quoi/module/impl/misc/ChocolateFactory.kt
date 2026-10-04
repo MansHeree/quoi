@@ -1,6 +1,6 @@
 package quoi.module.impl.misc
 
-import quoi.api.events.core.on
+import kotlin.math.max
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.world.entity.EquipmentSlot
@@ -15,19 +15,19 @@ import quoi.api.events.PacketEvent
 import quoi.api.events.RenderEvent
 import quoi.api.events.TickEvent
 import quoi.api.events.WorldEvent
+import quoi.api.events.core.on
 import quoi.api.skyblock.location.Island
 import quoi.api.skyblock.location.Location
 import quoi.module.Module
 import quoi.utils.ChatUtils.literal
 import quoi.utils.StringUtils.containsOneOf
 import quoi.utils.StringUtils.noControlCodes
-import quoi.utils.romanToInt
 import quoi.utils.aabb
 import quoi.utils.render.drawText
 import quoi.utils.render.drawWireFrameBox
+import quoi.utils.romanToInt
 import quoi.utils.skyblock.item.ItemUtils.lore
 import quoi.utils.skyblock.item.ItemUtils.texture
-import kotlin.math.max
 
 /**
  * modified OdinLegacy (BSD 3-Clause)
@@ -246,7 +246,7 @@ object ChocolateFactory : Module(
                 }
             }
 
-            val coachRabbitItem = menu.getSlot(42)?.item
+            val coachRabbitItem = menu.getSlot(42).item
             val coachRabbitCost = parseUpgradeCost(coachRabbitItem)
             if (coachRabbitCost != null) {
                 val newAverageChocolate = averageChocolatePerSecond(

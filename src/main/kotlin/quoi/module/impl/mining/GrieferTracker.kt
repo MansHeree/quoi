@@ -274,7 +274,6 @@ object GrieferTracker : Module(
         if (chatBorder) append("&7&m----------------------------------------&r")
     }
 
-
     private val stupid = mapOf(
         "§fTotal" to { griefedPlayers.size },
         "§bEncounters" to { griefedPlayers.sumOf { it.timesMet } },

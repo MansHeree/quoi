@@ -2,35 +2,37 @@ package quoi.api.skyblock.dungeon.odonscanning
 
 import com.google.common.reflect.TypeToken
 import com.google.gson.GsonBuilder
+import kotlin.math.round
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.network.protocol.game.ClientboundMapItemDataPacket
+import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.chunk.LevelChunk
 import quoi.QuoiMod.logger
+import quoi.api.events.BlockEvent
 import quoi.api.events.DungeonEvent
 import quoi.api.events.PacketEvent
 import quoi.api.events.TickEvent
 import quoi.api.events.WorldEvent
 import quoi.api.events.core.EventListener
 import quoi.api.events.core.on
-import quoi.api.skyblock.location.Island
-import quoi.api.skyblock.location.Location
 import quoi.api.skyblock.dungeon.Dungeon
 import quoi.api.skyblock.dungeon.odonscanning.tiles.DoorType
 import quoi.api.skyblock.dungeon.odonscanning.tiles.OdonDoor
 import quoi.api.skyblock.dungeon.odonscanning.tiles.OdonRoom
-import quoi.api.skyblock.dungeon.odonscanning.tiles.RoomTile
 import quoi.api.skyblock.dungeon.odonscanning.tiles.RoomData
 import quoi.api.skyblock.dungeon.odonscanning.tiles.RoomDataDeserializer
+import quoi.api.skyblock.dungeon.odonscanning.tiles.RoomTile
 import quoi.api.skyblock.dungeon.odonscanning.tiles.RoomType
 import quoi.api.skyblock.dungeon.odonscanning.tiles.Rotations
+import quoi.api.skyblock.location.Island
+import quoi.api.skyblock.location.Location
 import quoi.api.vec.Vec2i
 import quoi.utils.Shortcuts
 import quoi.utils.WorldUtils.getBlockEntityList
 import quoi.utils.WorldUtils.state
 import quoi.utils.equalsOneOf
-import kotlin.math.round
 
 // https://github.com/Noamm9/NoammAddons/blob/master/src/main/kotlin/com/github/noamm9/utils/dungeons/map/handlers/DungeonScanner.kt
 // https://github.com/odtheking/Odin/blob/main/src/main/kotlin/com/odtheking/odin/utils/skyblock/dungeon/ScanUtils.kt
@@ -48,6 +50,7 @@ object ScanUtils : EventListener, Shortcuts {
 
     val grid = Array<Any?>(121) { null }
     private val uniqueRooms = mutableMapOf<String, OdonRoom>()
+    private val originalDoorBlocks = arrayOfNulls<Block>(121)
 
     var currentRoom: OdonRoom? = null
         private set
@@ -74,6 +77,18 @@ object ScanUtils : EventListener, Shortcuts {
     }
 
     fun init() {
+        on<BlockEvent.Update> {
+            if (pos.y != 69 || (pos.x - START) % 16 != 0 || (pos.z - START) % 16 != 0) return@on
+            val col = (pos.x - START) / 16
+            val row = (pos.z - START) / 16
+            if (col !in 0..10 || row !in 0..10 || col % 2 == row % 2) return@on
+            val block = old.block
+            if (block != Blocks.COAL_BLOCK && block != Blocks.RED_TERRACOTTA && block != Blocks.INFESTED_CHISELED_STONE_BRICKS) return@on
+
+            // I Hate Doors replaces these blocks with glass before we may have scanned them.
+            originalDoorBlocks[row * 11 + col] = block
+        }
+
         on<TickEvent.End> {
             if ((!Dungeon.inDungeons && !Location.currentArea.isArea(Island.SinglePlayer)) || Dungeon.inBoss) {
                 currentRoom?.let { DungeonEvent.Room.Enter(null).post() }
@@ -128,6 +143,7 @@ object ScanUtils : EventListener, Shortcuts {
             scannedRooms.clear()
             scannedDoors.clear()
             uniqueRooms.clear()
+            originalDoorBlocks.fill(null)
             grid.fill(null)
             currentRoom = null
             mimicRoom = null
@@ -182,7 +198,7 @@ object ScanUtils : EventListener, Shortcuts {
             }
 
             height in intArrayOf(73, 74, 81, 82) -> { // dors
-                val block = chunk.level.getBlockState(mutableBlockPos.set(x, 69, z)).block
+                val block = originalDoorBlocks[row * 11 + col] ?: chunk.getBlockState(mutableBlockPos.set(x, 69, z)).block
                 val type = when (block) {
                     Blocks.COAL_BLOCK -> DoorType.WITHER
                     Blocks.RED_TERRACOTTA -> DoorType.BLOOD
@@ -278,7 +294,7 @@ object ScanUtils : EventListener, Shortcuts {
         room.rotation = Rotations.entries.dropLast(1).find { rotation ->
             room.tiles.any { component ->
                 BlockPos(component.x + rotation.x, roomHeight, component.z + rotation.z).let { blockPos ->
-                    blockPos.state.block == Blocks.BLUE_TERRACOTTA && (room.tiles.size == 1 || horizontals.all { facing ->
+                    level.getBlockState(blockPos).block == Blocks.BLUE_TERRACOTTA && (room.tiles.size == 1 || horizontals.all { facing ->
                         level.getBlockState(
                             blockPos.offset((if (facing.axis == Direction.Axis.X) facing.stepX else 0), 0, (if (facing.axis == Direction.Axis.Z) facing.stepZ else 0))
                         ).block.equalsOneOf(Blocks.AIR, Blocks.BLUE_TERRACOTTA)

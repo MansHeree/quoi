@@ -2,6 +2,7 @@ package quoi.mixins;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.mojang.authlib.GameProfile;
+import java.util.function.Predicate;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
@@ -17,14 +18,14 @@ import quoi.api.world.Direction;
 import quoi.module.impl.render.ItemAnimations;
 import quoi.utils.skyblock.player.RotationUtils;
 
-import java.util.function.Predicate;
-
 @Mixin(LocalPlayer.class)
 public class LocalPlayerMixin extends AbstractClientPlayer {
 
     public LocalPlayerMixin(ClientLevel world, GameProfile profile) {
         super(world, profile);
     }
+
+    //$ local_swing_hook {
 
     @Inject(
             method = "swing",
@@ -33,6 +34,7 @@ public class LocalPlayerMixin extends AbstractClientPlayer {
     private void quoi$onSwing(InteractionHand hand, CallbackInfo ci) {
         ItemAnimations.onSwing();
     }
+    //$}
 
     @ModifyExpressionValue(
             method = {"sendPosition", "tick"},

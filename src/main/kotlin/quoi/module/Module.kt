@@ -1,15 +1,15 @@
 package quoi.module
 
-import quoi.api.commands.QuoiCommand
-import quoi.api.input.Keybinds
-import quoi.module.settings.Setting
-import quoi.module.settings.impl.Keybinding
-import quoi.utils.ChatUtils.modMessage
 import quoi.annotations.AlwaysActive
+import quoi.api.commands.QuoiCommand
 import quoi.api.events.core.AreaBoundListener
 import quoi.api.events.core.removeAsyncScope
+import quoi.api.input.Keybinds
 import quoi.api.skyblock.location.Area
+import quoi.module.settings.Setting
 import quoi.module.settings.SettingsDSL
+import quoi.module.settings.impl.Keybinding
+import quoi.utils.ChatUtils.modMessage
 import quoi.utils.Shortcuts
 import quoi.utils.ui.hud.HudDSL
 

@@ -1,5 +1,8 @@
 package quoi.utils.ui.elements
 
+import java.awt.Color.HSBtoRGB
+import kotlin.math.round
+import kotlin.reflect.KMutableProperty0
 import quoi.api.abobaui.constraints.Constraint
 import quoi.api.abobaui.constraints.Positions
 import quoi.api.abobaui.constraints.impl.measurements.Animatable
@@ -29,9 +32,6 @@ import quoi.utils.ui.data.Gradient
 import quoi.utils.ui.data.Radii
 import quoi.utils.ui.rendering.NVGRenderer
 import quoi.utils.ui.rendering.NVGRenderer.image
-import java.awt.Color.HSBtoRGB
-import kotlin.math.round
-import kotlin.reflect.KMutableProperty0
 
 fun ElementScope<*>.colourPicker(
     ref: KMutableProperty0<Colour.HSB>,
@@ -224,7 +224,6 @@ fun ElementScope<*>.colourPicker(
                                 }
                             }
                         }
-
 
                     }
                 }

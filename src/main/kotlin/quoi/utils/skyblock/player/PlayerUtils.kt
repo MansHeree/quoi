@@ -4,6 +4,7 @@ import com.google.gson.JsonParser
 import com.mojang.blaze3d.platform.InputConstants
 import com.mojang.authlib.GameProfile
 import com.mojang.authlib.properties.Property
+import java.util.*
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
@@ -26,7 +27,6 @@ import quoi.utils.skyblock.item.ItemUtils.getBreakerCharges
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.player.RotationUtils.pitch
 import quoi.utils.skyblock.player.RotationUtils.yaw
-import java.util.*
 
 object PlayerUtils {
 
@@ -163,11 +163,8 @@ object PlayerUtils {
         return true
     }
 
-
-
     // https://github.com/Roxiun/Mellow/blob/main/src/main/java/com/roxiun/mellow/util/skins/SkinUtils.java
     // https://github.com/Arisings/AntiNick/
-
 
     // more info here https://github.com/Arisings/AntiNick/blob/main/src/skins/nickSkins.json
     private val knownNickSkinHashes = setOf(

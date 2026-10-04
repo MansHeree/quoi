@@ -44,6 +44,9 @@ import quoi.utils.skyblock.player.RotationUtils.rotate
 import quoi.utils.ticker
 import quoi.utils.ui.hud.HudManager
 import quoi.utils.ui.screens.UIScreen.Companion.open
+//$ block_center_import {
+// Empty.
+//$}
 
 object QuoiCommand : EventListener {
     val command = BaseCommand("quoi", "requise") { // https://imgur.com/a/tpz09C5
@@ -127,7 +130,6 @@ object QuoiCommand : EventListener {
                         val curr = if (comp == currentComp) "&a->&f" else "   "
                         "$curr &7$index: ${comp.vec2} &7| &f${comp.core}"
                     }.joinToString("\n")
-
 
                     val msg = listOf(
                         "&e${room.data.name} &7(${room.data.type})",

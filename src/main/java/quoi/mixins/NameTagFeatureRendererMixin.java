@@ -1,15 +1,22 @@
 package quoi.mixins;
 
-import quoi.module.impl.render.NameTags;
-import net.minecraft.client.renderer.feature.NameTagFeatureRenderer;
+import net.minecraft.client.renderer.SubmitNodeCollection;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.ModifyArgs;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
+import quoi.module.impl.render.NameTags;
+//$ nametag_import {
+import net.minecraft.client.renderer.feature.NameTagFeatureRenderer;
+//$}
 
+//$ nametag_mixin_target {
 @Mixin(NameTagFeatureRenderer.class)
+//$}
 public class NameTagFeatureRendererMixin {
 
+    //$ nametag_hooks {
     @ModifyArgs(
             method = "render",
             at = @At(
@@ -22,4 +29,5 @@ public class NameTagFeatureRendererMixin {
         args.set(4, NameTags.getShadow());
         if (NameTags.getCustomBg()) args.set(8, NameTags.getBgColour().getRgb());
     }
+    //$}
 }

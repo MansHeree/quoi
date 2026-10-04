@@ -21,22 +21,25 @@ import quoi.api.events.PacketEvent
 import quoi.api.events.TickEvent
 import quoi.api.events.WorldEvent
 import quoi.api.events.core.on
-import quoi.api.skyblock.location.Location.inSkyblock
 import quoi.api.skyblock.dungeon.Dungeon
 import quoi.api.skyblock.dungeon.Dungeon.currentRoom
 import quoi.api.skyblock.dungeon.Dungeon.inDungeons
+import quoi.api.skyblock.location.Location.inSkyblock
 import quoi.module.impl.dungeon.autoclear.executor.ClearExecutor
 import quoi.module.impl.dungeon.secrets.Secrets
-import quoi.module.settings.group.ToggleableGroup
 import quoi.module.settings.Setting.Companion.json
 import quoi.module.settings.UIComponent.Companion.childOf
 import quoi.module.settings.UIComponent.Companion.visibleIf
+import quoi.module.settings.group.ToggleableGroup
 import quoi.utils.*
 import quoi.utils.EntityUtils.getEntities
 import quoi.utils.WorldUtils.state
 import quoi.utils.skyblock.player.SwapManager
 import quoi.utils.skyblock.player.SwapResult
 import quoi.utils.skyblock.player.interact.AuraManager
+//$ block_center_import {
+// Empty.
+//$}
 
 // modified https://github.com/Hypericat/NoobRoutes/blob/main/src/main/kotlin/noobroutes/features/dungeon/SecretAura.kt
 @Suppress("UNNECESSARY_SAFE_CALL")
@@ -161,7 +164,7 @@ object SecretAura : ToggleableGroup(
             }
             currentRoom?.let { room ->
                 when (room.name) {
-                    "Water Board", "Tic Tac Toe" -> if (blockCandidate.block == Blocks.LEVER) return@on
+                    "Water Board" -> if (blockCandidate.block == Blocks.LEVER) return@on
                     "Lower Blaze" -> {
                         val chest = room.getRealCoords(BlockPos(15, 20, 15))
                         if (chest.x == blockCandidate.pos.x && chest.state.block != Blocks.CHEST) return@on

@@ -1,5 +1,6 @@
 package quoi.module.impl.dungeon.autoclear
 
+import kotlin.collections.filter
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.Vec3
 import quoi.api.colour.Colour
@@ -37,7 +38,9 @@ import quoi.utils.rayCastVec
 import quoi.utils.skyblock.player.PlayerUtils.getEyeHeight
 import quoi.utils.skyblock.player.RotationUtils.rotate
 import quoi.utils.vec3
-import kotlin.collections.filter
+//$ block_center_import {
+// Empty.
+//$}
 
 const val HYPE_AOE = 6.0
 
@@ -188,7 +191,6 @@ fun pathToMobs(from: Vec3, room: OdonRoom) {
         }
 
         if (segment.isNullOrEmpty()) return modMessage("&cFailed &rafter ${System.currentTimeMillis() - startTime}ms.")
-
 
         val last = segment.last()
         val body = segment.dropLast(1)

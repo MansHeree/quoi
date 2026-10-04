@@ -1,15 +1,17 @@
 package quoi.utils.ui.hud.impl
 
+import kotlin.math.roundToInt
 import quoi.api.abobaui.constraints.impl.positions.Alignment
 import quoi.api.abobaui.dsl.percent
+import quoi.api.abobaui.elements.Element as AbobaElement
 import quoi.api.abobaui.elements.impl.Group
 import quoi.api.abobaui.elements.impl.layout.Column
 import quoi.api.colour.Colour
 import quoi.module.Module
-import quoi.module.settings.impl.SwitchComponent
 import quoi.module.settings.impl.ColourPickerComponent
 import quoi.module.settings.impl.SegmentedComponent
 import quoi.module.settings.impl.SelectorComponent
+import quoi.module.settings.impl.SwitchComponent
 import quoi.utils.ui.data.Anchor
 import quoi.utils.ui.data.TextAlignment
 import quoi.utils.ui.hud.Hud
@@ -17,8 +19,6 @@ import quoi.utils.ui.hud.ScopedHud
 import quoi.utils.ui.rendering.Font
 import quoi.utils.ui.rendering.NVGRenderer.customFont
 import quoi.utils.ui.rendering.NVGRenderer.minecraftFont
-import quoi.api.abobaui.elements.Element as AbobaElement
-import kotlin.math.roundToInt
 
 class TextHud(
     name: String,

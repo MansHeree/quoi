@@ -1,5 +1,7 @@
 package quoi.utils.ui.elements
 
+import kotlin.math.roundToInt
+import kotlin.reflect.KMutableProperty0
 import quoi.api.abobaui.constraints.Constraint
 import quoi.api.abobaui.constraints.Positions
 import quoi.api.abobaui.constraints.Sizes
@@ -32,8 +34,6 @@ import quoi.utils.ui.popupY
 import quoi.utils.ui.rendering.Font
 import quoi.utils.ui.rendering.NVGRenderer
 import quoi.utils.ui.watch
-import kotlin.math.roundToInt
-import kotlin.reflect.KMutableProperty0
 
 @Suppress("UNCHECKED_CAST")
 fun <T : Number> ElementScope<*>.numberInput(

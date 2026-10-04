@@ -1,25 +1,28 @@
 package quoi.module.impl.render
 
-import quoi.api.events.core.on
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.math.Axis
-import net.minecraft.core.component.DataComponents
+import kotlin.math.pow
 import net.minecraft.client.renderer.entity.state.FishingHookRenderState
+import net.minecraft.core.component.DataComponents
+import net.minecraft.world.InteractionHand
 import net.minecraft.world.effect.MobEffectUtil
 import net.minecraft.world.effect.MobEffects
+import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.entity.projectile.FishingHook
 import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.FishingRodItem
 import net.minecraft.world.item.ItemDisplayContext
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.component.SwingAnimation
 import quoi.api.events.TickEvent
+import quoi.api.events.core.on
 import quoi.module.Module
 import quoi.module.settings.Setting.Companion.json
 import quoi.utils.skyblock.item.ItemUtils.loreString
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.ui.settingFromK0
-import kotlin.math.pow
 
 // Kyleen
 object ItemAnimations : Module(
@@ -54,13 +57,21 @@ object ItemAnimations : Module(
     private var swingTimeTick = 0
     private var attackAnim = 0f
     private var prevAttackAnim = 0f
+    //$ swing_description_field {
+    // Empty.
+    //$}
     private val thirdPersonSwings = mutableMapOf<Int, ThirdPersonSwing>()
 
+    //$ third_person_swing_data {
     private data class ThirdPersonSwing(val startTime: Double, var previousVanilla: Float)
+    //$}
 
     override fun onDisable() {
         super.onDisable()
         swinging = false
+        //$ clear_swing_description {
+        // Empty.
+        //$}
         thirdPersonSwings.clear()
     }
 
@@ -125,9 +136,11 @@ object ItemAnimations : Module(
     fun applyTransformations(pose: PoseStack, stack: ItemStack?) {
         if (!enabled) return
 
+        //$ item_rotation {
         pose.mulPose(Axis.XP.rotationDegrees(pitch))
         pose.mulPose(Axis.YP.rotationDegrees(yaw))
         pose.mulPose(Axis.ZP.rotationDegrees(roll))
+        //$}
 
         var renderY = y
 
@@ -191,7 +204,9 @@ object ItemAnimations : Module(
     }
 
     @JvmStatic
+    //$ third_person_swing_signature {
     fun getThirdPersonSwingAnimation(current: Float, stack: ItemStack, playerId: Int): Float {
+    //$}
         if (!shouldApplyThirdPerson(stack, playerId)) return current
         if (disableSwingRotation(stack)) return 0f
 
@@ -205,7 +220,9 @@ object ItemAnimations : Module(
 
         val vanillaStartedSwing = current > 0f && (existingSwing == null || existingSwing.previousVanilla <= 0f || current < existingSwing.previousVanilla)
         val swing = if (vanillaStartedSwing && (existingProgress == null || existingProgress >= 0.5f))
+            //$ third_person_swing_start {
             ThirdPersonSwing(currentTime, current).also { thirdPersonSwings[playerId] = it }
+            //$}
         else existingSwing ?: return current
 
         val progress = swing.progress(currentTime, speed)
@@ -219,6 +236,9 @@ object ItemAnimations : Module(
 
     private fun ThirdPersonSwing.progress(time: Double, speed: Double) =
         ((time - startTime) * speed / getCurrentSwingDuration()).toFloat()
+    //$ swing_descriptions {
+    // Empty.
+    //$}
 
     private fun shouldApplyThirdPerson(stack: ItemStack, playerId: Int): Boolean {
         return enabled &&
@@ -237,11 +257,16 @@ object ItemAnimations : Module(
     }
 
     @JvmStatic
+    //$ on_swing_signature {
     fun onSwing() {
+    //$}
         if (!enabled) return
         if (swinging && swingTimeTick >= 0 && (swingTimeTick * calcSwingSpeed()) < getCurrentSwingDuration() / 2) return
         swingTimeTick = -1
         swinging = true
+        //$ on_swing_description {
+        // Empty.
+        //$}
     }
 
     init {

@@ -1,20 +1,21 @@
 package quoi.utils
 
+import kotlin.math.floor
+import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 import net.fabricmc.fabric.impl.command.client.ClientCommandInternals
 import net.minecraft.client.gui.components.ChatComponent
 import net.minecraft.client.multiplayer.chat.GuiMessage
 import net.minecraft.client.multiplayer.chat.GuiMessageSource
 import net.minecraft.client.multiplayer.chat.GuiMessageTag
 import net.minecraft.network.chat.*
+import net.minecraft.world.entity.player.ChatVisiblity
 import quoi.QuoiMod.mc
+import quoi.mixininterfaces.IChatComponent
+import quoi.mixininterfaces.IGuiMessage
 import quoi.module.impl.render.clickgui.impl.PrefixSettings.bracketsColour
 import quoi.module.impl.render.clickgui.impl.PrefixSettings.prefixColour
 import quoi.module.impl.render.clickgui.impl.PrefixSettings.prefixText
 import quoi.utils.StringUtils.noControlCodes
-import net.minecraft.world.entity.player.ChatVisiblity
-import quoi.mixininterfaces.IChatComponent
-import quoi.mixininterfaces.IGuiMessage
-import kotlin.math.floor
 
 object ChatUtils {
 
@@ -55,7 +56,9 @@ object ChatUtils {
     }
 
     fun removeLines(id: Int, text: String): Boolean {
+        //$ chat_message_content {
         return removeLines { it.id == id || it.content.string.noControlCodes == text }
+        //$}
     }
 
     fun removeLines(id: Int): Boolean {
@@ -97,7 +100,9 @@ object ChatUtils {
             editedLine = true
             messageList.remove()
 
+            //$ chat_message_copy {
             val line = GuiMessage(msg.addedTime, replaceWith, null, GuiMessageSource.SYSTEM_CLIENT, indicator)
+            //$}
             line.id = msg.id
             messageList.add(line)
         }
@@ -110,11 +115,17 @@ object ChatUtils {
     fun command(command: String, client: Boolean = false) {
         val cmd = command.removePrefix("/")
         if (!client) player.connection.sendCommand(cmd)
-        else ClientCommandInternals.executeCommand(cmd)
+        else executeClientCommand(cmd)
     }
 
     fun commandAny(command: String) {
-        if (!ClientCommandInternals.executeCommand(command)) command(command)
+        if (!executeClientCommand(command)) command(command)
+    }
+
+    private fun executeClientCommand(command: String): Boolean {
+        //$ client_command_dispatch {
+        return ClientCommandInternals.executeCommand(command)
+        //$}
     }
 
     fun say(message: String) = connection.sendChat(message)

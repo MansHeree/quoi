@@ -18,12 +18,12 @@ import quoi.module.impl.misc.Test
 import quoi.utils.Scheduler.scheduleTask
 import quoi.utils.Shortcuts
 import quoi.utils.WorldUtils.shape
+import quoi.utils.WorldUtils.startPrediction
 import quoi.utils.WorldUtils.state
 import quoi.utils.copy
 import quoi.utils.getHitResult
 import quoi.utils.render.drawFilledBox
 import quoi.utils.render.drawWireFrameBox
-import quoi.utils.WorldUtils.startPrediction
 
 @Init
 @OptIn(Internal::class)

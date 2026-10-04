@@ -19,8 +19,8 @@ import quoi.api.events.RenderEvent
 import quoi.api.events.TickEvent
 import quoi.api.events.WorldEvent
 import quoi.api.events.core.AreaBoundListener
-import quoi.api.events.core.onAsync
 import quoi.api.events.core.on
+import quoi.api.events.core.onAsync
 import quoi.api.events.core.wait
 import quoi.api.pathfinding.impl.WalkPathfinder
 import quoi.api.skyblock.dungeon.Dungeon
@@ -48,15 +48,15 @@ import quoi.utils.WorldUtils.solid
 import quoi.utils.WorldUtils.state
 import quoi.utils.render.drawFilledBox
 import quoi.utils.render.drawLine
-import quoi.utils.skyblock.player.container.ContainerUtils
 import quoi.utils.skyblock.player.MovementUtils.moveTo
 import quoi.utils.skyblock.player.PlayerUtils
 import quoi.utils.skyblock.player.RotationUtils.resetRotation
 import quoi.utils.skyblock.player.RotationUtils.rotateSilently
-import quoi.utils.skyblock.player.interact.AuraAction
-import quoi.utils.skyblock.player.interact.AuraManager
+import quoi.utils.skyblock.player.container.ContainerUtils
 import quoi.utils.skyblock.player.container.task.containerTask
 import quoi.utils.skyblock.player.container.task.menu
+import quoi.utils.skyblock.player.interact.AuraAction
+import quoi.utils.skyblock.player.interact.AuraManager
 import quoi.utils.ui.textPair
 
 object Test : Module("Test", desc = "Dev module for testing.") {
@@ -368,7 +368,6 @@ object Test : Module("Test", desc = "Dev module for testing.") {
             if (!collecting) {
                 currRooms.add(roomName)
             }
-
 
             val pos = room.getRelativeCoords(entity.blockPosition())
 

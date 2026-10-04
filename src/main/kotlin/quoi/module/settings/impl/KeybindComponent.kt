@@ -1,5 +1,10 @@
 package quoi.module.settings.impl
 
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import java.util.Objects
+import quoi.api.abobaui.constraints.impl.positions.Centre
 import quoi.api.abobaui.constraints.impl.size.Bounding
 import quoi.api.abobaui.constraints.impl.size.Copying
 import quoi.api.abobaui.dsl.*
@@ -7,21 +12,16 @@ import quoi.api.abobaui.elements.ElementScope
 import quoi.api.abobaui.elements.impl.Block.Companion.outline
 import quoi.api.abobaui.elements.impl.Text.Companion.string
 import quoi.api.animations.Animation
+import quoi.api.colour.Colour
 import quoi.api.input.CatKeyboard
 import quoi.api.input.CatKeyboard.modifierCodes
-import quoi.api.input.Keybinds
 import quoi.api.input.CatMouse
 import quoi.api.input.CursorShape
-import quoi.utils.ThemeManager.theme
+import quoi.api.input.Keybinds
 import quoi.module.settings.Saving
 import quoi.module.settings.UIComponent
+import quoi.utils.ThemeManager.theme
 import quoi.utils.ui.cursor
-import com.google.gson.JsonArray
-import com.google.gson.JsonElement
-import com.google.gson.JsonObject
-import quoi.api.abobaui.constraints.impl.positions.Centre
-import quoi.api.colour.Colour
-import java.util.Objects
 
 class KeybindComponent(
     name: String,
@@ -119,7 +119,6 @@ class KeybindComponent(
         }
     }
 
-
     private fun isAllowed(key: Int) = if (includesOnly != null) key in includesOnly!! else key !in excludes
 
     override fun ElementScope<*>.draw(asSub: Boolean): ElementScope<*> = row(size(w = Copying)) { // todo redesign
@@ -160,7 +159,6 @@ class KeybindComponent(
             onClick(nonSpecific = true) { (button) ->
                 if (ui.eventManager.focused == element) {
                     updateBind(-100 + button)
-//                    value.key = -100 + button
                     ui.unfocus()
                     true
                 } else false
@@ -206,7 +204,7 @@ class Keybinding(var key: Int, val modifiers: MutableSet<Int> = mutableSetOf()) 
      * @return `true` if [key] is held down.
      */
     fun isDown(): Boolean {
-        if (key == 0) return false
+        if (key == Keybinds.KEY_NONE) return false
         val mainKeyDown = if (key < 0) CatMouse.isButtonDown(key + 100) else CatKeyboard.isKeyDown(key)
         if (!mainKeyDown) return false
 
@@ -216,7 +214,7 @@ class Keybinding(var key: Int, val modifiers: MutableSet<Int> = mutableSetOf()) 
     fun isModifierDown() = modifiers.all { CatKeyboard.isKeyDown(it) }
 
     fun clear() {
-        key = -1
+        key = Keybinds.KEY_NONE
         modifiers.clear()
     }
 

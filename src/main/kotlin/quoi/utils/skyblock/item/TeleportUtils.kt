@@ -1,8 +1,9 @@
 package quoi.utils.skyblock.item
 
+import kotlin.math.*
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
-import net.minecraft.util.Mth.wrapDegrees
+import net.minecraft.core.Direction as McDirection
 import net.minecraft.world.level.block.*
 import net.minecraft.world.level.block.piston.PistonHeadBlock
 import net.minecraft.world.level.block.state.BlockState
@@ -12,8 +13,7 @@ import quoi.api.world.Direction
 import quoi.api.world.RaycastResult
 import quoi.utils.*
 import quoi.utils.skyblock.player.PlayerUtils.eyePosition
-import kotlin.math.*
-import net.minecraft.core.Direction as McDirection
+import net.minecraft.util.Mth.wrapDegrees
 
 // todo cleanup
 object TeleportUtils : Shortcuts {
@@ -134,7 +134,7 @@ object TeleportUtils : Shortcuts {
             val hitFeet = checkBlockCollision(level, mut, stateFeet, x0, y0, z0, invRayX, invRayY, invRayZ)
 
             mut.set(x, y + 1.0, z)
-            val stateHead = chunk.getBlockState(mut) ?: return RaycastResult.NONE
+            val stateHead = chunk.getBlockState(mut)
             val hitHead = checkBlockCollision(level, mut, stateHead, x0, y0, z0, invRayX, invRayY, invRayZ)
 
             if (hitFeet || hitHead) { // if hit block go back
@@ -396,7 +396,6 @@ object TeleportUtils : Shortcuts {
             this[id] = flags
         }
     }
-
 
     /**
      * from NoammAddons (CC0-1.0)

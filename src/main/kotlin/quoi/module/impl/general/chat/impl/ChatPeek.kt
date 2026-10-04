@@ -18,11 +18,13 @@ object ChatPeek : ToggleableGroup(Chat, "Chat peek", desc = "Peeks chat on a but
     }
 
     @JvmStatic
+    //$ chat_display_mode {
     fun displayMode(mode: ChatComponent.DisplayMode): ChatComponent.DisplayMode {
         return if (isDown()) ChatComponent.DisplayMode.FOREGROUND else mode
     }
 
     @JvmStatic
+    //$}
     fun scroll(amount: Int) {
         mc.gui.chat.scrollChat(if (CatKeyboard.Modifier.isShiftDown) amount else amount * 7)
     }

@@ -1,5 +1,6 @@
 package quoi.api.abobaui
 
+import net.minecraft.client.gui.GuiGraphicsExtractor
 import quoi.QuoiMod.mc
 import quoi.api.abobaui.constraints.Constraints
 import quoi.api.abobaui.dsl.px
@@ -10,7 +11,6 @@ import quoi.api.abobaui.events.EventManager
 import quoi.api.abobaui.events.Lifetime
 import quoi.api.abobaui.operations.Operation
 import quoi.utils.ui.rendering.NVGRenderer
-import net.minecraft.client.gui.GuiGraphicsExtractor
 
 // heavily inspired by stivais' auroraui. I'm too stupid for this
 class AbobaUI(val title: String) {

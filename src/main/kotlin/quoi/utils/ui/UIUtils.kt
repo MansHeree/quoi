@@ -1,5 +1,7 @@
 package quoi.utils.ui
 
+import kotlin.reflect.KProperty0
+import kotlin.reflect.jvm.isAccessible
 import quoi.QuoiMod.mc
 import quoi.api.abobaui.constraints.Constraint
 import quoi.api.abobaui.constraints.Positions
@@ -15,8 +17,6 @@ import quoi.api.input.CursorShape
 import quoi.module.settings.UIComponent
 import quoi.utils.ui.rendering.Font
 import quoi.utils.ui.rendering.NVGRenderer.minecraftFont
-import kotlin.reflect.KProperty0
-import kotlin.reflect.jvm.isAccessible
 
 inline val inHudEditor get() = mc.screen?.title?.string == "Quoi! hud editor"
 
@@ -76,7 +76,6 @@ inline fun <T> ElementScope<*>.watch(
 
 inline fun <T> ElementScope<*>.watch(property: KProperty0<T>, immediate: Boolean = false, crossinline block: (T) -> Unit) =
     watch(property::get, immediate, block)
-
 
 inline fun ElementScope<*>.textPair(
     string: String,

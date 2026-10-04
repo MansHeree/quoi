@@ -1,8 +1,9 @@
 package quoi.module.impl.render
 
-import net.minecraft.core.BlockPos
-import net.minecraft.client.renderer.blockentity.BeaconRenderer
+import kotlin.math.abs
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
+import net.minecraft.client.renderer.blockentity.BeaconRenderer
+import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
@@ -18,7 +19,6 @@ import quoi.utils.StringUtils.toFixed
 import quoi.utils.render.drawFilledBox
 import quoi.utils.render.drawText
 import quoi.utils.render.drawWireFrameBox
-import kotlin.math.abs
 
 object Waypoints : Module(
     "Waypoints",

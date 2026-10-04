@@ -16,6 +16,9 @@ import quoi.utils.distanceToSqr
 import quoi.utils.getArrowDirection
 import quoi.utils.skyblock.player.RotationUtils.rotateSmoothly
 import quoi.utils.skyblock.player.SwapManager
+//$ block_center_import {
+// Empty.
+//$}
 
 // bow shit
 object Mastery : ToggleableGroup(Dojo, "Mastery", subarea = "dojo arena") {
