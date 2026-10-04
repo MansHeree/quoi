@@ -26,7 +26,9 @@ data class P3Ring(
     val trigger: Boolean = false,
     val ground: Boolean = false,
     val term: Boolean = false,
-    val termclose: Boolean = false
+    val termclose: Boolean = false,
+    val radiusX: Double? = null,
+    val radiusZ: Double? = null
 ) {
 
     @Transient
@@ -50,8 +52,8 @@ data class P3Ring(
     fun boundingBox(): AABB {
         val h = height ?: (radius * 2)
         return AABB(
-            x - radius, y, z - radius,
-            x + radius, y + h, z + radius
+            x - (radiusX ?: radius), y, z - (radiusZ ?: radius),
+            x + (radiusX ?: radius), y + h, z + (radiusZ ?: radius)
         )
     }
 
@@ -119,6 +121,11 @@ data class P3Ring(
     fun render(ctx: LevelRenderContext, colour: Colour, fillColour: Colour, mode: String, thickness: Float, height: Float, depth: Boolean) {
         val box = boundingBox()
         val center = Vec3(x, y, z)
+        if (mode != "Silent" && (radiusX ?: radius) != (radiusZ ?: radius)) {
+            ctx.drawFilledBox(box, fillColour, depth)
+            ctx.drawWireFrameBox(box, colour, thickness, depth)
+            return
+        }
 
         when (mode) {
             "Silent" -> return

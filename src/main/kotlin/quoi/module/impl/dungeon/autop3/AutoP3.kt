@@ -171,8 +171,8 @@ object AutoP3 : Module(
                             }
                         }
                         ring.action.execute(player)
-                        ring.subActions.forEach { it.execute(player) }
                         ring.actionReady = true
+                        ring.subActions.forEach { it.execute(player) }
                     }.onFailure { error ->
                         ring.setInactive()
                         if (error is CancellationException) return@launch

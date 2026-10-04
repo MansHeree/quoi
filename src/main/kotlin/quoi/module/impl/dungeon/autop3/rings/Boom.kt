@@ -13,21 +13,23 @@ import quoi.module.impl.dungeon.autop3.AutoP3
 import quoi.utils.Scheduler
 import quoi.utils.equalsOneOf
 import quoi.utils.skyblock.item.TeleportUtils.getEtherPos
-import quoi.utils.skyblock.player.PlayerUtils.getEyeHeight
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.player.SwapManager
 import quoi.utils.WorldUtils.startPrediction
+import quoi.utils.getDirection
 
 @TypeName("boom")
-class BoomAction(val yaw: Float = 0f, val pitch: Float = 0f) : P3Action {
+class BoomAction(val yaw: Float = 0f, val pitch: Float = 0f, val target: BlockPos? = null) : P3Action {
     override val colour get() = Colour.RED
     @Transient
     override val priority = 60
 
     override suspend fun execute(player: LocalPlayer) {
-        P3Rotations.turnTo(yaw, pitch)
-        val eyePos = player.position().add(0.0, getEyeHeight(true).toDouble(), 0.0)
-        val block = eyePos.getEtherPos(yaw, pitch, 6.0).pos ?: return
+        val direction = target?.let { getDirection(player.eyePosition, it.center) }
+        P3Rotations.turnTo(direction?.yaw ?: yaw, direction?.pitch ?: pitch)
+        val eyePos = player.eyePosition
+        val block = target ?: eyePos.getEtherPos(yaw, pitch, 6.0).pos ?: return
+        if (eyePos.distanceToSqr(block.center) > 36.0) return
 
         if (!player.mainHandItem.skyblockId.equalsOneOf("INFINITE_SUPERBOOM_TNT", "SUPERBOOM_TNT")) {
             val swap = SwapManager.swapById("INFINITE_SUPERBOOM_TNT", "SUPERBOOM_TNT")

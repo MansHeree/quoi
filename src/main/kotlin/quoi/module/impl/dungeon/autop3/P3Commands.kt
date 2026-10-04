@@ -74,6 +74,7 @@ internal fun AutoP3.registerCommands() {
     add.sub("jump") { args: GreedyString? -> addRing(JumpAction(), args) }.suggestArgs()
     add.sub("edge") { args: GreedyString? -> addRing(EdgeAction(), args) }.suggestArgs()
     add.sub("rotate") { args: GreedyString? -> addRing(RotateAction(currentYaw, currentPitch), args) }.suggestArgs()
+    add.sub("leap") { args: GreedyString? -> addRing(quoi.module.impl.dungeon.autop3.rings.LeapAction(), args) }.suggestArgs()
     add.sub("stopwatch") { args: GreedyString? -> addRing(StopwatchAction(), args) }.suggestArgs()
     add.sub("swap") { args: GreedyString? ->
         val (parsedArgs, item) = parseSwapArgs(args)
