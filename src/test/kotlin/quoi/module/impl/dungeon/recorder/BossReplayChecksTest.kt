@@ -70,4 +70,18 @@ class BossReplayChecksTest {
         val right = BossCameraTrack.sample(track,0.8+0.00001,true)!!
         assertTrue(BossReplayChecks.yawError(left.yaw,right.yaw)<0.01f)
     }
+
+    @Test fun terminalMarkersPersistAndMustReferToValidTicks() {
+        val route=BossRecording(version=3,floor="M7",phase="P3",frames=listOf(frame()),terminalWaits=listOf(1))
+        assertTrue(BossReplayChecks.validate(route))
+        assertEquals(route, Gson().fromJson(Gson().toJson(route),BossRecording::class.java))
+        assertFalse(BossReplayChecks.validate(route.copy(terminalWaits=listOf(2))))
+    }
+    @Test fun largeTriggerDoesNotRelaxAlignmentRequirements() {
+        val f=frame()
+        assertTrue(BossReplayChecks.alignedStart(f,1.01,2.0,3.0,179f,10f,0.0))
+        assertFalse(BossReplayChecks.alignedStart(f,1.5,2.0,3.0,179f,10f,0.0))
+        assertFalse(BossReplayChecks.alignedStart(f,1.0,2.0,3.0,170f,10f,0.0))
+        assertFalse(BossReplayChecks.alignedStart(f,1.0,2.0,3.0,179f,10f,0.1))
+    }
 }

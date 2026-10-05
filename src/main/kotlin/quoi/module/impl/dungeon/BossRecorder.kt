@@ -29,6 +29,8 @@ import quoi.utils.render.drawLine
 import quoi.utils.render.drawText
 import kotlin.math.cos
 import kotlin.math.sin
+import quoi.utils.skyblock.player.RotationAnimation
+import quoi.module.impl.floor7.AutoP5Movement
 
 @AlwaysActive
 object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own F7/M7 boss movement with /bossroute.") {
@@ -50,6 +52,15 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var phase = ""
     private var armed = false
     private var frameUsed = false
+    private var aligning = false
+    private var alignment: RotationAnimation? = null
+    private var alignTicks = 0
+    private var bestAlignDistance = Double.MAX_VALUE
+    private var lastAlignProgress = 0
+    private var terminalWaiting = false
+    private var terminalSeen = false
+    private val terminalMarkers = mutableListOf<Int>()
+    private val consumedTerminals = mutableSetOf<Int>()
     private var index = 0
     private var attackHeld = false
     private var useHeld = false
@@ -70,6 +81,9 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         cmd.sub("resume") { resumeSession() }.description("Resume the paused recording or playback.")
         cmd.sub("delete") { routeName: String -> deleteRecording(routeName) }.description("Move a saved recording to the deleted backup folder.")
         cmd.sub("ring") { routeName: String -> addRing(routeName) }.description("Enable a playback ring at a recording's start.")
+        cmd.sub("ringsize") { routeName: String, radius: Double -> resizeRing(routeName, radius) }.description("Set trigger radius in blocks (0.35 to 3).")
+        cmd.sub("ringhere") { routeName: String -> placeRing(routeName, player.x, player.y, player.z) }.description("Place the trigger at your exact feet position.")
+        cmd.sub("ringpos") { routeName: String, x: Double, y: Double, z: Double -> placeRing(routeName,x,y,z) }.description("Place the trigger at exact coordinates near its recorded start.")
         cmd.sub("unring") { routeName: String ->
             rings.removeAll { it.name == routeName }
             entries.remove(routeName)
@@ -83,6 +97,19 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             if (!busy) tickRings()
             if (!busy) return@on
             if (mc.player == null || Dungeon.isDead || !sameContext()) return@on finish("boss floor/phase changed or player unavailable")
+            if (terminalWaiting) {
+                if (isTerminalScreen()) terminalSeen = true
+                if (!terminalSeen || mc.screen != null) return@on
+                terminalWaiting = false
+                sessionPaused = false
+                modMessage("Terminal closed; continuing route.")
+            }
+            if (isTerminalScreen()) {
+                if (recording != null && terminalMarkers.lastOrNull() != recording!!.size) terminalMarkers.add(recording!!.size)
+                if (playback != null) consumedTerminals.add(index)
+                waitForTerminal(true)
+                return@on
+            }
             if (sessionPaused) return@on
             if (armed) {
                 if (mc.screen != null) return@on
@@ -97,6 +124,11 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             } else if (mc.screen != null) return@on pauseSession("screen opened; /bossroute resume to continue")
             frameUsed = false
             val route = playback ?: return@on
+            if (aligning && !tickAlignment(route.frames.first())) return@on
+            if (index in route.terminalWaits.orEmpty() && consumedTerminals.add(index)) {
+                waitForTerminal(false)
+                return@on
+            }
             if (index >= route.frames.size) return@on finish("playback complete")
             val frame = route.frames[index]
             val distance = BossReplayChecks.distance(frame, player.x, player.y, player.z)
@@ -118,6 +150,14 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                     finish("manual movement input")
                     return@on
                 }
+                if (aligning) {
+                    val first = route.frames.first()
+                    input = MutableInput()
+                    AutoP5Movement.steer(player, level, Vec3(first.x,first.y,first.z), false, input, following = true)
+                    input.sprint = false
+                    input.shift = kotlin.math.hypot(player.x-first.x,player.z-first.z) < 1.0
+                    return@on
+                }
                 val f = route.frames.getOrNull(index) ?: return@on
                 input = MutableInput(f.forward, f.backward, f.left, f.right, f.jump, f.sneak, f.sprint)
                 frameUsed = true
@@ -130,7 +170,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                     itemId(player.mainHandItem), mc.options.keyAttack.isDown, mc.options.keyUse.isDown))
             }
         }
-        on<TickEvent.End> { if (playback != null && frameUsed && !sessionPaused && !armed) index++ }
+        on<TickEvent.End> { if (playback != null && frameUsed && !sessionPaused && !armed && !aligning) index++ }
         on<KeyEvent.Press>(Priority.HIGHEST) {
             if (playback != null && !armed && !sessionPaused) {
                 if (key == mc.options.keyChat.key.value || key == mc.options.keyCommand.key.value) pauseSession("chat opened")
@@ -148,7 +188,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                 if (player.position().distanceToSqr(center) > 4096) return@forEach
                 val points = (0..48).map { i ->
                     val angle = i * Math.PI * 2 / 48
-                    center.add(0.35*cos(angle), 0.0, 0.35*sin(angle))
+                    center.add((ring.radius ?: 1.0)*cos(angle), 0.0, (ring.radius ?: 1.0)*sin(angle))
                 }
                 ctx.drawLine(points, Colour.CYAN, false, 3f)
                 ctx.drawText(net.minecraft.network.chat.Component.literal(ring.name), center.add(0.0,0.5,0.0), Colour.CYAN, depth = false)
@@ -161,6 +201,12 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     @JvmStatic
     fun cameraFrame(partialTick: Float, yaw: Float, pitch: Float): FloatArray? {
         if (!busy || armed || sessionPaused || mc.screen != null) return null
+        if (aligning) {
+            val f = playback?.frames?.firstOrNull() ?: return null
+            val step = alignment?.sample(f.yaw.toDouble(),f.pitch.toDouble(),mc.options.sensitivity().get()) ?: return null
+            player.rotate(step.yaw,step.pitch)
+            return floatArrayOf(step.yaw.toFloat(),step.pitch.toFloat())
+        }
         recording?.let { frames ->
             if (frames.isNotEmpty() && cameraSamples.size < 1000000) {
                 val tick = (frames.size - 1 + partialTick.toDouble()).coerceAtLeast(0.0)
@@ -203,6 +249,58 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         modMessage("Start ring enabled for $name at ${f.x}, ${f.y}, ${f.z}. Leave and walk into it to play.")
     }
 
+    private fun resizeRing(name: String, radius: Double) {
+        if (!radius.isFinite() || radius !in 0.35..3.0) return modMessage("Radius must be 0.35 to 3 blocks.")
+        val i = rings.indexOfFirst { it.name == name }
+        if (i < 0) return modMessage("Add the ring first: /bossroute ring $name")
+        rings[i] = rings[i].copy(radius=radius)
+        entries[name] = BossRingEntry()
+        ConfigSystem.save(ringsFile,rings)
+        modMessage("$name ring radius: $radius blocks.")
+    }
+
+    private fun placeRing(name: String, x: Double, y: Double, z: Double) {
+        val route = readRoute(name) ?: return modMessage("Recording missing or invalid.")
+        val f = route.frames.first()
+        if (!x.isFinite() || !y.isFinite() || !z.isFinite() || BossReplayChecks.distance(f,x,y,z)>4.0 || kotlin.math.abs(y-f.y)>0.5)
+            return modMessage("Place the trigger within 4 blocks of the recorded start, on the same level.")
+        val old = rings.firstOrNull { it.name == name }
+        rings.removeAll { it.name == name }
+        rings.add(BossStartRing(name,route.floor,route.phase,x,y,z,f.yaw,old?.radius))
+        entries[name] = BossRingEntry()
+        ConfigSystem.save(ringsFile,rings)
+        modMessage("$name trigger placed at $x, $y, $z. Playback still aligns to the recorded start.")
+    }
+
+    private fun tickAlignment(f: BossFrame): Boolean {
+        alignTicks++
+        val distance = BossReplayChecks.distance(f,player.x,player.y,player.z)
+        if (distance < bestAlignDistance-0.01) { bestAlignDistance=distance; lastAlignProgress=alignTicks }
+        if (BossReplayChecks.alignedStart(f,player.x,player.y,player.z,player.yRot,player.xRot,player.deltaMovement.horizontalDistanceSqr())) {
+            aligning=false
+            entryCamera=null
+            modMessage("Aligned; starting $routeLabel.")
+            return true
+        }
+        if (distance>7 || kotlin.math.abs(player.y-f.y)>0.75 || alignTicks-lastAlignProgress>60) finish("cannot align to start; path obstructed or wrong height")
+        return false
+    }
+
+    private fun isTerminalScreen() = mc.screen?.title?.string?.let { title -> Dungeon.terminalTitles.any { title.contains(it) } } == true
+
+    private fun waitForTerminal(seen: Boolean) {
+        terminalWaiting=true
+        terminalSeen=seen
+        sessionPaused=true
+        frameUsed=false
+        if (playback != null) {
+            setActions(false,false)
+            mc.gameMode?.stopDestroyBlock()
+            mc.player?.input?.keyPresses = net.minecraft.world.entity.player.Input(false,false,false,false,false,false,false)
+        }
+        modMessage(if (seen) "Waiting for terminal to close." else "Waiting for recorded terminal to open and close.")
+    }
+
     private fun ringContext(ring: BossStartRing) = Dungeon.floor?.name == ring.floor &&
         (Floor7.getPhase().name == "Unknown" || Floor7.getPhase().name == ring.phase)
 
@@ -210,7 +308,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         if (!startRings || mc.player == null || !Dungeon.inBoss || Dungeon.isDead || mc.screen != null) return
         var entered: BossStartRing? = null
         rings.forEach { ring ->
-            val inside = ringContext(ring) && player.position().distanceToSqr(Vec3(ring.x,ring.y,ring.z)) <= 0.35*0.35
+            val inside = ringContext(ring) && kotlin.math.abs(player.y-ring.y) <= 0.75 &&
+                kotlin.math.hypot(player.x-ring.x,player.z-ring.z) <= (ring.radius ?: 1.0)
             if (entries.getOrPut(ring.name) { BossRingEntry() }.update(inside) && entered == null) entered = ring
         }
         entered?.let { beginPlay(it.name, true) }
@@ -236,6 +335,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
 
     private fun resumeSession() {
         if (!busy || !sessionPaused) return modMessage("No paused recording/playback.")
+        if (terminalWaiting) return modMessage("Waiting for the terminal to open and close; /bossroute stop cancels.")
         if (!sameContext() || !atPausePosition()) return modMessage("Return to the pause position and direction in the same boss phase before resuming.")
         sessionPaused = false
         resumeArmed = true
@@ -276,6 +376,15 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         ringStart = false
         entryCamera = null
         sessionPaused = false
+        terminalWaiting = false
+        terminalSeen = false
+        terminalMarkers.clear()
+        consumedTerminals.clear()
+        aligning = false
+        alignment = null
+        alignTicks = 0
+        bestAlignDistance = Double.MAX_VALUE
+        lastAlignProgress = 0
         resumeArmed = false
         cameraSamples.clear()
         armed = true
@@ -309,6 +418,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
         ringStart = fromRing
         if (fromRing) {
+            aligning = true
+            alignment = RotationAnimation(player.yRot.toDouble(),player.xRot.toDouble(),180)
             enteringInputs.arm(inputMask(player.input.keyPresses))
             entryCamera = player.yRot to player.xRot
         }
@@ -334,13 +445,15 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         playback = null
         armed = false
         sessionPaused = false
+        terminalWaiting = false
+        aligning = false
         if (wasPlaying) {
             setActions(false, false)
             mc.gameMode?.stopDestroyBlock()
             mc.player?.input?.keyPresses = net.minecraft.world.entity.player.Input(false, false, false, false, false, false, false)
         }
         if (!frames.isNullOrEmpty()) {
-            val route = BossRecording(version = 2, floor = floor, phase = phase, frames = frames, camera = cameraSamples.toList())
+            val route = BossRecording(version = 3, floor = floor, phase = phase, frames = frames, camera = cameraSamples.toList(), terminalWaits = terminalMarkers.toList())
             val result = ConfigSystem.save(File(folder, "$routeLabel.json"), route)
             if (result.isSuccess) addRing(routeLabel)
             modMessage(if (result.isSuccess) "Saved $routeLabel: ${frames.size} ticks ($floor $phase). $reason" else "Could not save $routeLabel; check latest.log.")

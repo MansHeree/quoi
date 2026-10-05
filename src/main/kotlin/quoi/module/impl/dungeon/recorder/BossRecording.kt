@@ -12,7 +12,7 @@ data class BossFrame(
 
 data class BossCameraSample(val tick: Double, val yaw: Float, val pitch: Float)
 
-data class BossRecording(val version: Int = 1, val floor: String, val phase: String, val frames: List<BossFrame>, val camera: List<BossCameraSample>? = null)
+data class BossRecording(val version: Int = 1, val floor: String, val phase: String, val frames: List<BossFrame>, val camera: List<BossCameraSample>? = null, val terminalWaits: List<Int>? = null)
 
 internal object BossCameraTrack {
     fun sample(samples: List<BossCameraSample>, tick: Double, smooth: Boolean = false): BossCameraSample? {
@@ -59,15 +59,18 @@ internal object BossReplayChecks {
     fun distance(frame: BossFrame, x: Double, y: Double, z: Double): Double =
         kotlin.math.sqrt((frame.x-x)*(frame.x-x) + (frame.y-y)*(frame.y-y) + (frame.z-z)*(frame.z-z))
     fun yawError(a: Float, b: Float): Float = abs(((a-b+180f)%360f+360f)%360f-180f)
+    fun alignedStart(frame: BossFrame, x: Double, y: Double, z: Double, yaw: Float, pitch: Float, speedSquared: Double) =
+        distance(frame,x,y,z) <= 0.08 && speedSquared < 0.0004 && yawError(yaw,frame.yaw)<1f && abs(pitch-frame.pitch)<1f
     fun validName(name: String) = name.matches(Regex("[A-Za-z0-9_-]{1,64}"))
-    fun validate(route: BossRecording): Boolean = route.version in 1..2 && route.floor in listOf("F7", "M7") &&
+    fun validate(route: BossRecording): Boolean = route.version in 1..3 && route.floor in listOf("F7", "M7") &&
         route.phase in listOf("P1", "P2", "P3", "P4", "P5") && route.frames.isNotEmpty() && route.frames.size <= 12000 &&
+        (route.terminalWaits == null || route.terminalWaits.all { it in 0..route.frames.size }) &&
         (route.camera == null || (route.camera.size <= 1000000 && route.camera.all { it.tick.isFinite() && it.tick >= 0 && it.yaw.isFinite() && it.pitch.isFinite() && it.pitch in -90f..90f } && route.camera.zipWithNext().all { (a,b) -> b.tick > a.tick })) &&
         route.frames.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() && it.yaw.isFinite() && it.pitch.isFinite() && it.pitch in -90f..90f && it.slot in 0..8 }
 }
 
 
-data class BossStartRing(val name: String, val floor: String, val phase: String, val x: Double, val y: Double, val z: Double, val yaw: Float)
+data class BossStartRing(val name: String, val floor: String, val phase: String, val x: Double, val y: Double, val z: Double, val yaw: Float, val radius: Double? = null)
 
 internal class BossRingEntry {
     private var inside = true
