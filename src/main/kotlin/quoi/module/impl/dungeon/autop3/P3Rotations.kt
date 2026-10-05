@@ -18,6 +18,7 @@ internal object P3Rotations {
 
     private var turn: Turn? = null
     private val itemTurns = Mutex()
+    val itemBusy get() = itemTurns.isLocked
     private var itemAiming = false
     private var pendingAim: Pair<Float, Float>? = null
 
@@ -31,6 +32,7 @@ internal object P3Rotations {
                 action()
                 completed = true
             } finally {
+                if (!completed) cancel()
                 itemAiming = false
                 val pending = pendingAim
                 pendingAim = null

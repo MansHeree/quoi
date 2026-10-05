@@ -112,6 +112,7 @@ object DungeonBreaker : Module(
                 return@on
             }
 
+            if (quoi.module.impl.dungeon.autop3.P3Mining.active) return@on
             if (!zeroPingDungeonBreaker) return@on
             if (disableInGUI()) return@on
             if (onlyWhenFatigue && !player.hasEffect(MobEffects.MINING_FATIGUE)) return@on
@@ -155,6 +156,7 @@ object DungeonBreaker : Module(
         }
 
         on<TickEvent.Start> {
+            if (quoi.module.impl.dungeon.autop3.AutoP3.enabled && quoi.module.impl.dungeon.autop3.AutoP3.normalMining) return@on
             if ((!autoDb && !triggerBot) || !inBoss || floor?.floorNumber != 7) return@on
             if (disableInGUI()) return@on
             if (dbBlocks.isEmpty()) return@on

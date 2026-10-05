@@ -46,6 +46,7 @@ object AutoP3 : Module(
     "Auto P3",
     desc = "/p3"
 ) {
+    internal val normalMining by switch("Mine route blocks", true, "Naturally aim and normally mine visible blocks from the imported block list. Uses a charged breaker or hotbar pickaxe.")
     internal val rotationTime by slider("Rotation time", 150, 50, 500, 10, "Base duration for natural camera turns.", unit = "ms")
     internal val maxTurnSpeed by slider("Max turn speed", 230, 60, 540, 10, "Maximum natural camera turn speed.", unit = "deg/s")
     private val renderMode by selector("Render mode", "Nodes", listOf("Nodes", "Wireframe", "Filled", "Flat", "Cylinder", "Corners", "Label", "Circle", "Silent"))
@@ -127,9 +128,11 @@ object AutoP3 : Module(
 
     init {
         registerCommands()
+        P3Mining.reload()
 
         on<TickEvent.End> {
             restoreCamera()
+            P3Mining.tick()
         }
 
         on<RenderEvent.World> {
@@ -137,7 +140,7 @@ object AutoP3 : Module(
         }
 
         on<TickEvent.Start> {
-            if (!enabled || editMode || mc.player == null) return@on
+            if (!enabled || editMode || mc.player == null || P3Mining.active) return@on
 
             restoreCamera()
             val playerPos = player.position()
@@ -211,7 +214,7 @@ object AutoP3 : Module(
         }
 
         on<KeyEvent.Input> {
-            if (!enabled || editMode) return@on
+            if (!enabled || editMode || P3Mining.active) return@on
 
             if (activeRings.isEmpty()) {
                 desync = false
@@ -252,6 +255,14 @@ object AutoP3 : Module(
         }
 
         on<WorldEvent.Change> { stopActions() }
+
+        on<KeyEvent.Input>(quoi.api.events.core.Priority.LOWEST) {
+            if (P3Mining.active) {
+                input.stop()
+                input.jump = false
+                input.sprint = false
+            }
+        }
 
         on<PacketEvent.Received> {
             when (packet) {
@@ -331,6 +342,7 @@ object AutoP3 : Module(
 
     internal fun stopActions() {
         trace("stop-actions")
+        P3Mining.cancel()
         restoreCamera()
         removeAsyncScope()
         activeRings.forEach { it.setInactive() }
@@ -382,6 +394,7 @@ object AutoP3 : Module(
         try {
             currentConfig = name
             rings.reload()
+            P3Mining.reload()
             modMessage("Loaded &e${rings.size}&r rings from &e$name&r")
             stopActions()
         } catch (e: Exception) {
