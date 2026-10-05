@@ -15,7 +15,7 @@ data class BossCameraSample(val tick: Double, val yaw: Float, val pitch: Float)
 data class BossRecording(val version: Int = 1, val floor: String, val phase: String, val frames: List<BossFrame>, val camera: List<BossCameraSample>? = null)
 
 internal object BossCameraTrack {
-    fun sample(samples: List<BossCameraSample>, tick: Double): BossCameraSample? {
+    fun sample(samples: List<BossCameraSample>, tick: Double, smooth: Boolean = false): BossCameraSample? {
         if (samples.isEmpty()) return null
         if (tick <= samples.first().tick) return samples.first()
         if (tick >= samples.last().tick) return samples.last()
@@ -29,8 +29,30 @@ internal object BossCameraTrack {
         val b = samples[high]
         val fraction = ((tick-a.tick)/(b.tick-a.tick)).toFloat()
         val delta = ((b.yaw-a.yaw+180f)%360f+360f)%360f-180f
-        return BossCameraSample(tick, a.yaw+delta*fraction, a.pitch+(b.pitch-a.pitch)*fraction)
+        if (!smooth) return BossCameraSample(tick, a.yaw+delta*fraction, a.pitch+(b.pitch-a.pitch)*fraction)
+        val previous = samples.getOrNull(low-1)
+        val next = samples.getOrNull(high+1)
+        val endYaw = a.yaw + delta
+        return BossCameraSample(tick,
+            cubic(previous?.let { a.yaw - yawDelta(it.yaw, a.yaw) }, a.yaw, endYaw, next?.let { endYaw + yawDelta(b.yaw, it.yaw) }, previous?.tick, a.tick, b.tick, next?.tick, fraction),
+            cubic(previous?.pitch, a.pitch, b.pitch, next?.pitch, previous?.tick, a.tick, b.tick, next?.tick, fraction).coerceIn(-90f,90f))
     }
+    private fun yawDelta(a: Float, b: Float) = ((b-a+180f)%360f+360f)%360f-180f
+    private fun tangent(a: Double, b: Double, ha: Double, hb: Double): Double {
+        if (a*b <= 0) return 0.0
+        val w1 = 2*hb+ha
+        val w2 = hb+2*ha
+        return (w1+w2)/(w1/a+w2/b)
+    }
+    private fun cubic(p0: Float?, p1: Float, p2: Float, p3: Float?, t0: Double?, t1: Double, t2: Double, t3: Double?, f: Float): Float {
+        val h = t2-t1
+        val d = (p2-p1)/h
+        val m1 = if (p0 != null && t0 != null) tangent((p1-p0)/(t1-t0), d, t1-t0, h) else d
+        val m2 = if (p3 != null && t3 != null) tangent(d, (p3-p2)/(t3-t2), h, t3-t2) else d
+        val u = f.toDouble()
+        return ((2*u*u*u-3*u*u+1)*p1+(u*u*u-2*u*u+u)*h*m1+(-2*u*u*u+3*u*u)*p2+(u*u*u-u*u)*h*m2).toFloat()
+    }
+
 }
 
 internal object BossReplayChecks {
@@ -42,4 +64,25 @@ internal object BossReplayChecks {
         route.phase in listOf("P1", "P2", "P3", "P4", "P5") && route.frames.isNotEmpty() && route.frames.size <= 12000 &&
         (route.camera == null || (route.camera.size <= 1000000 && route.camera.all { it.tick.isFinite() && it.tick >= 0 && it.yaw.isFinite() && it.pitch.isFinite() && it.pitch in -90f..90f } && route.camera.zipWithNext().all { (a,b) -> b.tick > a.tick })) &&
         route.frames.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() && it.yaw.isFinite() && it.pitch.isFinite() && it.pitch in -90f..90f && it.slot in 0..8 }
+}
+
+
+data class BossStartRing(val name: String, val floor: String, val phase: String, val x: Double, val y: Double, val z: Double, val yaw: Float)
+
+internal class BossRingEntry {
+    private var inside = true
+    fun update(nowInside: Boolean): Boolean {
+        val entered = nowInside && !inside
+        inside = nowInside
+        return entered
+    }
+}
+
+internal class BossRingInputs {
+    private var ignored = 0
+    fun arm(held: Int) { ignored = held }
+    fun isManual(held: Int): Boolean {
+        ignored = ignored and held
+        return held and ignored.inv() != 0
+    }
 }

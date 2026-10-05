@@ -39,4 +39,35 @@ class BossReplayChecksTest {
         assertTrue(BossReplayChecks.validate(old.copy(version=2, camera=listOf(sample))))
         assertFalse(BossReplayChecks.validate(old.copy(version=2, camera=listOf(sample, sample))))
     }
+
+    @Test fun ringTriggersOnlyOnReentry() {
+        val ring = BossRingEntry()
+        assertFalse(ring.update(true))
+        assertFalse(ring.update(false))
+        assertTrue(ring.update(true))
+        assertFalse(ring.update(true))
+        assertFalse(ring.update(false))
+        assertTrue(ring.update(true))
+    }
+    @Test fun entryKeysAreIgnoredOnlyUntilReleased() {
+        val input = BossRingInputs()
+        input.arm(1)
+        assertFalse(input.isManual(1))
+        assertTrue(input.isManual(1 or 16))
+        assertFalse(input.isManual(0))
+        assertTrue(input.isManual(1))
+    }
+    @Test fun smoothCameraPreservesSamplesAndDoesNotOvershoot() {
+        val track = listOf(BossCameraSample(0.0, 170f, 0f), BossCameraSample(0.2, 179f, 10f), BossCameraSample(0.8, -178f, 15f), BossCameraSample(1.0, -175f, 20f))
+        for (i in 0..100) {
+            val t = i/100.0
+            val sample = BossCameraTrack.sample(track,t,true)!!
+            assertTrue(sample.pitch in 0f..20f)
+        }
+        assertEquals(10f, BossCameraTrack.sample(track,0.2,true)!!.pitch)
+        assertEquals(15f, BossCameraTrack.sample(track,0.8,true)!!.pitch)
+        val left = BossCameraTrack.sample(track,0.8-0.00001,true)!!
+        val right = BossCameraTrack.sample(track,0.8+0.00001,true)!!
+        assertTrue(BossReplayChecks.yawError(left.yaw,right.yaw)<0.01f)
+    }
 }
