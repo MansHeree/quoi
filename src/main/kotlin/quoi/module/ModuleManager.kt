@@ -36,6 +36,7 @@ object ModuleManager : EventListener {
             AutoDoorOpener,
             DungeonAbilities,
             DungeonBreaker,
+            BossRecorder,
             FireFreeze,
             DungeonESP,
             Splits,
