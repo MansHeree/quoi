@@ -80,7 +80,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         cmd.sub("pause") { pauseSession("paused") }.description("Pause recording or playback.")
         cmd.sub("resume") { resumeSession() }.description("Resume the paused recording or playback.")
         cmd.sub("delete") { routeName: String -> deleteRecording(routeName) }.description("Move a saved recording to the deleted backup folder.")
-        cmd.sub("ring") { routeName: String -> addRing(routeName) }.description("Enable a playback ring at a recording's start.")
+        cmd.sub("ring") { routeName: String -> placeRing(routeName, player.x, player.y, player.z) }.description("Place a playback trigger at your exact feet position, without snapping.")
         cmd.sub("ringsize") { routeName: String, radius: Double -> resizeRing(routeName, radius) }.description("Set trigger radius in blocks (0.35 to 3).")
         cmd.sub("ringhere") { routeName: String -> placeRing(routeName, player.x, player.y, player.z) }.description("Place the trigger at your exact feet position.")
         cmd.sub("ringpos") { routeName: String, x: Double, y: Double, z: Double -> placeRing(routeName,x,y,z) }.description("Place the trigger at exact coordinates near its recorded start.")
