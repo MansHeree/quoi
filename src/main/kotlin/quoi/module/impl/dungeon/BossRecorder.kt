@@ -39,6 +39,12 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var index = 0
     private var attackHeld = false
     private var useHeld = false
+    private var sessionPaused = false
+    private var resumeArmed = false
+    private var pausePosition: net.minecraft.world.phys.Vec3? = null
+    private var pauseYaw = 0f
+    private var pausePitch = 0f
+    private val cameraSamples = mutableListOf<BossCameraSample>()
     private val busy get() = recording != null || playback != null
 
     init {
@@ -46,18 +52,27 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         cmd.sub("record") { routeName: String -> beginRecord(routeName) }.description("Record a new boss route; existing names are protected.")
         cmd.sub("play") { routeName: String -> beginPlay(routeName) }.description("Replay a saved boss route from its starting point.")
         cmd.sub("stop") { finish("stopped") }.description("Stop playback or save the current recording.")
+        cmd.sub("pause") { pauseSession("paused") }.description("Pause recording or playback.")
+        cmd.sub("resume") { resumeSession() }.description("Resume the paused recording or playback.")
+        cmd.sub("delete") { routeName: String -> deleteRecording(routeName) }.description("Move a saved recording to the deleted backup folder.")
         cmd.sub("list") { modMessage("Boss recordings: " + folder.listFiles().orEmpty().filter { it.extension == "json" }.joinToString { it.nameWithoutExtension }) }
         cmd.register()
 
         on<TickEvent.Start>(Priority.LOWEST) {
             if (!busy) return@on
             if (mc.player == null || Dungeon.isDead || !sameContext()) return@on finish("boss floor/phase changed or player unavailable")
+            if (sessionPaused) return@on
             if (armed) {
                 if (mc.screen != null) return@on
                 armed = false
-                if (playback != null && !atStart(playback!!.frames.first())) return@on finish("stand at the recorded start and face its direction")
+                if (resumeArmed && !atPausePosition()) {
+                    sessionPaused = true
+                    return@on modMessage("Return to the pause position and direction before resuming.")
+                }
+                if (!resumeArmed && playback != null && !atStart(playback!!.frames.first())) return@on finish("stand at the recorded start and face its direction")
+                resumeArmed = false
                 modMessage(if (recording != null) "Recording $routeLabel. /bossroute stop saves it." else "Playing $routeLabel. Move the mouse or press a key to stop.")
-            } else if (mc.screen != null) return@on finish("screen opened")
+            } else if (mc.screen != null) return@on pauseSession("screen opened; /bossroute resume to continue")
             frameUsed = false
             val route = playback ?: return@on
             if (index >= route.frames.size) return@on finish("playback complete")
@@ -73,7 +88,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
 
         on<KeyEvent.Input>(Priority.LOWEST) {
-            if (!busy || armed || mc.screen != null) return@on
+            if (!busy || armed || sessionPaused || mc.screen != null) return@on
             val route = playback
             if (route != null) {
                 if (clientInput.forward() || clientInput.backward() || clientInput.left() || clientInput.right() || clientInput.jump() || clientInput.shift()) {
@@ -92,17 +107,75 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                     itemId(player.mainHandItem), mc.options.keyAttack.isDown, mc.options.keyUse.isDown))
             }
         }
-        on<TickEvent.End> { if (playback != null && frameUsed) index++ }
-        on<KeyEvent.Press>(Priority.HIGHEST) { if (playback != null && !armed) finish("manual keyboard input") }
-        on<MouseEvent.Move>(Priority.HIGHEST) { if (playback != null && !armed && (mx != 0.0 || my != 0.0)) finish("manual mouse movement") }
-        on<MouseEvent.Click>(Priority.HIGHEST) { if (playback != null && !armed && state) finish("manual mouse click") }
-        on<MouseEvent.Scroll>(Priority.HIGHEST) { if (playback != null && !armed) finish("manual scroll") }
+        on<TickEvent.End> { if (playback != null && frameUsed && !sessionPaused && !armed) index++ }
+        on<KeyEvent.Press>(Priority.HIGHEST) {
+            if (playback != null && !armed && !sessionPaused) {
+                if (key == mc.options.keyChat.key.value || key == mc.options.keyCommand.key.value) pauseSession("chat opened")
+                else finish("manual keyboard input")
+            }
+        }
+        on<MouseEvent.Move>(Priority.HIGHEST) { if (playback != null && !armed && !sessionPaused && (mx != 0.0 || my != 0.0)) finish("manual mouse movement") }
+        on<MouseEvent.Click>(Priority.HIGHEST) { if (playback != null && !armed && !sessionPaused && state) finish("manual mouse click") }
+        on<MouseEvent.Scroll>(Priority.HIGHEST) { if (playback != null && !armed && !sessionPaused) finish("manual scroll") }
         on<WorldEvent.Change> { if (busy) finish("world changed") }
+    }
+
+    @JvmStatic
+    fun cameraFrame(partialTick: Float, yaw: Float, pitch: Float): FloatArray? {
+        if (!busy || armed || sessionPaused || mc.screen != null) return null
+        recording?.let { frames ->
+            if (frames.isNotEmpty() && cameraSamples.size < 1000000) {
+                val tick = (frames.size - 1 + partialTick.toDouble()).coerceAtLeast(0.0)
+                if (cameraSamples.lastOrNull()?.tick?.let { tick > it } != false) cameraSamples.add(BossCameraSample(tick, yaw, pitch))
+            }
+            return null
+        }
+        val route = playback ?: return null
+        val tick = (index - 1 + partialTick.toDouble()).coerceAtLeast(0.0)
+        val sample = BossCameraTrack.sample(route.camera.orEmpty(), tick) ?: return null
+        return floatArrayOf(sample.yaw, sample.pitch)
+    }
+
+    private fun atPausePosition() = pausePosition?.let { mc.player?.position()?.distanceTo(it)?.let { d -> d <= 0.35 } } == true &&
+        mc.player?.let { BossReplayChecks.yawError(it.yRot, pauseYaw) <= 5f && kotlin.math.abs(it.xRot-pausePitch) <= 5f } == true
+
+    private fun pauseSession(reason: String) {
+        if (!busy || sessionPaused) return
+        sessionPaused = true
+        frameUsed = false
+        pausePosition = mc.player?.position()
+        pauseYaw = mc.player?.yRot ?: 0f
+        pausePitch = mc.player?.xRot ?: 0f
+        if (playback != null) {
+            setActions(false, false)
+            mc.gameMode?.stopDestroyBlock()
+            mc.player?.input?.keyPresses = net.minecraft.world.entity.player.Input(false, false, false, false, false, false, false)
+        }
+        modMessage("Boss recorder paused: $reason. Resume at $pausePosition, yaw $pauseYaw, pitch $pausePitch.")
+    }
+
+    private fun resumeSession() {
+        if (!busy || !sessionPaused) return modMessage("No paused recording/playback.")
+        if (!sameContext() || !atPausePosition()) return modMessage("Return to the pause position and direction in the same boss phase before resuming.")
+        sessionPaused = false
+        resumeArmed = true
+        armed = true
+        modMessage("Resume armed; close chat.")
+    }
+
+    private fun deleteRecording(routeName: String) {
+        if (!BossReplayChecks.validName(routeName)) return modMessage("Invalid recording name.")
+        if (busy && routeName == routeLabel) return modMessage("Stop this recording/playback before deleting it.")
+        val source = File(folder, "$routeName.json")
+        if (!source.isFile) return modMessage("Recording not found.")
+        val deleted = File(folder, "deleted").apply { mkdirs() }
+        val result = runCatching { java.nio.file.Files.move(source.toPath(), File(deleted, "$routeName-${System.currentTimeMillis()}.json").toPath()) }
+        modMessage(if (result.isSuccess) "Deleted $routeName (backup kept in boss_recordings/deleted)." else "Could not delete $routeName: ${result.exceptionOrNull()?.message}")
     }
 
     private fun itemId(stack: ItemStack) = stack.skyblockId ?: BuiltInRegistries.ITEM.getKey(stack.item).toString()
 
-    private fun sameContext() = Dungeon.inBoss && Dungeon.floor?.name == floor && Floor7.getPhaseAt().name == phase
+    private fun sameContext() = Dungeon.inBoss && Dungeon.floor?.name == floor && (Floor7.getPhase().name == "Unknown" || Floor7.getPhase().name == phase)
     private fun atStart(f: BossFrame) = BossReplayChecks.distance(f, player.x, player.y, player.z) <= 0.35 &&
         BossReplayChecks.yawError(player.yRot, f.yaw) <= 5f && kotlin.math.abs(player.xRot-f.pitch) <= 5f
 
@@ -112,8 +185,11 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         if (!Dungeon.inBoss || Dungeon.floor?.floorNumber != 7 || mc.player == null) { modMessage("Start inside the F7/M7 boss room."); return false }
         routeLabel = routeName
         floor = Dungeon.floor!!.name
-        phase = Floor7.getPhaseAt().name
+        phase = Floor7.getPhase().takeIf { it.name != "Unknown" }?.name ?: Floor7.getPhaseAt().name
         index = 0
+        sessionPaused = false
+        resumeArmed = false
+        cameraSamples.clear()
         armed = true
         return true
     }
@@ -164,13 +240,14 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         recording = null
         playback = null
         armed = false
+        sessionPaused = false
         if (wasPlaying) {
             setActions(false, false)
             mc.gameMode?.stopDestroyBlock()
             mc.player?.input?.keyPresses = net.minecraft.world.entity.player.Input(false, false, false, false, false, false, false)
         }
         if (!frames.isNullOrEmpty()) {
-            val route = BossRecording(floor = floor, phase = phase, frames = frames)
+            val route = BossRecording(version = 2, floor = floor, phase = phase, frames = frames, camera = cameraSamples.toList())
             val result = ConfigSystem.save(File(folder, "$routeLabel.json"), route)
             modMessage(if (result.isSuccess) "Saved $routeLabel: ${frames.size} ticks ($floor $phase). $reason" else "Could not save $routeLabel; check latest.log.")
         } else modMessage("Boss recorder: $reason")
