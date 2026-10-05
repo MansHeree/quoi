@@ -1,6 +1,8 @@
 package quoi.module.impl.dungeon.autop3
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import quoi.QuoiMod.mc
 import quoi.module.impl.floor7.SimonSaysTurnLimiter
 import quoi.utils.skyblock.player.RotationAnimation
@@ -15,8 +17,37 @@ internal object P3Rotations {
     }
 
     private var turn: Turn? = null
+    private val itemTurns = Mutex()
+    private var itemAiming = false
+    private var pendingAim: Pair<Float, Float>? = null
+
+    suspend fun withItemAim(yaw: Float, pitch: Float, action: suspend () -> Unit) {
+        AutoP3.trace("item-aim-queued yaw=$yaw pitch=$pitch")
+        itemTurns.withLock {
+            itemAiming = true
+            var completed = false
+            try {
+                startAim(yaw, pitch).await()
+                action()
+                completed = true
+            } finally {
+                itemAiming = false
+                val pending = pendingAim
+                pendingAim = null
+                if (completed && pending != null && AutoP3.enabled && !AutoP3.editMode) startAim(pending.first, pending.second)
+            }
+        }
+    }
 
     fun aim(yaw: Float, pitch: Float): CompletableDeferred<Unit> {
+        if (itemAiming) {
+            pendingAim = yaw to pitch
+            return turn!!.done
+        }
+        return startAim(yaw, pitch)
+    }
+
+    private fun startAim(yaw: Float, pitch: Float): CompletableDeferred<Unit> {
         val previous = turn
         if (previous != null && previous.yaw == yaw && previous.pitch == pitch && previous.player === mc.player && !previous.done.isCompleted) return previous.done
         cancel()
@@ -46,6 +77,7 @@ internal object P3Rotations {
     }
 
     fun cancel() {
+        pendingAim = null
         turn?.done?.cancel()
         turn = null
     }

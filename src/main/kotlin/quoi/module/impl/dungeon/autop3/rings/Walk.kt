@@ -10,7 +10,7 @@ import quoi.QuoiMod.mc
 import quoi.module.impl.dungeon.autop3.P3Rotations
 
 @TypeName("walk")
-class WalkAction(val yaw: Float = 0f, val pitch: Float = 0f) : P3Action {
+class WalkAction(val yaw: Float = 0f, val pitch: Float? = null) : P3Action {
     override val colour get() = Colour.CYAN
     @Transient
     override val priority = 50
@@ -18,7 +18,7 @@ class WalkAction(val yaw: Float = 0f, val pitch: Float = 0f) : P3Action {
     override fun shouldStop() = true
 
     override suspend fun execute(player: LocalPlayer) {
-        P3Rotations.aim(yaw, pitch)
+        P3Rotations.aim(yaw, pitch ?: player.xRot)
     }
 
     override fun execute() = true

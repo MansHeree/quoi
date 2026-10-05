@@ -53,4 +53,10 @@ class P3ConfigTest {
         assertEquals(9.0, copy.boundingBox().maxZ)
         assertTrue(copy.termclose)
     }
+
+    @Test
+    fun walkWithoutPitchDoesNotRequestALevelCamera() {
+        val walk = gson.fromJson("{\"type\":\"walk\",\"yaw\":90}", P3Action::class.java)
+        assertNull(assertIs<WalkAction>(walk).pitch)
+    }
 }

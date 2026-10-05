@@ -19,13 +19,21 @@ class UseAction(val yaw: Float = 0f, val pitch: Float = 0f, val item: String = "
 
     override suspend fun execute(player: LocalPlayer) {
         if (item.isEmpty()) return
-        P3Rotations.turnTo(yaw, pitch)
-        val swap = SwapManager.swapById(item)
-        if (!swap.success && !swap.already) return
-        if (!swap.already) Scheduler.wait(1)
-        if (mc.player === player && player.mainHandItem.skyblockId.equals(item, true)) {
-            AutoP3.trace("use item=$item yaw=$yaw pitch=$pitch")
-            player.useItem(yaw, pitch)
+        val ids = quoi.module.impl.dungeon.autop3.P3ItemIds.alternatives(item)
+        P3Rotations.withItemAim(yaw, pitch) {
+            var swap = SwapManager.swapById(*ids)
+            if (swap == quoi.utils.skyblock.player.SwapResult.TOO_FAST) {
+                Scheduler.wait(1)
+                swap = SwapManager.swapById(*ids)
+            }
+            AutoP3.trace("item-swap requested=$item result=$swap held=${player.mainHandItem.skyblockId}")
+            if (!swap.success) return@withItemAim
+            if (!swap.already) Scheduler.wait(1)
+            val held = player.mainHandItem.skyblockId
+            if (mc.player === player && ids.any { it.equals(held, true) }) {
+                AutoP3.trace("use item=$held yaw=$yaw pitch=$pitch")
+                player.useItem(yaw, pitch)
+            } else AutoP3.trace("use-skipped requested=$item held=$held playerChanged=${mc.player !== player}")
         }
     }
 

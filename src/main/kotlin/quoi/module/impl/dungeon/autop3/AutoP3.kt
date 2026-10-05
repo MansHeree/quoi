@@ -113,6 +113,8 @@ object AutoP3 : Module(
 
     private var savedYaw = 0f
     private var savedPitch = 0f
+    private var savedOldYaw = 0f
+    private var savedOldPitch = 0f
 
     var edgeActive = false
         internal set
@@ -309,7 +311,11 @@ object AutoP3 : Module(
     }
 
     private fun restoreCamera() {
-        if (desync) mc.player?.rotate(savedYaw, savedPitch)
+        if (desync) mc.player?.let {
+            it.rotate(savedYaw, savedPitch)
+            it.yRotO = savedOldYaw
+            it.xRotO = savedOldPitch
+        }
         desync = false
     }
 
@@ -317,6 +323,8 @@ object AutoP3 : Module(
         if (bl && !desync) {
             savedYaw = player.yRot
             savedPitch = player.xRot
+            savedOldYaw = player.yRotO
+            savedOldPitch = player.xRotO
         }
         if (!bl) restoreCamera() else desync = true
     }
