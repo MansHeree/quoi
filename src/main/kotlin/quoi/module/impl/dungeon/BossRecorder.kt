@@ -91,16 +91,6 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
 
     init {
         val cmd = BaseCommand("bossroute", "br")
-        cmd.sub("block") { AlignmentBlocks.placeLooking() }.description("Place solid client-side glass against the block face you are looking at.")
-        cmd.sub("block") { type: String -> AlignmentBlocks.placeLooking(type) }.description("Place glass (default), pane, or fence.")
-        cmd.sub("blockpos") { x: Int, y: Int, z: Int -> AlignmentBlocks.place(net.minecraft.core.BlockPos(x,y,z)) }.description("Place a solid alignment block at exact block coordinates.")
-        cmd.sub("blockpos") { x: Int, y: Int, z: Int, type: String -> AlignmentBlocks.place(net.minecraft.core.BlockPos(x,y,z), type) }.description("Place glass, pane, or fence at block coordinates.")
-        cmd.sub("unblock") { AlignmentBlocks.removeLooking() }.description("Remove the alignment block you are looking at.")
-        cmd.sub("unblockpos") { x: Int, y: Int, z: Int -> AlignmentBlocks.remove(net.minecraft.core.BlockPos(x,y,z)) }.description("Remove an alignment block by coordinates.")
-        cmd.sub("clearblocks") { AlignmentBlocks.clear() }.description("Remove all alignment blocks in this boss phase.")
-        cmd.sub("blocks") { AlignmentBlocks.list() }.description("List alignment blocks in this boss phase.")
-        cmd.sub("deleteblock") { AlignmentBlocks.hideLooking() }.description("Hide the map block you are looking at locally.")
-        cmd.sub("deleteblockpos") { x: Int, y: Int, z: Int -> AlignmentBlocks.hide(net.minecraft.core.BlockPos(x,y,z)) }.description("Hide a map block locally by coordinates; unblockpos restores it.")
         cmd.sub("leap") { role: String -> recordLeap(role) }.description("Record a leap to healer, mage, berserk, archer, or tank, then continue.")
         cmd.sub("record") { routeName: String -> beginRecord(routeName) }.description("Record a new boss route; existing names are protected.")
         cmd.sub("play") { routeName: String -> beginPlay(routeName) }.description("Replay a saved boss route from its starting point.")
@@ -124,7 +114,6 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         on<TickEvent.Start>(Priority.LOWEST) {
             frameUsed = false
             if (!busy) tickRings()
-            AlignmentBlocks.tick(allowEdits = !busy)
             if (!busy) return@on
             if (mc.player == null || Dungeon.isDead || !sameContext()) return@on finish("boss floor/phase changed or player unavailable")
             if (leapWaiting) { tickLeap(); return@on }
@@ -244,7 +233,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         on<PacketEvent.ReceivedPost, ClientboundPlayerPositionPacket> {
             if (leapWaiting && leapSent) leapPositionReceived = true
         }
-        on<WorldEvent.Change> { AlignmentBlocks.reset(); if (busy) finish("world changed"); entries.clear() }
+        on<WorldEvent.Change> { if (busy) finish("world changed"); entries.clear() }
         on<RenderEvent.World> {
             if (!startRings || !Dungeon.inBoss) return@on
             rings.filter { ringContext(it) }.forEach { ring ->
