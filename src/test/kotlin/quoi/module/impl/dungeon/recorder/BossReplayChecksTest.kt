@@ -84,4 +84,18 @@ class BossReplayChecksTest {
         assertFalse(BossReplayChecks.alignedStart(f,1.0,2.0,3.0,170f,10f,0.0))
         assertFalse(BossReplayChecks.alignedStart(f,1.0,2.0,3.0,179f,10f,0.1))
     }
+
+    @Test fun roleLeapMarkersRoundTripAndSupportEndOfRecording() {
+        val route = BossRecording(version=4, floor="M7", phase="P3", frames=listOf(frame()), leaps=listOf(BossLeap(1,"Healer")))
+        assertTrue(BossReplayChecks.validate(route))
+        assertEquals(route, Gson().fromJson(Gson().toJson(route), BossRecording::class.java))
+        assertTrue(BossReplayChecks.validate(route.copy(version=3, leaps=null)))
+    }
+
+    @Test fun invalidOrAmbiguousLeapMarkersAreRejected() {
+        val route = BossRecording(version=4, floor="F7", phase="P3", frames=listOf(frame()))
+        assertFalse(BossReplayChecks.validate(route.copy(leaps=listOf(BossLeap(2,"Healer")))))
+        assertFalse(BossReplayChecks.validate(route.copy(leaps=listOf(BossLeap(0,"Unknown")))))
+        assertFalse(BossReplayChecks.validate(route.copy(leaps=listOf(BossLeap(0,"Healer"), BossLeap(0,"Tank")))))
+    }
 }

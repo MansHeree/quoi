@@ -45,6 +45,15 @@ object LeapManager : EventListener {
     private val inProgress: Boolean
         get() = activeLeap != null
 
+    val isBusy: Boolean
+        get() = activeLeap != null || pendingLeap != null
+
+    fun cancelPendingLeap() {
+        pendingLeap = null
+        task?.cancel()
+        resetActiveLeap()
+    }
+
     init {
         on<ChatEvent.Packet> {
             if (unformatted != "You cannot use this in a solo dungeon!" &&

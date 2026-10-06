@@ -12,7 +12,9 @@ data class BossFrame(
 
 data class BossCameraSample(val tick: Double, val yaw: Float, val pitch: Float)
 
-data class BossRecording(val version: Int = 1, val floor: String, val phase: String, val frames: List<BossFrame>, val camera: List<BossCameraSample>? = null, val terminalWaits: List<Int>? = null)
+data class BossLeap(val tick: Int, val role: String)
+
+data class BossRecording(val version: Int = 1, val floor: String, val phase: String, val frames: List<BossFrame>, val camera: List<BossCameraSample>? = null, val terminalWaits: List<Int>? = null, val leaps: List<BossLeap>? = null)
 
 internal object BossCameraTrack {
     fun sample(samples: List<BossCameraSample>, tick: Double, smooth: Boolean = false): BossCameraSample? {
@@ -62,9 +64,10 @@ internal object BossReplayChecks {
     fun alignedStart(frame: BossFrame, x: Double, y: Double, z: Double, yaw: Float, pitch: Float, speedSquared: Double) =
         distance(frame,x,y,z) <= 0.08 && speedSquared < 0.0004 && yawError(yaw,frame.yaw)<1f && abs(pitch-frame.pitch)<1f
     fun validName(name: String) = name.matches(Regex("[A-Za-z0-9_-]{1,64}"))
-    fun validate(route: BossRecording): Boolean = route.version in 1..3 && route.floor in listOf("F7", "M7") &&
+    fun validate(route: BossRecording): Boolean = route.version in 1..4 && route.floor in listOf("F7", "M7") &&
         route.phase in listOf("P1", "P2", "P3", "P4", "P5") && route.frames.isNotEmpty() && route.frames.size <= 12000 &&
         (route.terminalWaits == null || route.terminalWaits.all { it in 0..route.frames.size }) &&
+        (route.leaps == null || (route.leaps.all { it.tick in 0..route.frames.size && it.role in listOf("Healer", "Mage", "Berserk", "Archer", "Tank") } && route.leaps.map { it.tick }.distinct().size == route.leaps.size)) &&
         (route.camera == null || (route.camera.size <= 1000000 && route.camera.all { it.tick.isFinite() && it.tick >= 0 && it.yaw.isFinite() && it.pitch.isFinite() && it.pitch in -90f..90f } && route.camera.zipWithNext().all { (a,b) -> b.tick > a.tick })) &&
         route.frames.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() && it.yaw.isFinite() && it.pitch.isFinite() && it.pitch in -90f..90f && it.slot in 0..8 }
 }

@@ -22,6 +22,9 @@ import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.player.RotationUtils
 import quoi.utils.skyblock.player.RotationUtils.rotate
 import quoi.utils.skyblock.player.SwapManager
+import quoi.utils.skyblock.player.LeapManager
+import quoi.api.skyblock.dungeon.enums.DungeonClass
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 import java.io.File
 import net.minecraft.world.phys.Vec3
 import quoi.api.colour.Colour
@@ -58,6 +61,15 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var alignTicks = 0
     private var bestAlignDistance = Double.MAX_VALUE
     private var lastAlignProgress = 0
+    private val leapMarkers = mutableListOf<BossLeap>()
+    private val consumedLeaps = mutableSetOf<Int>()
+    private var pendingLeap: BossLeap? = null
+    private var leapTarget: String? = null
+    private var leapSent = false
+    private var leapConfirmed = false
+    private var leapPositionReceived = false
+    private var leapBaseline = 0L
+    private val leapWaiting get() = pendingLeap != null
     private var terminalWaiting = false
     private var terminalSeen = false
     private val terminalMarkers = mutableListOf<Int>()
@@ -86,6 +98,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         cmd.sub("blocks") { AlignmentBlocks.list() }.description("List alignment blocks in this boss phase.")
         cmd.sub("deleteblock") { AlignmentBlocks.hideLooking() }.description("Hide the map block you are looking at locally.")
         cmd.sub("deleteblockpos") { x: Int, y: Int, z: Int -> AlignmentBlocks.hide(net.minecraft.core.BlockPos(x,y,z)) }.description("Hide a map block locally by coordinates; unblockpos restores it.")
+        cmd.sub("leap") { role: String -> recordLeap(role) }.description("Record a leap to healer, mage, berserk, archer, or tank, then continue.")
         cmd.sub("record") { routeName: String -> beginRecord(routeName) }.description("Record a new boss route; existing names are protected.")
         cmd.sub("play") { routeName: String -> beginPlay(routeName) }.description("Replay a saved boss route from its starting point.")
         cmd.sub("stop") { finish("stopped") }.description("Stop playback or save the current recording.")
@@ -111,6 +124,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             if (!busy) tickRings()
             if (!busy) return@on
             if (mc.player == null || Dungeon.isDead || !sameContext()) return@on finish("boss floor/phase changed or player unavailable")
+            if (leapWaiting) { tickLeap(); return@on }
             if (terminalWaiting) {
                 if (isTerminalScreen()) terminalSeen = true
                 if (!terminalSeen || mc.screen != null) return@on
@@ -141,6 +155,12 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             frameUsed = false
             val route = playback ?: return@on
             if (aligning && !tickAlignment(route.frames.first())) return@on
+            val leap = route.leaps.orEmpty().firstOrNull { it.tick == index && index !in consumedLeaps }
+            if (leap != null) {
+                consumedLeaps.add(index)
+                startLeap(leap)
+                return@on
+            }
             if (index in route.terminalWaits.orEmpty() && consumedTerminals.add(index)) {
                 waitForTerminal(false)
                 return@on
@@ -159,7 +179,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
 
         on<KeyEvent.Input>(Priority.LOWEST) {
             if (!busy) return@on
-            if (mc.screen != null) {
+            if (mc.screen != null || leapWaiting) {
                 input = MutableInput()
                 return@on
             }
@@ -191,16 +211,22 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                     itemId(player.mainHandItem), mc.options.keyAttack.isDown, mc.options.keyUse.isDown))
             }
         }
-        on<TickEvent.End> { if (playback != null && frameUsed && !sessionPaused && !armed && !aligning) index++ }
+        on<TickEvent.End> { if (playback != null && frameUsed && !sessionPaused && !armed && !aligning && !leapWaiting) index++ }
         on<KeyEvent.Press>(Priority.HIGHEST) {
-            if (playback != null && !armed && !sessionPaused) {
+            if (playback != null && !armed && !sessionPaused && !leapWaiting) {
                 if (key == mc.options.keyChat.key.value || key == mc.options.keyCommand.key.value || key == mc.options.keyInventory.key.value) pauseSession("screen opened")
                 else finish("manual keyboard input")
             }
         }
-        on<MouseEvent.Move>(Priority.HIGHEST) { if (playback != null && !armed && !sessionPaused && (mx != 0.0 || my != 0.0)) finish("manual mouse movement") }
-        on<MouseEvent.Click>(Priority.HIGHEST) { if (playback != null && !armed && !sessionPaused && state) finish("manual mouse click") }
-        on<MouseEvent.Scroll>(Priority.HIGHEST) { if (playback != null && !armed && !sessionPaused) finish("manual scroll") }
+        on<MouseEvent.Move>(Priority.HIGHEST) { if (playback != null && !armed && !sessionPaused && !leapWaiting && (mx != 0.0 || my != 0.0)) finish("manual mouse movement") }
+        on<MouseEvent.Click>(Priority.HIGHEST) { if (playback != null && !armed && !sessionPaused && !leapWaiting && state) finish("manual mouse click") }
+        on<MouseEvent.Scroll>(Priority.HIGHEST) { if (playback != null && !armed && !sessionPaused && !leapWaiting) finish("manual scroll") }
+        on<ChatEvent.Packet> {
+            if (leapWaiting && leapSent && unformatted == "You have teleported to $leapTarget!") leapConfirmed = true
+        }
+        on<PacketEvent.ReceivedPost, ClientboundPlayerPositionPacket> {
+            if (leapWaiting && leapSent) leapPositionReceived = true
+        }
         on<WorldEvent.Change> { AlignmentBlocks.reset(); if (busy) finish("world changed"); entries.clear() }
         on<RenderEvent.World> {
             if (!startRings || !Dungeon.inBoss) return@on
@@ -221,7 +247,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
 
     @JvmStatic
     fun cameraFrame(partialTick: Float, yaw: Float, pitch: Float): FloatArray? {
-        if (!busy || armed || sessionPaused || mc.screen != null) return null
+        if (!busy || armed || sessionPaused || leapWaiting || mc.screen != null) return null
         if (aligning) {
             val f = playback?.frames?.firstOrNull() ?: return null
             val step = alignment?.sample(f.yaw.toDouble(),f.pitch.toDouble(),mc.options.sensitivity().get()) ?: return null
@@ -356,6 +382,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
 
     private fun resumeSession() {
         if (!busy || !sessionPaused) return modMessage("No paused recording/playback.")
+        if (leapWaiting) return modMessage("Waiting for leap confirmation; /br stop cancels.")
         if (terminalWaiting) return modMessage("Waiting for the terminal to open and close; /bossroute stop cancels.")
         if (!sameContext() || !atPausePosition()) return modMessage("Return to the pause position and direction in the same boss phase before resuming.")
         sessionPaused = false
@@ -399,6 +426,9 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         sessionPaused = false
         terminalWaiting = false
         terminalSeen = false
+        leapMarkers.clear()
+        consumedLeaps.clear()
+        pendingLeap = null
         terminalMarkers.clear()
         consumedTerminals.clear()
         aligning = false
@@ -449,6 +479,52 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         modMessage(if (fromRing) "Start ring: $routeName. Release movement keys to begin." else "Playback armed; close chat and release movement keys to begin.")
     }
 
+    private fun recordLeap(role: String) {
+        val frames = recording ?: return modMessage("Start a recording first, then use /br leap <role> at the leap point.")
+        val clazz = DungeonClass.entries.firstOrNull { it != DungeonClass.Unknown && it.name.equals(role, true) }
+            ?: return modMessage("Role: healer, mage, berserk, archer, or tank.")
+        if (leapWaiting || terminalWaiting || leapMarkers.any { it.tick == frames.size }) return modMessage("Finish the current action and record another tick first.")
+        startLeap(BossLeap(frames.size, clazz.name))
+    }
+
+    private fun startLeap(marker: BossLeap) {
+        pendingLeap = marker
+        leapSent = false
+        leapConfirmed = false
+        leapPositionReceived = false
+        leapTarget = null
+        frameUsed = false
+        if (playback != null) setActions(false, false)
+        mc.gameMode?.stopDestroyBlock()
+        modMessage("Leap to ${marker.role} armed. Close chat; recording waits for the teleport.")
+    }
+
+    private fun tickLeap() {
+        val marker = pendingLeap ?: return
+        if (!leapSent) {
+            if (mc.screen != null || movementKeysHeld() || LeapManager.isBusy || LeapManager.leapCD > 0) return
+            val candidates = Dungeon.dungeonTeammatesNoSelf.filter { !it.isDead && it.clazz.name == marker.role }
+            if (candidates.size != 1) return finish("leap requires exactly one living ${marker.role}; found ${candidates.size}")
+            leapTarget = candidates.single().name
+            leapBaseline = LeapManager.lastLeap
+            leapSent = true
+            LeapManager.leap(leapTarget!!, blockInput = true, swapBack = true)
+            logger.info("[BossRecorder] leap-request tick=${marker.tick} role=${marker.role} target=$leapTarget")
+            return
+        }
+        if (leapConfirmed && leapPositionReceived && mc.screen == null && !LeapManager.isBusy && !movementKeysHeld()) {
+            if (recording != null) leapMarkers.add(marker)
+            pendingLeap = null
+            sessionPaused = false
+            armed = false
+            resumeArmed = false
+            logger.info("[BossRecorder] leap-confirmed tick=${marker.tick} target=$leapTarget position=${player.position()}")
+            modMessage("Leap confirmed; continuing $routeLabel.")
+        } else if (!LeapManager.isBusy && LeapManager.lastLeap == leapBaseline) {
+            finish("leap failed; route stopped")
+        }
+    }
+
     private fun movementKeysHeld() = with(mc.options) {
         keyUp.isDown || keyDown.isDown || keyLeft.isDown || keyRight.isDown ||
             keyJump.isDown || keyShift.isDown || keySprint.isDown
@@ -457,7 +533,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     @JvmStatic
     fun replayMining(): Boolean {
         val route = playback ?: return false
-        if (armed || sessionPaused || aligning || mc.screen != null || !attackHeld || mc.player == null) {
+        if (armed || sessionPaused || aligning || leapWaiting || mc.screen != null || !attackHeld || mc.player == null) {
             if (miningTarget != null) mc.gameMode?.stopDestroyBlock()
             miningTarget = null
             return true
@@ -497,6 +573,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
 
     private fun finish(reason: String) {
         if (!busy) return
+        if (leapSent && leapWaiting) LeapManager.cancelPendingLeap()
+        pendingLeap = null
         val frames = recording
         val wasPlaying = playback != null
         recording = null
@@ -511,7 +589,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             mc.player?.input?.keyPresses = net.minecraft.world.entity.player.Input(false, false, false, false, false, false, false)
         }
         if (!frames.isNullOrEmpty()) {
-            val route = BossRecording(version = 3, floor = floor, phase = phase, frames = frames, camera = cameraSamples.toList(), terminalWaits = terminalMarkers.toList())
+            val route = BossRecording(version = 4, floor = floor, phase = phase, frames = frames, camera = cameraSamples.toList(), terminalWaits = terminalMarkers.toList(), leaps = leapMarkers.toList())
             val result = ConfigSystem.save(File(folder, "$routeLabel.json"), route)
             if (result.isSuccess) addRing(routeLabel)
             modMessage(if (result.isSuccess) "Saved $routeLabel: ${frames.size} ticks ($floor $phase). $reason" else "Could not save $routeLabel; check latest.log.")
