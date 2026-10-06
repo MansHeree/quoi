@@ -19,8 +19,6 @@ import quoi.api.events.core.on
 import quoi.api.input.CatKeyboard
 import quoi.api.input.CatMouse
 import quoi.api.skyblock.dungeon.Dungeon
-import quoi.api.skyblock.dungeon.enums.DungeonClass
-import quoi.api.skyblock.dungeon.enums.Blessing
 import quoi.api.skyblock.dungeon.Floor7
 import quoi.api.skyblock.dungeon.enums.Floor
 import quoi.api.skyblock.dungeon.enums.Phase
@@ -40,12 +38,6 @@ import kotlin.math.hypot
 import java.util.Random
 
 object AutoP5 : Module("Auto P5", desc = "Moves to dragon debuff positions and uses Last Breath, Ice Spray and Soul Whip or Terminator in M7.") {
-    private val dragonPriority by switch("Dragon Priority")
-    private val normalPower by slider("Normal Power", 0.0, 0.0, 32.0, 0.5, "Power required to use Noamm's optimized dragon order.").childOf(::dragonPriority)
-    private val easyPower by slider("Easy Power", 0.0, 0.0, 32.0, 0.5, "Power required when Purple is one of the two dragons.").childOf(::dragonPriority)
-    private val soloDebuff by selector("Purple Solo Debuff", SoloDebuff.Tank, desc = "Class that solo debuffs Purple when the power threshold is met.").childOf(::dragonPriority)
-    private val soloDebuffOnAll by switch("Solo Debuff on All Splits", false, "Applies the solo-debuff class rule to every split.").childOf(::dragonPriority)
-    private val paulBuff by switch("Paul Buff", false, "Applies Noamm's 1.25x power multiplier.").childOf(::dragonPriority)
     private val rotationSpeed by slider("Rotation speed", 40, 20, 60, 1)
     private val movementVariation by slider("Movement variation", 10, 5, 15, 1)
     private val tremorFrequency by slider("Tremor frequency", 40, 0, 80, 1)
@@ -81,7 +73,7 @@ object AutoP5 : Module("Auto P5", desc = "Moves to dragon debuff positions and u
     private val termRandom = Random()
     private val seen = mutableMapOf<Dragon, Int>()
     private val seenAt = mutableMapOf<Dragon, Long>()
-    private val firstPair = mutableListOf<Dragon>()
+    private val spawnOrder = AutoP5SpawnOrder<Dragon>()
     private var target: Dragon? = null
     private var destination: Vec3? = null
     private var arrived = false
@@ -156,8 +148,7 @@ object AutoP5 : Module("Auto P5", desc = "Moves to dragon debuff positions and u
             mc.execute {
                 if (enabled && mc.level === level && target == targetDragon && trackedDragonId == packet.id && !dragonDead) {
                     trace("Selected dragon died entity=${packet.id}", true)
-                    dragonDead = true
-                    startRoute(null)
+                    finishDragon()
                 }
             }
         }
@@ -242,8 +233,7 @@ object AutoP5 : Module("Auto P5", desc = "Moves to dragon debuff positions and u
         val dragon = trackedDragonId?.let { level.getEntity(it) as? EnderDragon }
         if (dragon != null && !dragon.isAlive) {
             trace("Tracked dragon is dead entity=${dragon.id}", true)
-            dragonDead = true
-            startRoute(null)
+            finishDragon()
             return
         }
         trackedAimPoint = dragon?.let { entity ->
@@ -276,23 +266,14 @@ object AutoP5 : Module("Auto P5", desc = "Moves to dragon debuff positions and u
             seenAt[dragon]?.let { now - it < 8_000_000_000L } == true) return
         seen[dragon] = serverTick
         seenAt[dragon] = now
-        if (firstPair.size < 2) {
-            if (dragon !in firstPair) firstPair += dragon
-            if (firstPair.size < 2) return
-            val chosen = choosePriority(firstPair)
-            startRoute(chosen)
-        } else startRoute(dragon)
+        spawnOrder.add(dragon)
+        if (target == null || dragonDead) startRoute(spawnOrder.current)
     }
 
-    private fun choosePriority(spawning: List<Dragon>): Dragon {
-        if (!dragonPriority) return spawning.minBy { defaultOrder.indexOf(it) }
-        val power = Blessing.POWER.current.toDouble() * (if (paulBuff) 1.25 else 1.0) + if (Blessing.TIME.current > 0) 2.5 else 0.0
-        val classType = Dungeon.currentDungeonPlayer.clazz
-        val optimized = power >= normalPower || (spawning.any { it == Dragon.Purple } && power >= easyPower)
-        val base = if (optimized && classType in setOf(DungeonClass.Berserk, DungeonClass.Mage)) optimizedOrder else if (optimized) optimizedOrder.asReversed() else defaultOrder
-        val soloRule = power >= easyPower && (spawning.any { it == Dragon.Purple } || soloDebuffOnAll)
-        val reverseForSolo = soloRule && ((soloDebuff.selected == SoloDebuff.Tank && classType == DungeonClass.Tank) || classType == DungeonClass.Healer)
-        return if (reverseForSolo) spawning.maxBy { base.indexOf(it) } else spawning.minBy { base.indexOf(it) }
+    private fun finishDragon() {
+        target?.let { spawnOrder.complete(it) }
+        dragonDead = true
+        startRoute(spawnOrder.current)
     }
 
     private fun startRoute(dragon: Dragon?) {
@@ -548,7 +529,7 @@ object AutoP5 : Module("Auto P5", desc = "Moves to dragon debuff positions and u
 
     private fun reset() {
         cancelRoute()
-        firstPair.clear()
+        spawnOrder.clear()
         seen.clear()
         seenAt.clear()
         lastDebugTrace = 0L
@@ -567,7 +548,6 @@ object AutoP5 : Module("Auto P5", desc = "Moves to dragon debuff positions and u
         SoulWhip("SOUL_WHIP"), Terminator("TERMINATOR")
     }
 
-    private enum class SoloDebuff { Tank, Healer }
 
     internal enum class Dragon(val position: Vec3, val priority: Int, val healerPriority: Int, val stackPoint: Vec3, val spawnX: IntRange, val spawnZ: IntRange) {
         Red(Vec3(28.0, 6.0, 58.0), 2, 1, Vec3(28.5, 17.5, 58.5), 24..30, 56..62),
@@ -589,8 +569,6 @@ object AutoP5 : Module("Auto P5", desc = "Moves to dragon debuff positions and u
         }
     }
 
-    private val defaultOrder = listOf(Dragon.Red, Dragon.Orange, Dragon.Blue, Dragon.Purple, Dragon.Green)
-    private val optimizedOrder = listOf(Dragon.Orange, Dragon.Green, Dragon.Red, Dragon.Blue, Dragon.Purple)
 
     private val deathMessages = setOf(
         "[BOSS] Wither King: Oh, this one hurts!",
