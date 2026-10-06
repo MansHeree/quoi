@@ -75,6 +75,9 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private val leapWaiting get() = pendingLeap != null
     private var terminalWaiting = false
     private var terminalSeen = false
+    @Volatile private var serverTick = 0
+    private var terminalStartTick = 0
+    private var terminalStartNanos = 0L
     private val terminalMarkers = mutableListOf<Int>()
     private val consumedTerminals = mutableSetOf<Int>()
     private var index = 0
@@ -111,6 +114,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         cmd.sub("list") { modMessage("Boss recordings: " + folder.listFiles().orEmpty().filter { it.extension == "json" }.joinToString { it.nameWithoutExtension }) }
         cmd.register()
 
+        on<TickEvent.Server> { serverTick = ticks }
+
         on<TickEvent.Start>(Priority.LOWEST) {
             frameUsed = false
             if (!busy) tickRings()
@@ -119,10 +124,13 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             if (leapWaiting) { tickLeap(); return@on }
             if (terminalWaiting) {
                 if (isTerminalScreen()) terminalSeen = true
-                if (!terminalSeen || mc.screen != null) return@on
+                val skipped = playback != null && TerminalWaitTimeout.shouldSkip(terminalSeen, mc.screen != null,
+                    serverTick - terminalStartTick, System.nanoTime() - terminalStartNanos)
+                if ((!terminalSeen && !skipped) || mc.screen != null) return@on
                 terminalWaiting = false
                 sessionPaused = false
-                modMessage("Terminal closed; continuing route.")
+                modMessage(if (skipped) "Terminal did not open; skipping recorded wait." else "Terminal closed; continuing route.")
+                if (skipped) logger.info("[BossRecorder] terminal-wait-skipped name=$routeLabel tick=$index serverTicks=${serverTick-terminalStartTick}")
             }
             if (isTerminalScreen()) {
                 if (recording != null && terminalMarkers.lastOrNull() != recording!!.size) terminalMarkers.add(recording!!.size)
@@ -351,6 +359,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private fun waitForTerminal(seen: Boolean) {
         terminalWaiting=true
         terminalSeen=seen
+        terminalStartTick=serverTick
+        terminalStartNanos=System.nanoTime()
         sessionPaused=true
         frameUsed=false
         if (playback != null) {
