@@ -22,65 +22,58 @@ internal object TwoAnglePlan {
 internal class TwoAngleAligner {
     data class Step(val input: MutableInput, val yaw: Float? = null)
     private val angles = ArrayDeque<Float>()
-    private var sneaking = true
-    private var coasting = true
+    private var sneaking = false
     private var finalPairIssued = false
     private var approaching = false
+    var allowSprint = true
+        private set
     var finished = false
         private set
     val hasPendingSteps get() = angles.isNotEmpty()
 
     fun next(player: LocalPlayer, target: Vec3): Step {
         val neutral = Step(MutableInput(shift = sneaking))
-        if (finished) return neutral
-        if (!player.onGround()) return neutral
-        if (player.isSprinting) return Step(MutableInput(shift = true))
-        if (coasting) {
-            if (player.deltaMovement.horizontalDistanceSqr() >= 0.000009) return neutral
-            coasting = false
-            if (finalPairIssued) {
-                finished = true
-                return neutral
-            }
+        if (finished || !player.onGround()) return neutral
+        if (angles.isEmpty() && finalPairIssued) {
+            if (player.deltaMovement.horizontalDistanceSqr() < 0.000009) finished = true
+            return neutral
         }
         if (angles.isEmpty()) {
             val velocity = player.deltaMovement
             val drift = MovementPredictor.getDisplacementVector(Vec2(velocity.x.toFloat(), velocity.z.toFloat()))
             val delta = target.subtract(player.position().add(drift.x.toDouble(), 0.0, drift.y.toDouble()))
             val distance = hypot(delta.x, delta.z)
-            val walkingDisplacement = MovementPredictor.getDisplacementFromInput(player.speed * 10.0, false)
-            if (approaching && distance <= 2 * walkingDisplacement) {
-                approaching = false
-                coasting = true
-                sneaking = false
-                logger.info("[BossRecorder] align-approach-release remainingAfterCoast=$distance")
+            if (distance <= 0.01) {
+                finalPairIssued = true
+                allowSprint = false
                 return Step(MutableInput())
             }
-            if (distance <= 0.01) return Step(MutableInput(shift = true))
-            sneaking = true
-            var displacement = MovementPredictor.getDisplacementFromInput(player.speed * 10.0, true)
-            if (distance > 2 * displacement) {
+            val walk = MovementPredictor.getDisplacementFromInput(player.speed * 10.0, false)
+            if (!walk.isFinite() || walk <= 0) return neutral
+            if (distance > 2 * walk) {
                 sneaking = false
-                displacement = walkingDisplacement
-            }
-            if (!displacement.isFinite() || displacement <= 0) return neutral
-            if (distance > 2 * displacement) {
+                allowSprint = true
                 if (player.isMovingSlowly) return Step(MutableInput())
                 if (!approaching) logger.info("[BossRecorder] align-approach-start remainingAfterCoast=$distance")
                 approaching = true
-                // Keep walking while the predicted resting point is outside final-pair range.
-                return Step(MutableInput(forward = true), Math.toDegrees(atan2(-delta.x, delta.z)).toFloat())
-            } else {
-                angles.addAll(TwoAnglePlan.angles(delta.x, delta.z, displacement))
-                finalPairIssued = true
+                return Step(MutableInput(forward = true, sprint = true), Math.toDegrees(atan2(-delta.x, delta.z)).toFloat())
             }
-            logger.info("[BossRecorder] align-two-angle distance=$distance speed=${player.speed} sneak=$sneaking yaws=$angles")
+            val sneak = MovementPredictor.getDisplacementFromInput(player.speed * 10.0, true)
+            sneaking = distance <= 2 * sneak
+            // Wait only for an input-mode transition, not for momentum to decay.
+            // Recalculate from the live position on the following tick before queuing angles.
+            if (sneaking && (!player.lastSentInput.shift() || !player.isMovingSlowly || player.isSprinting)) {
+                allowSprint = false
+                return Step(MutableInput(shift = true))
+            }
+            if (!sneaking && player.isMovingSlowly) return Step(MutableInput())
+            allowSprint = !sneaking && player.isSprinting
+            angles.addAll(TwoAnglePlan.angles(delta.x, delta.z, if (sneaking) sneak else walk))
+            finalPairIssued = true
+            logger.info("[BossRecorder] align-handoff fromApproach=$approaching distance=$distance velocity=$velocity speed=${player.speed} sprint=$allowSprint sneak=$sneaking yaws=$angles")
+            approaching = false
         }
-        if (sneaking && (!player.lastSentInput.shift() || !player.isMovingSlowly)) return Step(MutableInput(shift = true))
-        if (!sneaking && player.isMovingSlowly) return Step(MutableInput())
-        if (player.isSprinting) return Step(MutableInput(shift = sneaking))
         val yaw = angles.removeFirstOrNull() ?: return neutral
-        if (angles.isEmpty()) coasting = true
-        return Step(MutableInput(forward = true, shift = sneaking), yaw)
+        return Step(MutableInput(forward = true, shift = sneaking, sprint = allowSprint), yaw)
     }
 }

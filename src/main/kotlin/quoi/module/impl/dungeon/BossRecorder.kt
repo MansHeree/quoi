@@ -556,7 +556,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     }
 
     @JvmStatic
-    fun preventAlignmentSprint() = playback != null && aligning && !armed && !sessionPaused && mc.screen == null
+    fun preventAlignmentSprint() = playback != null && aligning && !startController.allowSprint && !armed && !sessionPaused && mc.screen == null
 
     private fun restoreMovementCamera() {
         val rotation = movementCamera ?: return
