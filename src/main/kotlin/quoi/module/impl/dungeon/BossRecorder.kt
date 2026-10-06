@@ -30,6 +30,7 @@ import quoi.utils.render.drawText
 import kotlin.math.cos
 import kotlin.math.sin
 import quoi.utils.skyblock.player.RotationAnimation
+import quoi.module.impl.floor7.AutoP5Movement
 
 
 @AlwaysActive
@@ -55,7 +56,6 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var aligning = false
     private var alignment: RotationAnimation? = null
     private var alignTicks = 0
-    private var startAligner = StartAligner()
     private var bestAlignDistance = Double.MAX_VALUE
     private var lastAlignProgress = 0
     private var terminalWaiting = false
@@ -63,6 +63,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private val terminalMarkers = mutableListOf<Int>()
     private val consumedTerminals = mutableSetOf<Int>()
     private var index = 0
+    private var miningTarget: net.minecraft.core.BlockPos? = null
     private var attackHeld = false
     private var useHeld = false
     private var sessionPaused = false
@@ -92,7 +93,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         cmd.sub("resume") { resumeSession() }.description("Resume the paused recording or playback.")
         cmd.sub("delete") { routeName: String -> deleteRecording(routeName) }.description("Move a saved recording to the deleted backup folder.")
         cmd.sub("ring") { routeName: String -> placeRing(routeName, player.x, player.y, player.z) }.description("Place a playback trigger at your exact feet position, without snapping.")
-        cmd.sub("ringsize") { routeName: String, radius: Double -> resizeRing(routeName, radius) }.description("Set trigger radius in blocks (0.35 to 3).")
+        cmd.sub("ringsize") { routeName: String, radius: Double -> resizeRing(routeName, radius) }.description("Set trigger radius in blocks (0.35 to 10).")
         cmd.sub("ringhere") { routeName: String -> placeRing(routeName, player.x, player.y, player.z) }.description("Place the trigger at your exact feet position.")
         cmd.sub("ringpos") { routeName: String, x: Double, y: Double, z: Double -> placeRing(routeName,x,y,z) }.description("Place the trigger at exact coordinates near its recorded start.")
         cmd.sub("unring") { routeName: String ->
@@ -105,6 +106,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         cmd.register()
 
         on<TickEvent.Start>(Priority.LOWEST) {
+            frameUsed = false
             AlignmentBlocks.tick()
             if (!busy) tickRings()
             if (!busy) return@on
@@ -124,7 +126,9 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             }
             if (sessionPaused) return@on
             if (armed) {
-                if (mc.screen != null) return@on
+                if (mc.screen != null || (playback != null && movementKeysHeld())) return@on
+                enteringInputs.arm(0)
+                if (aligning) alignment = RotationAnimation(player.yRot.toDouble(),player.xRot.toDouble(),180)
                 armed = false
                 if (resumeArmed && !atPausePosition()) {
                     sessionPaused = true
@@ -154,7 +158,12 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
 
         on<KeyEvent.Input>(Priority.LOWEST) {
-            if (!busy || armed || sessionPaused || mc.screen != null) return@on
+            if (!busy) return@on
+            if (mc.screen != null) {
+                input = MutableInput()
+                return@on
+            }
+            if (armed || sessionPaused) return@on
             val route = playback
             if (route != null) {
                 val physicalInputs = inputMask(clientInput)
@@ -165,19 +174,9 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                 if (aligning) {
                     val first = route.frames.first()
                     input = MutableInput()
-                    val distance = kotlin.math.hypot(player.x-first.x,player.z-first.z)
-                    input.shift = distance < 1.0
+                    AutoP5Movement.steer(player, level, Vec3(first.x,first.y,first.z), false, input, following = true)
                     input.sprint = false
-                    if (player.onGround()) {
-                        val friction = level.getBlockState(player.blockPosition().below()).block.friction.toDouble()
-                        val acceleration = player.speed * (0.21600002 / (friction*friction*friction)) * 0.98 * (if (input.shift) 0.3 else 1.0)
-                        val movement = startAligner.choose(first.x-player.x,first.z-player.z,player.deltaMovement.x,player.deltaMovement.z,
-                            player.yRot.toDouble(),acceleration,friction*0.91)
-                        input.forward = movement.forward>0
-                        input.backward = movement.forward<0
-                        input.left = movement.left>0
-                        input.right = movement.left<0
-                    }
+                    input.shift = kotlin.math.hypot(player.x-first.x,player.z-first.z) < 1.0
                     return@on
                 }
                 val f = route.frames.getOrNull(index) ?: return@on
@@ -195,7 +194,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         on<TickEvent.End> { if (playback != null && frameUsed && !sessionPaused && !armed && !aligning) index++ }
         on<KeyEvent.Press>(Priority.HIGHEST) {
             if (playback != null && !armed && !sessionPaused) {
-                if (key == mc.options.keyChat.key.value || key == mc.options.keyCommand.key.value) pauseSession("chat opened")
+                if (key == mc.options.keyChat.key.value || key == mc.options.keyCommand.key.value || key == mc.options.keyInventory.key.value) pauseSession("screen opened")
                 else finish("manual keyboard input")
             }
         }
@@ -272,7 +271,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     }
 
     private fun resizeRing(name: String, radius: Double) {
-        if (!radius.isFinite() || radius !in 0.35..3.0) return modMessage("Radius must be 0.35 to 3 blocks.")
+        if (!radius.isFinite() || radius !in 0.35..10.0) return modMessage("Radius must be 0.35 to 10 blocks.")
         val i = rings.indexOfFirst { it.name == name }
         if (i < 0) return modMessage("Add the ring first: /bossroute ring $name")
         rings[i] = rings[i].copy(radius=radius)
@@ -297,14 +296,14 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private fun tickAlignment(f: BossFrame): Boolean {
         alignTicks++
         val distance = BossReplayChecks.distance(f,player.x,player.y,player.z)
-        if (distance < bestAlignDistance-0.002) { bestAlignDistance=distance; lastAlignProgress=alignTicks }
-        if (startAligner.settled(player.onGround() && BossReplayChecks.alignedStart(f,player.x,player.y,player.z,player.yRot,player.xRot,player.deltaMovement.horizontalDistanceSqr()))) {
+        if (distance < bestAlignDistance-0.01) { bestAlignDistance=distance; lastAlignProgress=alignTicks }
+        if (BossReplayChecks.alignedStart(f,player.x,player.y,player.z,player.yRot,player.xRot,player.deltaMovement.horizontalDistanceSqr())) {
             aligning=false
             entryCamera=null
             modMessage("Aligned; starting $routeLabel.")
             return true
         }
-        if (distance>7 || kotlin.math.abs(player.y-f.y)>0.75 || alignTicks-lastAlignProgress>60) finish("cannot align to start; path obstructed or wrong height")
+        if (distance>16 || kotlin.math.abs(player.y-f.y)>0.75 || alignTicks-lastAlignProgress>60) finish("cannot align to start; path obstructed or wrong height")
         return false
     }
 
@@ -405,7 +404,6 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         aligning = false
         alignment = null
         alignTicks = 0
-        startAligner = StartAligner()
         bestAlignDistance = Double.MAX_VALUE
         lastAlignProgress = 0
         resumeArmed = false
@@ -448,14 +446,51 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
         playback = route
         pauseAutomation()
-        modMessage(if (fromRing) "Start ring: $routeName" else "Playback armed; close chat to begin.")
+        modMessage(if (fromRing) "Start ring: $routeName. Release movement keys to begin." else "Playback armed; close chat and release movement keys to begin.")
+    }
+
+    private fun movementKeysHeld() = with(mc.options) {
+        keyUp.isDown || keyDown.isDown || keyLeft.isDown || keyRight.isDown ||
+            keyJump.isDown || keyShift.isDown || keySprint.isDown
+    }
+
+    @JvmStatic
+    fun replayMining(): Boolean {
+        val route = playback ?: return false
+        if (armed || sessionPaused || aligning || mc.screen != null || !attackHeld || mc.player == null) {
+            if (miningTarget != null) mc.gameMode?.stopDestroyBlock()
+            miningTarget = null
+            return true
+        }
+        val frame = route.frames.getOrNull(index) ?: return true
+        player.rotate(frame.yaw, frame.pitch)
+        val hit = player.pick(player.blockInteractionRange(), 1f, false) as? net.minecraft.world.phys.BlockHitResult
+        if (hit == null || hit.type != net.minecraft.world.phys.HitResult.Type.BLOCK || level.getBlockState(hit.blockPos).isAir || player.isUsingItem) {
+            if (miningTarget != null) logger.info("[BossRecorder] mine-stop tick=$index target=$miningTarget crosshair=${hit?.type}")
+            mc.gameMode?.stopDestroyBlock()
+            miningTarget = null
+            return true
+        }
+        val mode = mc.gameMode ?: return true
+        mc.hitResult = hit
+        if (miningTarget != hit.blockPos) {
+            mode.stopDestroyBlock()
+            mode.startDestroyBlock(hit.blockPos, hit.direction)
+            miningTarget = hit.blockPos.immutable()
+            logger.info("[BossRecorder] mine-start tick=$index target=$miningTarget slot=${player.inventory.selectedSlot}")
+        } else mode.continueDestroyBlock(hit.blockPos, hit.direction)
+        player.swing(net.minecraft.world.InteractionHand.MAIN_HAND)
+        return true
     }
 
     private fun setActions(attack: Boolean, use: Boolean) {
-        if (attack && !attackHeld) KeyMapping.click(mc.options.keyAttack.key)
         if (use && !useHeld) KeyMapping.click(mc.options.keyUse.key)
-        mc.options.keyAttack.isDown = attack
+        mc.options.keyAttack.isDown = false
         mc.options.keyUse.isDown = use
+        if (!attack && miningTarget != null) {
+            mc.gameMode?.stopDestroyBlock()
+            miningTarget = null
+        }
         attackHeld = attack
         useHeld = use
     }
