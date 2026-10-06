@@ -94,6 +94,16 @@ class BossReplayChecksTest {
         assertTrue(BossReplayChecks.validate(route.copy(version=3, leaps=null)))
     }
 
+    @Test fun exactMiningTargetPersistsWithoutChangingOlderFrames() {
+        val target = BossMineTarget(108,119,93)
+        val route = BossRecording(version=5,floor="F7",phase="P3",frames=listOf(frame().copy(attack=true,mineTarget=target)))
+        assertTrue(BossReplayChecks.validate(route))
+        assertEquals(route,Gson().fromJson(Gson().toJson(route),BossRecording::class.java))
+        assertTrue(target.matches(net.minecraft.core.BlockPos(108,119,93)))
+        assertFalse(target.matches(net.minecraft.core.BlockPos(108,119,94)))
+        assertNull(Gson().fromJson(Gson().toJson(frame()),BossFrame::class.java).mineTarget)
+    }
+
     @Test fun invalidOrAmbiguousLeapMarkersAreRejected() {
         val route = BossRecording(version=4, floor="F7", phase="P3", frames=listOf(frame()))
         assertFalse(BossReplayChecks.validate(route.copy(leaps=listOf(BossLeap(2,"Healer")))))

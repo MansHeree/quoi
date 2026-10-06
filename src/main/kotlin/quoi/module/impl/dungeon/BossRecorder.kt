@@ -37,6 +37,11 @@ import quoi.utils.skyblock.player.RotationAnimation
 
 @AlwaysActive
 object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own F7/M7 boss movement with /bossroute.") {
+    private val mineTargets by switch("Mine selected blocks", true, "Mine listed blocks under your crosshair while recording or replaying, using your held tool.")
+    private val copyBlockKey by keybind("Copy + add mining block", desc = "Copy the looked-at block coordinates and add it to this boss phase's mining targets.").onPress {
+        if (mc.screen == null) RecorderMineTargets.copyAndAdd()
+    }
+    private var recordedMineTarget: BossMineTarget? = null
     private val startRings by switch("Start rings", true, "Walk into enabled recording rings to replay them.")
     private val smoothCamera by switch("Smooth camera", true, "Smooth recorded camera velocity between samples without changing movement timing.")
     private val driftLimit by slider("Drift limit", 1.0, 0.25, 3.0, 0.25, "Stop playback when this far from the recorded position.", unit = "blocks")
@@ -94,6 +99,11 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
 
     init {
         val cmd = BaseCommand("bossroute", "br")
+        cmd.sub("copyblock") { RecorderMineTargets.copyAndAdd() }.description("Copy and add the block under your crosshair; use the keybind with chat closed.")
+        cmd.sub("mineadd") { x: Int, y: Int, z: Int -> RecorderMineTargets.add(x,y,z) }
+        cmd.sub("mineremove") { x: Int, y: Int, z: Int -> RecorderMineTargets.remove(x,y,z) }
+        cmd.sub("mineclear") { RecorderMineTargets.clear() }
+        cmd.sub("minelist") { RecorderMineTargets.list() }
         cmd.sub("leap") { role: String -> recordLeap(role) }.description("Record a leap to healer, mage, berserk, archer, or tank, then continue.")
         cmd.sub("record") { routeName: String -> beginRecord(routeName) }.description("Record a new boss route; existing names are protected.")
         cmd.sub("play") { routeName: String -> beginPlay(routeName) }.description("Replay a saved boss route from its starting point.")
@@ -117,6 +127,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         on<TickEvent.Server> { serverTick = ticks }
 
         on<TickEvent.Start>(Priority.LOWEST) {
+            recordedMineTarget = null
             frameUsed = false
             if (!busy) tickRings()
             if (!busy) return@on
@@ -215,7 +226,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                 frames.add(BossFrame(player.x, player.y, player.z, player.yRot, player.xRot,
                     input.forward, input.backward, input.left, input.right,
                     input.jump, input.shift, input.sprint, player.inventory.selectedSlot,
-                    itemId(player.mainHandItem), mc.options.keyAttack.isDown, mc.options.keyUse.isDown))
+                    itemId(player.mainHandItem), mc.options.keyAttack.isDown || recordedMineTarget != null, mc.options.keyUse.isDown, recordedMineTarget))
             }
         }
         on<TickEvent.End> {
@@ -357,6 +368,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private fun isTerminalScreen() = mc.screen?.title?.string?.let { title -> Dungeon.terminalTitles.any { title.contains(it) } } == true
 
     private fun waitForTerminal(seen: Boolean) {
+        if (miningTarget != null) mc.gameMode?.stopDestroyBlock()
+        miningTarget = null
         terminalWaiting=true
         terminalSeen=seen
         terminalStartTick=serverTick
@@ -390,6 +403,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
 
     private fun pauseSession(reason: String) {
         if (!busy || sessionPaused) return
+        if (miningTarget != null) mc.gameMode?.stopDestroyBlock()
+        miningTarget = null
         sessionPaused = true
         frameUsed = false
         pausePosition = mc.player?.position()
@@ -570,21 +585,27 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
 
     @JvmStatic
     fun replayMining(): Boolean {
-        val route = playback ?: return false
-        if (armed || sessionPaused || aligning || leapWaiting || mc.screen != null || !attackHeld || mc.player == null) {
+        val route = playback
+        if (route == null && recording == null) return false
+        if (armed || sessionPaused || aligning || leapWaiting || mc.screen != null || mc.player == null) {
             if (miningTarget != null) mc.gameMode?.stopDestroyBlock()
             miningTarget = null
-            return true
+            return route != null
         }
-        val frame = route.frames.getOrNull(index) ?: return true
-        player.rotate(frame.yaw, frame.pitch)
+        val frame = route?.frames?.getOrNull(index)
+        if (frame != null) player.rotate(frame.yaw, frame.pitch)
         val hit = player.pick(player.blockInteractionRange(), 1f, false) as? net.minecraft.world.phys.BlockHitResult
-        if (hit == null || hit.type != net.minecraft.world.phys.HitResult.Type.BLOCK || level.getBlockState(hit.blockPos).isAir || player.isUsingItem) {
+        val selected = hit?.takeIf { it.type == net.minecraft.world.phys.HitResult.Type.BLOCK }?.let { if (mineTargets) RecorderMineTargets.find(it.blockPos) else null }
+        val exact = frame?.mineTarget
+        val requested = if (exact != null) mineTargets && hit != null && exact.matches(hit.blockPos)
+            else (route != null && attackHeld) || selected != null
+        if (!requested || hit == null || hit.type != net.minecraft.world.phys.HitResult.Type.BLOCK || level.getBlockState(hit.blockPos).isAir || player.isUsingItem) {
             if (miningTarget != null) logger.info("[BossRecorder] mine-stop tick=$index target=$miningTarget crosshair=${hit?.type}")
-            mc.gameMode?.stopDestroyBlock()
+            if (miningTarget != null || route != null) mc.gameMode?.stopDestroyBlock()
             miningTarget = null
-            return true
+            return route != null
         }
+        if (recording != null) recordedMineTarget = selected
         val mode = mc.gameMode ?: return true
         mc.hitResult = hit
         if (miningTarget != hit.blockPos) {
@@ -601,7 +622,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         if (use && !useHeld) KeyMapping.click(mc.options.keyUse.key)
         mc.options.keyAttack.isDown = false
         mc.options.keyUse.isDown = use
-        if (!attack && miningTarget != null) {
+        if (!attack && !mineTargets && miningTarget != null) {
             mc.gameMode?.stopDestroyBlock()
             miningTarget = null
         }
@@ -616,6 +637,9 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         pendingLeap = null
         val frames = recording
         val wasPlaying = playback != null
+        if (miningTarget != null) mc.gameMode?.stopDestroyBlock()
+        miningTarget = null
+        recordedMineTarget = null
         recording = null
         playback = null
         armed = false
@@ -628,7 +652,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             mc.player?.input?.keyPresses = net.minecraft.world.entity.player.Input(false, false, false, false, false, false, false)
         }
         if (!frames.isNullOrEmpty()) {
-            val route = BossRecording(version = 4, floor = floor, phase = phase, frames = frames, camera = cameraSamples.toList(), terminalWaits = terminalMarkers.toList(), leaps = leapMarkers.toList())
+            val route = BossRecording(version = 5, floor = floor, phase = phase, frames = frames, camera = cameraSamples.toList(), terminalWaits = terminalMarkers.toList(), leaps = leapMarkers.toList())
             val result = ConfigSystem.save(File(folder, "$routeLabel.json"), route)
             if (result.isSuccess) addRing(routeLabel)
             modMessage(if (result.isSuccess) "Saved $routeLabel: ${frames.size} ticks ($floor $phase). $reason" else "Could not save $routeLabel; check latest.log.")
