@@ -25,6 +25,7 @@ internal class TwoAngleAligner {
     private var sneaking = true
     private var coasting = true
     private var finalPairIssued = false
+    private var approaching = false
     var finished = false
         private set
     val hasPendingSteps get() = angles.isNotEmpty()
@@ -47,17 +48,28 @@ internal class TwoAngleAligner {
             val drift = MovementPredictor.getDisplacementVector(Vec2(velocity.x.toFloat(), velocity.z.toFloat()))
             val delta = target.subtract(player.position().add(drift.x.toDouble(), 0.0, drift.y.toDouble()))
             val distance = hypot(delta.x, delta.z)
+            val walkingDisplacement = MovementPredictor.getDisplacementFromInput(player.speed * 10.0, false)
+            if (approaching && distance <= 2 * walkingDisplacement) {
+                approaching = false
+                coasting = true
+                sneaking = false
+                logger.info("[BossRecorder] align-approach-release remainingAfterCoast=$distance")
+                return Step(MutableInput())
+            }
             if (distance <= 0.01) return Step(MutableInput(shift = true))
             sneaking = true
             var displacement = MovementPredictor.getDisplacementFromInput(player.speed * 10.0, true)
             if (distance > 2 * displacement) {
                 sneaking = false
-                displacement = MovementPredictor.getDisplacementFromInput(player.speed * 10.0, false)
+                displacement = walkingDisplacement
             }
             if (!displacement.isFinite() || displacement <= 0) return neutral
             if (distance > 2 * displacement) {
-                // Approach large rings with one ordinary forward step before replanning.
-                angles.add(Math.toDegrees(atan2(-delta.x, delta.z)).toFloat())
+                if (player.isMovingSlowly) return Step(MutableInput())
+                if (!approaching) logger.info("[BossRecorder] align-approach-start remainingAfterCoast=$distance")
+                approaching = true
+                // Keep walking while the predicted resting point is outside final-pair range.
+                return Step(MutableInput(forward = true), Math.toDegrees(atan2(-delta.x, delta.z)).toFloat())
             } else {
                 angles.addAll(TwoAnglePlan.angles(delta.x, delta.z, displacement))
                 finalPairIssued = true
