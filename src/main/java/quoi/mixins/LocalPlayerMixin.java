@@ -13,6 +13,8 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import quoi.module.impl.dungeon.BossRecorder;
 import quoi.api.events.EntityEvent;
 import quoi.api.world.Direction;
 import quoi.module.impl.render.ItemAnimations;
@@ -20,6 +22,15 @@ import quoi.utils.skyblock.player.RotationUtils;
 
 @Mixin(LocalPlayer.class)
 public class LocalPlayerMixin extends AbstractClientPlayer {
+    @Inject(method = "canStartSprinting", at = @At("HEAD"), cancellable = true)
+    private void quoi$alignmentSprint(CallbackInfoReturnable<Boolean> ci) {
+        if (BossRecorder.preventAlignmentSprint()) ci.setReturnValue(false);
+    }
+
+    @Inject(method = "applyInput", at = @At("HEAD"))
+    private void quoi$alignmentWalkSpeed(CallbackInfo ci) {
+        if (BossRecorder.preventAlignmentSprint()) setSprinting(false);
+    }
 
     public LocalPlayerMixin(ClientLevel world, GameProfile profile) {
         super(world, profile);

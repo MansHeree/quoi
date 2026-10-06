@@ -61,6 +61,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var alignmentSettled = 0
     private var startController = TwoAngleAligner()
     private var movementCamera: FloatArray? = null
+    private var alignmentStepPosition: Vec3? = null
     private var bestAlignDistance = Double.MAX_VALUE
     private var lastAlignProgress = 0
     private val leapMarkers = mutableListOf<BossLeap>()
@@ -201,6 +202,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                         val step = startController.next(player, Vec3(first.x,first.y,first.z))
                         input = step.input
                         step.yaw?.let { yaw ->
+                            alignmentStepPosition = player.position()
                             movementCamera = floatArrayOf(player.yRot, player.xRot, player.yRotO, player.xRotO)
                             player.yRot = yaw
                         }
@@ -220,6 +222,10 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             }
         }
         on<TickEvent.End> {
+            alignmentStepPosition?.let { start ->
+                mc.player?.let { logger.info("[BossRecorder] align-step displacement=${it.position().subtract(start)} sprint=${it.isSprinting} speed=${it.speed}") }
+                alignmentStepPosition = null
+            }
             restoreMovementCamera()
             if (playback != null && frameUsed && !sessionPaused && !armed && !aligning && !leapWaiting) index++
         }
@@ -342,6 +348,10 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             entryCamera=null
             modMessage("Aligned; starting $routeLabel.")
             return true
+        }
+        if (startController.finished && !ready) {
+            finish("alignment missed by ${"%.4f".format(distance)} blocks; stopped without a second correction")
+            return false
         }
         if (distance>16 || kotlin.math.abs(player.y-f.y)>0.75 || alignTicks-lastAlignProgress>60) finish("cannot align to start; path obstructed or wrong height")
         return false
@@ -545,6 +555,9 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         keyUp.isDown || keyDown.isDown || keyLeft.isDown || keyRight.isDown ||
             keyJump.isDown || keyShift.isDown || keySprint.isDown
     }
+
+    @JvmStatic
+    fun preventAlignmentSprint() = playback != null && aligning && !armed && !sessionPaused && mc.screen == null
 
     private fun restoreMovementCamera() {
         val rotation = movementCamera ?: return

@@ -24,15 +24,23 @@ internal class TwoAngleAligner {
     private val angles = ArrayDeque<Float>()
     private var sneaking = true
     private var coasting = true
+    private var finalPairIssued = false
+    var finished = false
+        private set
     val hasPendingSteps get() = angles.isNotEmpty()
 
     fun next(player: LocalPlayer, target: Vec3): Step {
         val neutral = Step(MutableInput(shift = sneaking))
+        if (finished) return neutral
         if (!player.onGround()) return neutral
         if (player.isSprinting) return Step(MutableInput(shift = true))
         if (coasting) {
             if (player.deltaMovement.horizontalDistanceSqr() >= 0.000009) return neutral
             coasting = false
+            if (finalPairIssued) {
+                finished = true
+                return neutral
+            }
         }
         if (angles.isEmpty()) {
             val velocity = player.deltaMovement
@@ -50,7 +58,10 @@ internal class TwoAngleAligner {
             if (distance > 2 * displacement) {
                 // Approach large rings with one ordinary forward step before replanning.
                 angles.add(Math.toDegrees(atan2(-delta.x, delta.z)).toFloat())
-            } else angles.addAll(TwoAnglePlan.angles(delta.x, delta.z, displacement))
+            } else {
+                angles.addAll(TwoAnglePlan.angles(delta.x, delta.z, displacement))
+                finalPairIssued = true
+            }
             logger.info("[BossRecorder] align-two-angle distance=$distance speed=${player.speed} sneak=$sneaking yaws=$angles")
         }
         if (sneaking && (!player.lastSentInput.shift() || !player.isMovingSlowly)) return Step(MutableInput(shift = true))
