@@ -59,6 +59,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var alignment: RotationAnimation? = null
     private var alignTicks = 0
     private var alignmentSettled = 0
+    private var startController = CollisionStartAligner()
     private var bestAlignDistance = Double.MAX_VALUE
     private var lastAlignProgress = 0
     private val leapMarkers = mutableListOf<BossLeap>()
@@ -196,7 +197,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                     input = MutableInput()
                     input.shift = true
                     if (player.onGround() && BossReplayChecks.yawError(player.yRot,first.yaw) < 1f && kotlin.math.abs(player.xRot-first.pitch) < 1f) {
-                        input = CollisionStartAligner.choose(Vec3(first.x,first.y,first.z))
+                        input = startController.choose(Vec3(first.x,first.y,first.z))
                     }
                     return@on
                 }
@@ -439,6 +440,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         alignment = null
         alignTicks = 0
         alignmentSettled = 0
+        startController = CollisionStartAligner()
         bestAlignDistance = Double.MAX_VALUE
         lastAlignProgress = 0
         resumeArmed = false

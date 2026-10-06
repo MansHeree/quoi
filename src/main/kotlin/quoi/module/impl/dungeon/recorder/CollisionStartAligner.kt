@@ -5,9 +5,34 @@ import quoi.api.input.MutableInput
 import quoi.utils.skyblock.player.simulation.SimulatedPlayer
 import quoi.utils.player
 
-internal object CollisionStartAligner {
+internal class AlignmentSequence {
+    private var second: MutableInput? = null
+    private var settling = false
+
+    fun start(next: MutableInput) { second = next; settling = true }
+    fun next(speedSquared: Double): MutableInput? {
+        second?.let { second = null; return it }
+        if (!settling) return null
+        if (speedSquared >= 0.000009) return MutableInput(shift = true)
+        settling = false
+        return null
+    }
+}
+
+internal class CollisionStartAligner {
+    private var sequence = AlignmentSequence()
+    private var expectedNext: Vec3? = null
+
     fun choose(target: Vec3): MutableInput {
+        val expected = expectedNext
+        expectedNext = null
+        if (expected != null && expected.distanceToSqr(player.position()) > 0.0025) {
+            sequence = AlignmentSequence()
+        }
+        sequence.next(player.deltaMovement.horizontalDistanceSqr())?.let { return it }
         var best = MutableInput(shift = true)
+        var bestNext = MutableInput(shift = true)
+        var bestPosition: Vec3? = null
         var bestError = Double.POSITIVE_INFINITY
         // Try releasing first so a tie never adds unnecessary movement.
         val directions = listOf(0 to 0) + (-1..1).flatMap { f -> (-1..1).map { l -> f to l } }.filter { it != 0 to 0 }
@@ -20,8 +45,10 @@ internal object CollisionStartAligner {
                 val simulation = SimulatedPlayer.fromPlayer(input)
                 simulation.isSprinting = false
                 simulation.tick()
+                val firstPosition = simulation.pos
                 simulation.input = MutableInput(forward = nextForward > 0, backward = nextForward < 0,
                     left = nextLeft > 0, right = nextLeft < 0, shift = true)
+                val secondInput = simulation.input
                 simulation.tick()
                 simulation.input = MutableInput(shift = true)
                 repeat(10) { simulation.tick() }
@@ -31,8 +58,14 @@ internal object CollisionStartAligner {
                 if (error < bestError - 0.000001) {
                     bestError = error
                     best = input
+                    bestNext = secondInput
+                    bestPosition = firstPosition
                 }
             }
+        }
+        if (best.moving) {
+            sequence.start(bestNext)
+            expectedNext = bestPosition
         }
         return best
     }
