@@ -38,6 +38,7 @@ import kotlin.math.hypot
 import java.util.Random
 
 object AutoP5 : Module("Auto P5", desc = "Moves to dragon debuff positions and uses Last Breath, Ice Spray and Soul Whip or Terminator in M7.") {
+    private val adgParty by switch("ADG party", false, "Skips the first opening dragon and starts with the second. Later spawns follow normal spawn order. Set before P5 starts.")
     private val rotationSpeed by slider("Rotation speed", 40, 20, 60, 1)
     private val movementVariation by slider("Movement variation", 10, 5, 15, 1)
     private val tremorFrequency by slider("Tremor frequency", 40, 0, 80, 1)
@@ -266,8 +267,9 @@ object AutoP5 : Module("Auto P5", desc = "Moves to dragon debuff positions and u
             seenAt[dragon]?.let { now - it < 8_000_000_000L } == true) return
         seen[dragon] = serverTick
         seenAt[dragon] = now
-        spawnOrder.add(dragon)
-        if (target == null || dragonDead) startRoute(spawnOrder.current)
+        spawnOrder.add(dragon, skipFirstOpening = adgParty)
+        quoi.QuoiMod.logger.info("Auto P5: spawn=$dragon ADG=$adgParty next=${spawnOrder.current} active=$target")
+        if (target == null || dragonDead) spawnOrder.current?.let { startRoute(it) }
     }
 
     private fun finishDragon() {
