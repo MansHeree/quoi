@@ -75,6 +75,12 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
 
     init {
         val cmd = BaseCommand("bossroute", "br")
+        cmd.sub("block") { AlignmentBlocks.placeLooking() }.description("Place solid client-side glass against the block face you are looking at.")
+        cmd.sub("blockpos") { x: Int, y: Int, z: Int -> AlignmentBlocks.place(net.minecraft.core.BlockPos(x,y,z)) }.description("Place a solid alignment block at exact block coordinates.")
+        cmd.sub("unblock") { AlignmentBlocks.removeLooking() }.description("Remove the alignment block you are looking at.")
+        cmd.sub("unblockpos") { x: Int, y: Int, z: Int -> AlignmentBlocks.remove(net.minecraft.core.BlockPos(x,y,z)) }.description("Remove an alignment block by coordinates.")
+        cmd.sub("clearblocks") { AlignmentBlocks.clear() }.description("Remove all alignment blocks in this boss phase.")
+        cmd.sub("blocks") { AlignmentBlocks.list() }.description("List alignment blocks in this boss phase.")
         cmd.sub("record") { routeName: String -> beginRecord(routeName) }.description("Record a new boss route; existing names are protected.")
         cmd.sub("play") { routeName: String -> beginPlay(routeName) }.description("Replay a saved boss route from its starting point.")
         cmd.sub("stop") { finish("stopped") }.description("Stop playback or save the current recording.")
@@ -95,6 +101,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         cmd.register()
 
         on<TickEvent.Start>(Priority.LOWEST) {
+            AlignmentBlocks.tick()
             if (!busy) tickRings()
             if (!busy) return@on
             if (mc.player == null || Dungeon.isDead || !sameContext()) return@on finish("boss floor/phase changed or player unavailable")
@@ -191,7 +198,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         on<MouseEvent.Move>(Priority.HIGHEST) { if (playback != null && !armed && !sessionPaused && (mx != 0.0 || my != 0.0)) finish("manual mouse movement") }
         on<MouseEvent.Click>(Priority.HIGHEST) { if (playback != null && !armed && !sessionPaused && state) finish("manual mouse click") }
         on<MouseEvent.Scroll>(Priority.HIGHEST) { if (playback != null && !armed && !sessionPaused) finish("manual scroll") }
-        on<WorldEvent.Change> { if (busy) finish("world changed"); entries.clear() }
+        on<WorldEvent.Change> { AlignmentBlocks.reset(); if (busy) finish("world changed"); entries.clear() }
         on<RenderEvent.World> {
             if (!startRings || !Dungeon.inBoss) return@on
             rings.filter { ringContext(it) }.forEach { ring ->
