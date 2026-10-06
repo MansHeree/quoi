@@ -59,7 +59,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var alignment: RotationAnimation? = null
     private var alignTicks = 0
     private var alignmentSettled = 0
-    private var startController = CollisionStartAligner()
+    private var startController = TwoAngleAligner()
+    private var movementCamera: FloatArray? = null
     private var bestAlignDistance = Double.MAX_VALUE
     private var lastAlignProgress = 0
     private val leapMarkers = mutableListOf<BossLeap>()
@@ -196,8 +197,13 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                     val first = route.frames.first()
                     input = MutableInput()
                     input.shift = true
-                    if (player.onGround() && player.isMovingSlowly && !player.isSprinting && BossReplayChecks.yawError(player.yRot,first.yaw) < 1f && kotlin.math.abs(player.xRot-first.pitch) < 1f) {
-                        input = startController.choose(Vec3(first.x,first.y,first.z))
+                    if (BossReplayChecks.yawError(player.yRot,first.yaw) < 1f && kotlin.math.abs(player.xRot-first.pitch) < 1f) {
+                        val step = startController.next(player, Vec3(first.x,first.y,first.z))
+                        input = step.input
+                        step.yaw?.let { yaw ->
+                            movementCamera = floatArrayOf(player.yRot, player.xRot, player.yRotO, player.xRotO)
+                            player.yRot = yaw
+                        }
                     }
                     return@on
                 }
@@ -213,7 +219,10 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                     itemId(player.mainHandItem), mc.options.keyAttack.isDown, mc.options.keyUse.isDown))
             }
         }
-        on<TickEvent.End> { if (playback != null && frameUsed && !sessionPaused && !armed && !aligning && !leapWaiting) index++ }
+        on<TickEvent.End> {
+            restoreMovementCamera()
+            if (playback != null && frameUsed && !sessionPaused && !armed && !aligning && !leapWaiting) index++
+        }
         on<KeyEvent.Press>(Priority.HIGHEST) {
             if (playback != null && !armed && !sessionPaused && !leapWaiting) {
                 if (key == mc.options.keyChat.key.value || key == mc.options.keyCommand.key.value || key == mc.options.keyInventory.key.value) pauseSession("screen opened")
@@ -325,7 +334,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         alignTicks++
         val distance = BossReplayChecks.distance(f,player.x,player.y,player.z)
         if (distance < bestAlignDistance-0.001) { bestAlignDistance=distance; lastAlignProgress=alignTicks }
-        val ready = player.onGround() && BossReplayChecks.alignedStart(f,player.x,player.y,player.z,player.yRot,player.xRot,player.deltaMovement.horizontalDistanceSqr())
+        val ready = !startController.hasPendingSteps && player.onGround() && BossReplayChecks.alignedStart(f,player.x,player.y,player.z,player.yRot,player.xRot,player.deltaMovement.horizontalDistanceSqr())
         alignmentSettled = if (ready) alignmentSettled + 1 else 0
         if (alignTicks % 10 == 0) logger.info("[BossRecorder] align tick=$alignTicks error=$distance velocity=${player.deltaMovement} grounded=${player.onGround()} settled=$alignmentSettled")
         if (alignmentSettled >= 2) {
@@ -440,7 +449,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         alignment = null
         alignTicks = 0
         alignmentSettled = 0
-        startController = CollisionStartAligner()
+        startController = TwoAngleAligner()
         bestAlignDistance = Double.MAX_VALUE
         lastAlignProgress = 0
         resumeArmed = false
@@ -537,6 +546,16 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             keyJump.isDown || keyShift.isDown || keySprint.isDown
     }
 
+    private fun restoreMovementCamera() {
+        val rotation = movementCamera ?: return
+        movementCamera = null
+        mc.player?.let {
+            it.rotate(rotation[0], rotation[1])
+            it.yRotO = rotation[2]
+            it.xRotO = rotation[3]
+        }
+    }
+
     @JvmStatic
     fun replayMining(): Boolean {
         val route = playback ?: return false
@@ -579,6 +598,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     }
 
     private fun finish(reason: String) {
+        restoreMovementCamera()
         if (!busy) return
         if (leapSent && leapWaiting) LeapManager.cancelPendingLeap()
         pendingLeap = null
