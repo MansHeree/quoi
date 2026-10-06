@@ -55,6 +55,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private val paused = mutableListOf<Module>()
     private var recording: MutableList<BossFrame>? = null
     private var playback: BossRecording? = null
+    private var extendAfterPlayback = false
     private var routeLabel = ""
     private var floor = ""
     private var phase = ""
@@ -107,6 +108,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         cmd.sub("leap") { role: String -> recordLeap(role) }.description("Record a leap to healer, mage, berserk, archer, or tank, then continue.")
         cmd.sub("record") { routeName: String -> beginRecord(routeName) }.description("Record a new boss route; existing names are protected.")
         cmd.sub("play") { routeName: String -> beginPlay(routeName) }.description("Replay a saved boss route from its starting point.")
+        cmd.sub("extend") { routeName: String -> beginPlay(routeName, extend = true) }.description("Replay a saved route, pause at its end, then /br resume to record a new ending.")
         cmd.sub("stop") { finish("stopped") }.description("Stop playback or save the current recording.")
         cmd.sub("pause") { pauseSession("paused") }.description("Pause recording or playback.")
         cmd.sub("resume") { resumeSession() }.description("Resume the paused recording or playback.")
@@ -176,7 +178,10 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                 waitForTerminal(false)
                 return@on
             }
-            if (index >= route.frames.size) return@on finish("playback complete")
+            if (index >= route.frames.size) {
+                if (extendAfterPlayback) beginContinuation(route) else finish("playback complete")
+                return@on
+            }
             val frame = route.frames[index]
             val distance = BossReplayChecks.distance(frame, player.x, player.y, player.z)
             if (distance > driftLimit) return@on finish("position drift ${"%.2f".format(distance)} blocks at tick $index")
@@ -452,6 +457,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
 
     private fun prepare(routeName: String): Boolean {
         if (busy) { modMessage("Stop the current recording/playback first."); return false }
+        extendAfterPlayback = false
         if (!BossReplayChecks.validName(routeName)) { modMessage("Use letters, numbers, underscores or hyphens for the name."); return false }
         if (!Dungeon.inBoss || Dungeon.floor?.floorNumber != 7 || mc.player == null) { modMessage("Start inside the F7/M7 boss room."); return false }
         routeLabel = routeName
@@ -496,7 +502,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         modMessage("Recording armed; close chat to begin.")
     }
 
-    private fun beginPlay(routeName: String, fromRing: Boolean = false) {
+    private fun beginPlay(routeName: String, fromRing: Boolean = false, extend: Boolean = false) {
         if (!prepare(routeName)) return
         val file = File(folder, "$routeName.json")
         val route = runCatching { file.reader().use { ConfigSystem.gson.fromJson(it, BossRecording::class.java) } }.getOrNull()
@@ -514,9 +520,32 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             enteringInputs.arm(inputMask(player.input.keyPresses))
             entryCamera = player.yRot to player.xRot
         }
+        if (extend) {
+            val backups = File(folder, "backups").apply { mkdirs() }
+            val backup = runCatching { file.copyTo(File(backups, "$routeName-before-extend-${System.nanoTime()}.json")) }
+            if (backup.isFailure) return modMessage("Could not back up the recording; extension cancelled.")
+        }
+        extendAfterPlayback = extend
         playback = route
         pauseAutomation()
         modMessage(if (fromRing) "Start ring: $routeName. Release movement keys to begin." else "Playback armed; close chat and release movement keys to begin.")
+    }
+
+    private fun beginContinuation(route: BossRecording) {
+        setActions(false, false)
+        mc.gameMode?.stopDestroyBlock()
+        miningTarget = null
+        recordedMineTarget = null
+        playback = null
+        extendAfterPlayback = false
+        recording = route.frames.toMutableList()
+        cameraSamples.clear()
+        cameraSamples.addAll(route.camera.orEmpty())
+        terminalMarkers.clear()
+        terminalMarkers.addAll(route.terminalWaits.orEmpty())
+        leapMarkers.clear()
+        leapMarkers.addAll(route.leaps.orEmpty())
+        pauseSession("saved part finished; /br resume records the new ending, /br stop saves")
     }
 
     private fun recordLeap(role: String) {
