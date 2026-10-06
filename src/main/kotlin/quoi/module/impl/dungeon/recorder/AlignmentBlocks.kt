@@ -111,14 +111,14 @@ internal object AlignmentBlocks : Shortcuts {
 
     fun list() = modMessage("Alignment blocks in this phase: " + saved.filter(::matches).joinToString { "${it.type ?: "glass"}: ${it.pos.x},${it.pos.y},${it.pos.z}" })
 
-    fun tick() {
+    fun tick(allowEdits: Boolean = true) {
         val world = mc.level
         if (owner !== world) {
             reset()
             owner = world
         }
         world ?: return
-        val wanted = saved.filter(::matches).associateBy { it.pos }
+        val wanted = saved.filter { allowEdits && matches(it) }.associateBy { it.pos }
         val iterator = applied.iterator()
         while (iterator.hasNext()) {
             val (pos, placed) = iterator.next()

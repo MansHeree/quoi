@@ -62,7 +62,7 @@ internal object BossReplayChecks {
         kotlin.math.sqrt((frame.x-x)*(frame.x-x) + (frame.y-y)*(frame.y-y) + (frame.z-z)*(frame.z-z))
     fun yawError(a: Float, b: Float): Float = abs(((a-b+180f)%360f+360f)%360f-180f)
     fun alignedStart(frame: BossFrame, x: Double, y: Double, z: Double, yaw: Float, pitch: Float, speedSquared: Double) =
-        distance(frame,x,y,z) <= 0.08 && speedSquared < 0.0004 && yawError(yaw,frame.yaw)<1f && abs(pitch-frame.pitch)<1f
+        distance(frame,x,y,z) <= 0.025 && speedSquared < 0.000025 && yawError(yaw,frame.yaw)<1f && abs(pitch-frame.pitch)<1f
     fun validName(name: String) = name.matches(Regex("[A-Za-z0-9_-]{1,64}"))
     fun validate(route: BossRecording): Boolean = route.version in 1..4 && route.floor in listOf("F7", "M7") &&
         route.phase in listOf("P1", "P2", "P3", "P4", "P5") && route.frames.isNotEmpty() && route.frames.size <= 12000 &&

@@ -33,7 +33,6 @@ import quoi.utils.render.drawText
 import kotlin.math.cos
 import kotlin.math.sin
 import quoi.utils.skyblock.player.RotationAnimation
-import quoi.module.impl.floor7.AutoP5Movement
 
 
 @AlwaysActive
@@ -59,6 +58,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var aligning = false
     private var alignment: RotationAnimation? = null
     private var alignTicks = 0
+    private var alignmentSettled = 0
     private var bestAlignDistance = Double.MAX_VALUE
     private var lastAlignProgress = 0
     private val leapMarkers = mutableListOf<BossLeap>()
@@ -120,8 +120,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
 
         on<TickEvent.Start>(Priority.LOWEST) {
             frameUsed = false
-            AlignmentBlocks.tick()
             if (!busy) tickRings()
+            AlignmentBlocks.tick(allowEdits = !busy)
             if (!busy) return@on
             if (mc.player == null || Dungeon.isDead || !sameContext()) return@on finish("boss floor/phase changed or player unavailable")
             if (leapWaiting) { tickLeap(); return@on }
@@ -194,9 +194,10 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                 if (aligning) {
                     val first = route.frames.first()
                     input = MutableInput()
-                    AutoP5Movement.steer(player, level, Vec3(first.x,first.y,first.z), false, input, following = true)
-                    input.sprint = false
-                    input.shift = kotlin.math.hypot(player.x-first.x,player.z-first.z) < 1.0
+                    input.shift = true
+                    if (player.onGround() && BossReplayChecks.yawError(player.yRot,first.yaw) < 1f && kotlin.math.abs(player.xRot-first.pitch) < 1f) {
+                        input = CollisionStartAligner.choose(Vec3(first.x,first.y,first.z))
+                    }
                     return@on
                 }
                 val f = route.frames.getOrNull(index) ?: return@on
@@ -322,8 +323,11 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private fun tickAlignment(f: BossFrame): Boolean {
         alignTicks++
         val distance = BossReplayChecks.distance(f,player.x,player.y,player.z)
-        if (distance < bestAlignDistance-0.01) { bestAlignDistance=distance; lastAlignProgress=alignTicks }
-        if (BossReplayChecks.alignedStart(f,player.x,player.y,player.z,player.yRot,player.xRot,player.deltaMovement.horizontalDistanceSqr())) {
+        if (distance < bestAlignDistance-0.001) { bestAlignDistance=distance; lastAlignProgress=alignTicks }
+        val ready = player.onGround() && BossReplayChecks.alignedStart(f,player.x,player.y,player.z,player.yRot,player.xRot,player.deltaMovement.horizontalDistanceSqr())
+        alignmentSettled = if (ready) alignmentSettled + 1 else 0
+        if (alignTicks % 10 == 0) logger.info("[BossRecorder] align tick=$alignTicks error=$distance velocity=${player.deltaMovement} grounded=${player.onGround()} settled=$alignmentSettled")
+        if (alignmentSettled >= 2) {
             aligning=false
             entryCamera=null
             modMessage("Aligned; starting $routeLabel.")
@@ -434,6 +438,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         aligning = false
         alignment = null
         alignTicks = 0
+        alignmentSettled = 0
         bestAlignDistance = Double.MAX_VALUE
         lastAlignProgress = 0
         resumeArmed = false

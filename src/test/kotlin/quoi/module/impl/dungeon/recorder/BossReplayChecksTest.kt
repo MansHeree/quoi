@@ -83,6 +83,8 @@ class BossReplayChecksTest {
         assertFalse(BossReplayChecks.alignedStart(f,1.5,2.0,3.0,179f,10f,0.0))
         assertFalse(BossReplayChecks.alignedStart(f,1.0,2.0,3.0,170f,10f,0.0))
         assertFalse(BossReplayChecks.alignedStart(f,1.0,2.0,3.0,179f,10f,0.1))
+        assertFalse(BossReplayChecks.alignedStart(f,1.04,2.0,3.0,179f,10f,0.0))
+        assertFalse(BossReplayChecks.alignedStart(f,1.0,2.0,3.0,179f,10f,0.0001))
     }
 
     @Test fun roleLeapMarkersRoundTripAndSupportEndOfRecording() {
