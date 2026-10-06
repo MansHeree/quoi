@@ -27,6 +27,7 @@ internal class CollisionStartAligner {
         val expected = expectedNext
         expectedNext = null
         if (expected != null && expected.distanceToSqr(player.position()) > 0.0025) {
+            quoi.QuoiMod.logger.info("[BossRecorder] align-model-mismatch predicted=$expected actual=${player.position()} speed=${player.speed} sneak=${player.isMovingSlowly}")
             sequence = AlignmentSequence()
         }
         sequence.next(player.deltaMovement.horizontalDistanceSqr())?.let { return it }
@@ -43,6 +44,7 @@ internal class CollisionStartAligner {
             val nextInputs = if (forward == 0 && left == 0) listOf(0 to 0) else corrections
             for ((nextForward, nextLeft) in nextInputs) {
                 val simulation = SimulatedPlayer.fromPlayer(input)
+                simulation.useVanillaInput = true
                 simulation.isSprinting = false
                 simulation.tick()
                 val firstPosition = simulation.pos

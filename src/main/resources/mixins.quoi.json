@@ -12,6 +12,7 @@
     "PacketProcessorListenerMixin"
   ],
   "client": [
+    "accessors.LocalPlayerInputAccessor",
     "AbstractContainerScreenMixin",
     "BlockBehaviourMixin",
     "ButtonBlockMixin",

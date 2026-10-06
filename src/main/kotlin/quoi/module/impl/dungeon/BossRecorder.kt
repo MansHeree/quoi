@@ -196,7 +196,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                     val first = route.frames.first()
                     input = MutableInput()
                     input.shift = true
-                    if (player.onGround() && BossReplayChecks.yawError(player.yRot,first.yaw) < 1f && kotlin.math.abs(player.xRot-first.pitch) < 1f) {
+                    if (player.onGround() && player.isMovingSlowly && !player.isSprinting && BossReplayChecks.yawError(player.yRot,first.yaw) < 1f && kotlin.math.abs(player.xRot-first.pitch) < 1f) {
                         input = startController.choose(Vec3(first.x,first.y,first.z))
                     }
                     return@on

@@ -39,6 +39,7 @@ class SimulatedPlayer(
     private var verticalCollision: Boolean
 )  {
     private var simulatedTicks: Int = 0
+    var useVanillaInput = false
 
     fun tick() {
         if (pos.y <= -70) return
@@ -73,6 +74,14 @@ class SimulatedPlayer(
         if (input.backward) forward -= 1.0f
         if (input.left) strafe += 1.0f
         if (input.right) strafe -= 1.0f
+
+        if (useVanillaInput) {
+            val raw = net.minecraft.world.phys.Vec2(strafe, forward).normalized()
+            val scaled = (player as quoi.mixins.accessors.LocalPlayerInputAccessor).`quoi$modifyInput`(raw)
+            this.travel(Vec3(scaled.x.toDouble(), 0.0, scaled.y.toDouble()))
+            simulatedTicks++
+            return
+        }
 
         if (input.shift) {
             forward *= 0.3f
