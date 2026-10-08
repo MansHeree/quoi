@@ -16,8 +16,8 @@ import net.minecraft.world.phys.Vec3
 import quoi.api.events.*
 import quoi.api.events.core.Priority
 import quoi.api.events.core.on
-import quoi.api.input.CatKeyboard
-import quoi.api.input.CatMouse
+import quoi.api.input.Keyboard
+import quoi.api.input.Mouse
 import quoi.api.skyblock.dungeon.Dungeon
 import quoi.api.skyblock.dungeon.Floor7
 import quoi.api.skyblock.dungeon.enums.Floor
@@ -522,8 +522,8 @@ object AutoP5 : Module("Auto P5", desc = "Moves to dragon debuff positions and u
         if (restoreUse && mc.isWindowActive && mc.player != null && !ContainerManager.active && !HotbarSwapperUtils.isSwapping) {
             val key = mc.options.keyUse.key
             mc.options.keyUse.isDown = when (key.type) {
-                InputConstants.Type.MOUSE -> CatMouse.isButtonDown(key.value)
-                InputConstants.Type.KEYSYM -> key.value >= 0 && CatKeyboard.isKeyDown(key.value)
+                InputConstants.Type.MOUSE -> Mouse.isButtonDown(key.value)
+                InputConstants.Type.KEYSYM -> key.value >= 0 && Keyboard.isKeyDown(key.value)
                 else -> false
             }
         }

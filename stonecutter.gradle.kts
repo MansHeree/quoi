@@ -33,6 +33,17 @@ stonecutter parameters {
         replace("NVGSpecialRenderer.draw(ctx, 0, 0, ctx.guiWidth(), ctx.guiHeight())", "UIRenderer.frame(ctx)")
     }
 
+    replacements.string(current.parsed >= "26.4-snapshot-3") {
+        replace(
+            "import net.minecraft.client.renderer.texture.DynamicTexture",
+            "import net.minecraft.client.renderer.texture.TextureResources",
+        )
+        replace("DynamicTexture({", "TextureResources.from2dImage({")
+        replace("DynamicTexture?", "TextureResources?")
+        replace("DynamicTexture,", "TextureResources,")
+        replace("it.textureView", "it.textureView()")
+    }
+
     // Registry families replace the individual colored and weathered constants.
     replacements.string(gui) {
         val colors = mapOf(
@@ -76,9 +87,9 @@ stonecutter parameters {
         replace("level.addBreakingBlockEffect(pos, direction)", "level.addBreakingBlockEffects(pos, direction, false)")
         replace("packet.values.position", "packet.position.endPosition()")
         replace("player.drop(false)", "gameMode.dropItem(player, false)")
-        replace("click.button()", "CatMouse.normalizeButton(click.button())")
-        replace("mouseButtonEvent.button()", "CatMouse.normalizeButton(mouseButtonEvent.button())")
-        replace("input.button()", "CatMouse.normalizeButton(input.button())")
+        replace("click.button()", "Mouse.normalizeButton(click.button())")
+        replace("mouseButtonEvent.button()", "Mouse.normalizeButton(mouseButtonEvent.button())")
+        replace("input.button()", "Mouse.normalizeButton(input.button())")
     }
     replacements.regex(sdl, "enderman_type") {
         replace("\\bEnderMan\\b", "Enderman", "\\bEnderman\\b", "EnderMan")
@@ -90,6 +101,14 @@ stonecutter parameters {
     swaps["system_cursor"] = when {
         !sdl -> "val \$1 by lazy { GLFW.glfwCreateStandardCursor(GLFW.GLFW_\$2_CURSOR) }"
         else -> "val \$1 by lazy { SDLMouse.SDL_CreateSystemCursor(SDLMouse.SDL_SYSTEM_CURSOR_\$3) }"
+    }
+    swaps["atlas_upload"] = when {
+        current.parsed >= "26.4-snapshot-3" -> """
+            val encoder = RenderSystem.getDevice().createCommandEncoder()
+            page.image.writeToGpuTexture(encoder, page.texture.texture)
+            encoder.submit()
+        """.trimIndent()
+        else -> "page.texture.upload()"
     }
     swaps["pipeline_start"] = when {
         current.parsed < "26.4-snapshot-1" -> "val \$1: RenderPipeline = RenderPipelines.register("
@@ -551,13 +570,13 @@ stonecutter parameters {
     }
     swaps["use_key_state"] = when {
         !sdl -> """
-            InputConstants.Type.MOUSE -> CatMouse.isButtonDown(useKey.value)
-            InputConstants.Type.KEYSYM -> CatKeyboard.isKeyDown(useKey.value)
+            InputConstants.Type.MOUSE -> Mouse.isButtonDown(useKey.value)
+            InputConstants.Type.KEYSYM -> Keyboard.isKeyDown(useKey.value)
             InputConstants.Type.SCANCODE -> false
         """.trimIndent()
         else -> """
-            InputConstants.Type.MOUSE -> CatMouse.isSDLButtonDown(useKey.value)
-            InputConstants.Type.KEYBOARD -> CatKeyboard.isKeyDown(useKey.value)
+            InputConstants.Type.MOUSE -> Mouse.isSDLButtonDown(useKey.value)
+            InputConstants.Type.KEYBOARD -> Keyboard.isKeyDown(useKey.value)
         """.trimIndent()
     }
     swaps["pet_rarity_colors"] = when {
@@ -568,6 +587,7 @@ stonecutter parameters {
             ChatFormatting.DARK_PURPLE.color -> PetRarity.EPIC
             ChatFormatting.GOLD.color -> PetRarity.LEGENDARY
             ChatFormatting.LIGHT_PURPLE.color -> PetRarity.MYTHIC
+            ChatFormatting.RED.color -> PetRarity.SPECIAL
         """.trimIndent()
         else -> """
             TextColor.fromLegacyFormat(ChatFormatting.WHITE)?.getValue() -> PetRarity.COMMON
@@ -576,6 +596,7 @@ stonecutter parameters {
             TextColor.fromLegacyFormat(ChatFormatting.DARK_PURPLE)?.getValue() -> PetRarity.EPIC
             TextColor.fromLegacyFormat(ChatFormatting.GOLD)?.getValue() -> PetRarity.LEGENDARY
             TextColor.fromLegacyFormat(ChatFormatting.LIGHT_PURPLE)?.getValue() -> PetRarity.MYTHIC
+            TextColor.fromLegacyFormat(ChatFormatting.RED)?.getValue() -> PetRarity.SPECIAL
         """.trimIndent()
     }
     swaps["interact_entity_packet"] = when {

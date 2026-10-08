@@ -5,6 +5,7 @@ import net.minecraft.network.protocol.game.ClientboundAddEntityPacket
 import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket
+import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import quoi.api.events.*
@@ -13,6 +14,7 @@ import quoi.api.skyblock.dungeon.*
 import quoi.api.skyblock.dungeon.Dungeon.allTeammatesNoSelf
 import quoi.api.skyblock.dungeon.Dungeon.dungeonTeammatesNoSelf
 import quoi.api.skyblock.dungeon.enums.DungeonClass
+import quoi.api.skyblock.dungeon.enums.Floor
 import quoi.api.skyblock.dungeon.enums.Phase
 import quoi.api.skyblock.dungeon.enums.Stage
 import quoi.api.skyblock.location.Island
@@ -26,11 +28,6 @@ import quoi.utils.ChatUtils.modMessage
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.player.LeapManager
 
-/**
- * TODO:
- *  - redo auto middle leap
- */
-
 object AutoLeap : Module(
     "Auto Leap",
     desc = "Automatically leaps to predefined targets.",
@@ -39,7 +36,6 @@ object AutoLeap : Module(
     private val presets by configMap<String, JsonObject>("auto_leap_presets.json")
 
     private val leapMode by selector("Leap mode", LeapMode.Name, "Leap mode for the module.").open()
-    private val fastLeapClickDelay by slider("Fast leap click delay", 250L, 100L, 500L, 50L)
     private val blockInputs by switch("Block inputs", desc = "Blocks keyboard and mouse input while leaping.")
     private val fastMode by switch("Fast mode", desc = "Blocks movement and input only from the leap menu opening until the target click.")
     private val swapBack by switch("Swap back", desc = "Switches back to the previously held item after leaping.")
@@ -85,10 +81,10 @@ object AutoLeap : Module(
     private val whenBlown by switch("Only when gate blown", desc = "Only leaps when gate is blown").childOf(::p3Auto)
 
     private val middleLeap by switch("Middle leap", desc = "Leaps in middle.")
-    private val middleAuto by switch("Auto", desc = "Automatically leaps when instamid would send you to middle.").json("Middle leap auto").childOf(::middleLeap)
+    private val middleAuto by switch("Auto", desc = "Automatically leaps when instamid would trigger.").json("Middle leap auto").childOf(::middleLeap)
 
     private val p4Leap by switch("P4 leap", desc = "Leaps at P5 start.").json("P5 leap")
-    private val p4Auto by switch("Auto", desc = "Automatically leaps after Necron died.").json("P5 leap auto").childOf(::p4Leap)
+    private val p4Auto by switch("Auto", desc = "Automatically leaps when Necron reaches less than 5%.").json("P5 leap auto").childOf(::p4Leap)
 
     private val relicLeap by switch("Relic leap", desc = "Leaps in relic.")
     private val relicAuto by switch("Auto", desc = "Automatically leaps after picking up a relic.").json("Relic leap auto").childOf(::relicLeap)
@@ -126,12 +122,12 @@ object AutoLeap : Module(
     private val relicClass by selector("Target", DungeonClass.Unknown).json("Relic leap class").childOf(::relicLeap) { relicLeap && leapMode.selected == LeapMode.Class }
 
     private var lastClick = 0L
-    private var arghCount = 0
     private var crystalCount = 0
     private var oofCount = 0
     private var melodyTarget: String? = null
     private var pickedUpRelic = false
     private var leapedHealerPy = false
+    private var p4Leapt = false
 
     private val melodyProgress = setOf("1/4", "2/4", "3/4", "25%", "50%", "75%")
 
@@ -145,6 +141,8 @@ object AutoLeap : Module(
     private val melodyPlayerRegex = Regex("""([A-Za-z0-9_]{3,16}):""")
     private val deviceDoneRegex = Regex("""^(\w+) completed a device! \((.*?)\)$""")
     private val stormCrushMessages = setOf("[BOSS] Storm: Oof", "[BOSS] Storm: Ouch, that hurt!")
+    private val relicIds = setOf("GREEN_KING_RELIC", "PURPLE_KING_RELIC", "BLUE_KING_RELIC", "ORANGE_KING_RELIC", "RED_KING_RELIC")
+    private val spiritLeapIds = setOf("INFINITE_SPIRIT_LEAP", "SPIRIT_LEAP")
 
     override fun onDisable() {
         reset()
@@ -187,13 +185,13 @@ object AutoLeap : Module(
             }
 
             if (unformatted in stormCrushMessages) {
-                oofCount++
-                if (oofCount == 1) {
-                    if (purpleLeap && purpleAuto && isInPurplePad()) leapToConfigured(purpleName, purpleClass.selected)
-                    if (greenLeap && greenAuto && isInGreenPad()) leapToConfigured(greenName, greenClass.selected)
-                }
-                if (oofCount == 2 && yellowLeap && yellowAuto && isInYellowPad()) {
-                    leapToConfigured(yellowName, yellowClass.selected)
+                when (++oofCount) {
+                    1 -> {
+                        if (purpleLeap && purpleAuto && isInPurplePad()) leapToConfigured(purpleName, purpleClass.selected)
+                        if (greenLeap && greenAuto && isInGreenPad()) leapToConfigured(greenName, greenClass.selected)
+                    }
+
+                    2 -> if (yellowLeap && yellowAuto && isInYellowPad()) leapToConfigured(yellowName, yellowClass.selected)
                 }
             }
 
@@ -205,12 +203,7 @@ object AutoLeap : Module(
                 leapToConfigured(predevName, predevClass.selected)
             }
 
-            // TODO: fixme
-//            if (unformatted == "[BOSS] Necron: ARGH!" && p4Leap && p4Auto) {
-//                if (++arghCount == 2 && isInP4()) leapToConfigured(p4Name, p4Class.selected)
-//            }
-
-            if (unformatted == "[BOSS] Necron: That's a very impressive trick. I guess I'll have to handle this myself." &&
+            if (unformatted == "[BOSS] Necron: Goodbye." &&
                 middleLeap && middleAuto && isOutsideMiddle()
             ) {
                 leapToConfigured(middleName, middleClass.selected)
@@ -228,31 +221,34 @@ object AutoLeap : Module(
             leapToPre4Target()
         }
 
-        // based on https://github.com/Noamm9/NoammAddons/blob/1.1.9/src/main/kotlin/com/github/noamm9/features/impl/floor7/M7Relics.kt#L96-L104
-        on<TickEvent.End> {
+        on<BossBarEvent.Update> {
+            if (Dungeon.floor != Floor.M7 || !Dungeon.inBoss) return@on
+            if (progress > 5.0 || p4Leapt || !p4Auto || !unformatted.contains("necron", ignoreCase = true) || !Floor7.inPhaseAt(Phase.P4)) return@on
+
+            p4Leapt = true
+            leapToConfigured(p4Name, p4Class.selected)
+        }
+
+        on<PacketEvent.ReceivedPost, ClientboundContainerSetSlotPacket> {
             if (!relicLeap || !relicAuto || pickedUpRelic || !isInRelic()) return@on
+            if (packet.containerId != 0 || packet.slot != 44 || packet.item.skyblockId !in relicIds) return@on
 
-            val relic = player.inventory.getItem(8)
-            if (!relic.displayName.string.contains("Relic")) return@on
             pickedUpRelic = true
-
             leapToConfigured(relicName, relicClass.selected)
         }
 
         // based on https://github.com/Noamm9/NoammAddons/blob/b8e865539d7f45096d2603dacf80967821087cdc/src/main/kotlin/com/github/noamm9/features/impl/floor7/LeapCounter.kt#L45-L79
         on<PacketEvent.ReceivedPost> {
-            if (!Floor7.inF7Boss || !Floor7.inPhase(Phase.P2)) return@on
+            if (!Floor7.inF7Boss) return@on
             if (!pyHealerLeap || !pyHealerAuto || oofCount != 1 || leapedHealerPy || !isInHealerPy()) return@on
-            if (packet !is ClientboundTeleportEntityPacket && packet !is ClientboundAddEntityPacket
-                && packet !is ClientboundMoveEntityPacket && packet !is ClientboundEntityPositionSyncPacket) return@on
 
             val movedEntityId = when (packet) {
                 is ClientboundTeleportEntityPacket -> packet.id
                 is ClientboundAddEntityPacket -> packet.id
                 is ClientboundMoveEntityPacket -> (packet as ClientboundMoveEntityPacketAccessor).entityId
                 is ClientboundEntityPositionSyncPacket -> packet.id
-                else -> null
-            } ?: return@on
+                else -> return@on
+            }
             if (dungeonTeammatesNoSelf.none { it.entity?.id == movedEntityId }) return@on
 
             val movedPosition = when (packet) {
@@ -260,7 +256,7 @@ object AutoLeap : Module(
                 is ClientboundAddEntityPacket -> Vec3(packet.x, packet.y, packet.z)
                 is ClientboundMoveEntityPacket -> level.getEntity(movedEntityId)?.positionCodec?.base
                 is ClientboundEntityPositionSyncPacket -> packet.values.position
-                else -> null
+                else -> return@on
             } ?: return@on
             if (!healerPyBox.contains(movedPosition)) return@on
 
@@ -270,11 +266,11 @@ object AutoLeap : Module(
 
         on<MouseEvent.Click> {
             if (button != 0 || !state) return@on
-            if (player.mainHandItem.skyblockId !in setOf("INFINITE_SPIRIT_LEAP", "SPIRIT_LEAP")) return@on
+            if (player.mainHandItem.skyblockId !in spiritLeapIds) return@on
             cancel()
 
             val currentTime = System.currentTimeMillis()
-            if (currentTime - lastClick < fastLeapClickDelay) return@on
+            if (currentTime - lastClick < 250) return@on
 
             if (!attemptFastLeap()) {
                 if (!p3Leap || !Floor7.inF7Boss) return@on
@@ -294,23 +290,8 @@ object AutoLeap : Module(
 
     private fun leapToConfigured(name: String, clazz: DungeonClass): Boolean {
         return when (leapMode.selected) {
-            LeapMode.Name -> {
-                if (name.isBlank()) {
-                    false
-                } else {
-                    leap(name)
-                    true
-                }
-            }
-
-            LeapMode.Class -> {
-                if (clazz == DungeonClass.Unknown) {
-                    false
-                } else {
-                    leap(clazz)
-                    true
-                }
-            }
+            LeapMode.Name -> name.isNotBlank().also { if (it) leap(name) }
+            LeapMode.Class -> (clazz != DungeonClass.Unknown).also { if (it) leap(clazz) }
         }
     }
 
@@ -367,13 +348,12 @@ object AutoLeap : Module(
             return
         }
 
-        val presetKey = presets.keys.firstOrNull { it.equals(name, ignoreCase = true) }
-        val preset = presetKey?.let(presets::get)
-        if (presetKey == null || preset == null) {
+        val presetKey = presets.keys.firstOrNull { it.equals(name, ignoreCase = true) } ?: run {
             modMessage("&cAuto Leap preset &e$name &cdoesn't exist.")
             return
         }
 
+        val preset = presets[presetKey] ?: return
         preset.entrySet().forEach { (settingName, value) -> (getSettingByName(settingName) as? Saving)?.read(value) }
         presetName = presetKey
         modMessage("&aLoaded Auto Leap preset &e$presetKey&a.")
@@ -381,18 +361,17 @@ object AutoLeap : Module(
 
     private fun reset() {
         melodyTarget = null
-        arghCount = 0
         crystalCount = 0
         oofCount = 0
         pickedUpRelic = false
         leapedHealerPy = false
+        p4Leapt = false
     }
 
     private fun isIn(box: AABB): Boolean = box.contains(player.position())
 
     private fun isInP1() = Floor7.inPhaseAt(Phase.P1)
     private fun isInPredev() = Floor7.inPhaseAt(Phase.P3) && Floor7.inPhase(Phase.P1, Phase.P2)
-    private fun isInP4() = Floor7.inPhaseAt(Phase.P4)
     private fun isInRelic() = Floor7.inPhaseAt(Phase.P5)
     private fun isInGreenPad() = isIn(greenPadBox)
     private fun isInYellowPad() = isIn(yellowPadBox)
