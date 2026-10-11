@@ -60,6 +60,7 @@ object ModuleManager : EventListener {
             AutoP5,
             quoi.module.impl.dungeon.autop3.AutoP3,
             TerminalAura,
+            CrystalAura,
             TickTimers,
             AutoInvincibility,
             InvincibilityTimer,
