@@ -5,7 +5,6 @@ import net.minecraft.network.protocol.game.ClientboundAddEntityPacket
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket
 import net.minecraft.network.protocol.game.ClientboundUpdateMobEffectPacket
 import net.minecraft.world.effect.MobEffects
-import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.decoration.ArmorStand
 import quoi.api.events.PacketEvent
@@ -27,6 +26,11 @@ object RenderOptimiser : Module(
 ) {
     @JvmStatic val disableTextShadow by switch("Disable text shadow", desc = "Disables text shadows in hud elements.")
     @JvmStatic val containerTextShadow by switch("Container text shadow", desc = "Renders text in containers with shadow.")
+    @JvmStatic val containerBackgroundOpacity by slider(
+        "Container dim", 100, 0, 100,
+        desc = "Controls the dark overlay behind inventory and container menus. 0% removes it.",
+        unit = "%"
+    )
     @JvmStatic val disableFog by switch("Disable fog", desc = "Disables fog rendering.")
     private val hideFallingBlocks by switch("Hide falling blocks", desc = "Disables falling blocks rendering.")
     private val hideLightning by switch("Hide lightning", desc = "Disables lightning rendering.")

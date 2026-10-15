@@ -1,6 +1,5 @@
 package quoi.module.impl.misc
 
-import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.monster.zombie.Zombie
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.RedstoneLampBlock
@@ -15,9 +14,9 @@ import quoi.utils.EntityUtils.helmet
 import quoi.utils.getDirection
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.player.PlayerUtils.useItem
-//$ block_center_import {
-// Empty.
-//$}
+//? if >=26.2 {
+/*import quoi.utils.center
+*///?}
 
 object AutoCarnival : Module(
     "Auto Carnival",

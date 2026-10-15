@@ -217,14 +217,14 @@ object AutoLeap : Module(
                 leapToConfigured(crystalName, crystalClass.selected)
             }
 
-            if (i4Leap && i4Auto && isAtPre4() && unformatted.startsWith("${player.name.string} completed a device!")) {
+            if (i4Leap && i4Auto && isAtPre4() && Floor7.inStage(Stage.S1) && unformatted.startsWith("${player.name.string} completed a device!")) {
                 leapToPre4Target()
             }
         }
 
         on<BossBarEvent.Update> {
             if (!p4Leap || !p4Auto || !Floor7.inF7Boss) return@on
-            if (progress !in 0.001..0.05 || p4Leaped || !unformatted.contains("necron", ignoreCase = true) || !Floor7.inPhaseAt(Phase.P4)) return@on
+            if (progress !in 0.001f..0.051f || p4Leaped || !unformatted.contains("necron", ignoreCase = true) || !Floor7.inPhaseAt(Phase.P4)) return@on
 
             p4Leaped = true
             leapToConfigured(p4Name, p4Class.selected)

@@ -1,3 +1,5 @@
+//~ texture_resources
+
 package quoi.utils.ui.rendering
 
 import com.mojang.blaze3d.pipeline.RenderPipeline
@@ -19,7 +21,6 @@ import net.minecraft.client.renderer.RenderPipelines
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState
 import net.minecraft.client.renderer.texture.DynamicTexture
 import org.joml.Matrix3x2f
-import org.joml.Matrix3x2fc
 import org.joml.Vector2f
 import quoi.QuoiMod.mc
 import quoi.mixins.accessors.GuiGraphicsExtractorAccessor
@@ -139,22 +140,37 @@ class McBackend : RendererBackend {
 
     override fun line(x1: Float, y1: Float, x2: Float, y2: Float, thickness: Float, color: Int) {
         if (thickness > 0f) {
-            val inner = UIGeometry.lineQuad(x1, y1, x2, y2, (thickness - AA_FRINGE).coerceAtLeast(0f))
-            val outer = UIGeometry.lineQuad(x1, y1, x2, y2, thickness + AA_FRINGE)
-            emitQuads(inner, color)
-            emitQuadEdgeFade(inner, outer, color)
+            // NanoVG transforms the path before stroking. Stroke width follows the
+            // average transform scale; the AA fringe stays one device pixel wide.
+            val start = state.pose.transformPosition(x1, y1, Vector2f())
+            val end = state.pose.transformPosition(x2, y2, Vector2f())
+            val strokeWidth = (thickness * averageTransformScale()).coerceIn(0f, 200f)
+            val fringe = AA_FRINGE / devicePixelRatio()
+            val width = strokeWidth.coerceAtLeast(fringe)
+            val coverage = (strokeWidth / fringe).coerceAtMost(1f)
+            val strokeColor = (((color ushr 24) * coverage * coverage).toInt() shl 24) or (color and 0xffffff)
+            val inner = UIGeometry.lineQuad(start.x, start.y, end.x, end.y, width - fringe)
+            val outer = UIGeometry.lineQuad(start.x, start.y, end.x, end.y, width + fringe)
+            val savedPose = Matrix3x2f(state.pose)
+            state.pose.identity()
+            try {
+                emitQuads(inner, strokeColor)
+                emitQuadEdgeFade(inner, outer, strokeColor)
+            } finally {
+                state.pose.set(savedPose)
+            }
         }
     }
 
     override fun rect(x: Float, y: Float, w: Float, h: Float, color: Int, tl: Float, bl: Float, br: Float, tr: Float) {
-        // the historical renderer extended fills by half a pixel vertically
-        val outline = UIGeometry.dedupeClosedOutline(
-            UIGeometry.roundedRectOutline(x, y, w, h + 0.5f, tl, bl, br, tr)
-        )
         // Axis-aligned sharp rectangles already land exactly on the pixel grid. Keep
         // them exactly inside their element bounds; scissor conversion rounds outwards
         // separately, so no geometry overdraw is needed to avoid clipped edge pixels.
         if (tl <= 0f && bl <= 0f && br <= 0f && tr <= 0f) {
+            // the historical renderer extended fills by half a pixel vertically
+            val outline = UIGeometry.dedupeClosedOutline(
+                UIGeometry.roundedRectOutline(x, y, w, h + 0.5f, tl, bl, br, tr)
+            )
             emitQuads(UIGeometry.fanToQuads(outline), color)
             return
         }
@@ -264,10 +280,14 @@ class McBackend : RendererBackend {
 
     /** Mirrors NanoVG's quantized average transform scale times its device pixel ratio. */
     private fun textRasterScale(): Float {
+        val transformScale = (round(averageTransformScale() * 100f) / 100f).coerceAtMost(4f)
+        return (transformScale * devicePixelRatio()).coerceAtLeast(0.01f)
+    }
+
+    private fun averageTransformScale(): Float {
         val sx = sqrt(state.pose.m00() * state.pose.m00() + state.pose.m10() * state.pose.m10())
         val sy = sqrt(state.pose.m01() * state.pose.m01() + state.pose.m11() * state.pose.m11())
-        val transformScale = (round(((sx + sy) * 0.5f) * 100f) / 100f).coerceAtMost(4f)
-        return (transformScale * devicePixelRatio()).coerceAtLeast(0.01f)
+        return (sx + sy) * 0.5f
     }
 
     private fun devicePixelRatio(): Float {
@@ -298,7 +318,7 @@ class McBackend : RendererBackend {
     }
 
     override fun textWidth(text: String, size: Float, font: Font): Float =
-        fonts.width(font, text, size)
+        fonts.width(font, text, size, textRasterScale())
 
     override fun image(image: Image, x: Float, y: Float, w: Float, h: Float, tl: Float, bl: Float, br: Float, tr: Float, color: Int?) {
         val entry = images.entry(image)
@@ -309,18 +329,23 @@ class McBackend : RendererBackend {
             return
         }
 
-        val outline = UIGeometry.roundedRectOutline(x, y, w, h, tl, bl, br, tr)
-        val quads = UIGeometry.fanToQuads(outline)
+        val inner = roundedRectContour(x, y, w, h, tl, bl, br, tr, -AA_FRINGE * 0.5f)
+        val outer = roundedRectContour(x, y, w, h, tl, bl, br, tr, AA_FRINGE * 0.5f)
         beginBatch(RenderPipelines.GUI_TEXTURED, entry.texture, scissorStack.lastOrNull())
-        var i = 0
-        while (i < quads.size) {
-            val vx = quads[i]
-            val vy = quads[i + 1]
-            val u = if (w != 0f) (vx - x) / w else 0f
-            val v = if (h != 0f) (vy - y) / h else 0f
-            addVertex(vx, vy, u, v, multiplyAlpha(tint))
-            i += 2
+        fun emit(quads: FloatArray, fringe: Boolean) {
+            var i = 0
+            while (i < quads.size) {
+                val vx = quads[i]
+                val vy = quads[i + 1]
+                val u = if (w != 0f) (vx - x) / w else 0f
+                val v = if (h != 0f) (vy - y) / h else 0f
+                val color = if (fringe && i % 8 >= 4) tint and 0xffffff else tint
+                addVertex(vx, vy, u, v, multiplyAlpha(color))
+                i += 2
+            }
         }
+        emit(UIGeometry.fanToQuads(inner), false)
+        emit(UIGeometry.bandToQuads(inner, outer), true)
     }
 
     override fun registerImage(image: Image) = images.register(image)
@@ -453,6 +478,10 @@ class McBackend : RendererBackend {
         }
 
         if (bounds != null && bounds.width > 0 && bounds.height > 0) {
+            val vertices = pendingVerts.toFloatArray()
+            val colors = pendingCols.toIntArray()
+            val clipped = scissor?.let { UIGeometry.clipQuads(vertices, colors, it.rect) } ?: (vertices to colors)
+            if (clipped.first.isEmpty()) { resetBatch(); return }
             val textureSetup = pendingTexture?.let {
                 TextureSetup.singleTexture(it.textureView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR))
             } ?: TextureSetup.noTexture()
@@ -462,8 +491,8 @@ class McBackend : RendererBackend {
                     pendingPipeline ?: RenderPipelines.GUI,
                     textureSetup,
                     Matrix3x2f(basePose),
-                    pendingVerts.toFloatArray(),
-                    pendingCols.toIntArray(),
+                    clipped.first,
+                    clipped.second,
                     pendingTexture != null,
                     scissor?.screenRect,
                     bounds,
@@ -524,8 +553,8 @@ class McBackend : RendererBackend {
     /**
      * Window-px clip → GUI-pixel ScreenRectangle. Round outwards: nearest rounding can
      * move a clip edge inward by up to half a GUI pixel (1.5 physical px at scale 3),
-     * visibly shaving category edges and rounded top/bottom caps. Geometry still limits
-     * actual drawing at the precise window-pixel boundary.
+     * visibly shaving category edges and rounded top/bottom caps. flush() clips the
+     * vertex geometry at the precise window-pixel boundary before submission.
      */
     private fun toScreenRect(rect: FloatArray): ScreenRectangle? {
         // GuiRenderer only clamps the right and bottom edges before forwarding the

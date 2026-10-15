@@ -12,14 +12,16 @@ import quoi.api.abobaui.elements.impl.Text.Companion.textSupplied
 import quoi.api.colour.Colour
 import quoi.api.commands.internal.GreedyString
 import quoi.api.events.*
+import quoi.api.events.core.asyncScope
 import quoi.api.events.core.on
+import quoi.api.events.core.wait
 import quoi.api.skyblock.dungeon.Dungeon
 import quoi.module.Module
 import quoi.module.settings.impl.ListSetting
 import quoi.utils.ChatUtils.modMessage
 import quoi.utils.ChatUtils.prefix
 import quoi.utils.StringUtils.noControlCodes
-import quoi.utils.Scheduler.wait
+
 import quoi.utils.skyblock.player.EquipmentSwapper
 import quoi.utils.skyblock.player.HotbarItem
 import quoi.utils.skyblock.player.HotbarPreset

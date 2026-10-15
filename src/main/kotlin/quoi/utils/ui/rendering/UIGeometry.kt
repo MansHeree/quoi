@@ -16,6 +16,66 @@ import kotlin.math.sqrt
  */
 object UIGeometry {
 
+    /** Clip both triangles of each GUI quad, interpolating UVs and vertex colours. */
+    fun clipQuads(vertices: FloatArray, colors: IntArray, rect: FloatArray): Pair<FloatArray, IntArray> {
+        if (rect[2] <= rect[0] || rect[3] <= rect[1]) return FloatArray(0) to IntArray(0)
+        val output = ArrayList<Float>(vertices.size)
+        val outputColors = ArrayList<Int>(colors.size)
+        fun emit(vertex: ClipVertex) {
+            output.add(vertex.x); output.add(vertex.y); output.add(vertex.u); output.add(vertex.v)
+            outputColors.add(vertex.color)
+        }
+        for (offset in colors.indices step 4) {
+            val quad = (0..3).map { i ->
+                val p = (offset + i) * 4
+                ClipVertex(vertices[p], vertices[p + 1], vertices[p + 2], vertices[p + 3], colors[offset + i])
+            }
+            if (quad.all { it.x >= rect[0] && it.x <= rect[2] && it.y >= rect[1] && it.y <= rect[3] }) {
+                quad.forEach(::emit)
+                continue
+            }
+            for (triangle in listOf(listOf(quad[0], quad[1], quad[2]), listOf(quad[0], quad[2], quad[3]))) {
+                var polygon = triangle
+                for (edge in 0..3) {
+                    if (polygon.isEmpty()) break
+                    val axis = edge % 2
+                    val boundary = rect[edge]
+                    val keepGreater = edge < 2
+                    fun coordinate(v: ClipVertex) = if (axis == 0) v.x else v.y
+                    fun inside(v: ClipVertex) = if (keepGreater) coordinate(v) >= boundary else coordinate(v) <= boundary
+                    val clipped = ArrayList<ClipVertex>()
+                    var previous = polygon.last()
+                    for (next in polygon) {
+                        if (inside(previous) != inside(next)) {
+                            val t = (boundary - coordinate(previous)) / (coordinate(next) - coordinate(previous))
+                            val intersection = previous.interpolate(next, t)
+                            clipped.add(if (axis == 0) intersection.copy(x = boundary) else intersection.copy(y = boundary))
+                        }
+                        if (inside(next)) clipped.add(next)
+                        previous = next
+                    }
+                    polygon = clipped
+                }
+                for (i in 1 until polygon.size - 1) {
+                    emit(polygon[0]); emit(polygon[i]); emit(polygon[i + 1]); emit(polygon[i + 1])
+                }
+            }
+        }
+        return output.toFloatArray() to outputColors.toIntArray()
+    }
+
+    private data class ClipVertex(val x: Float, val y: Float, val u: Float, val v: Float, val color: Int) {
+        fun interpolate(other: ClipVertex, t: Float): ClipVertex {
+            var blended = 0
+            for (shift in intArrayOf(0, 8, 16, 24)) {
+                val a = (color ushr shift) and 255
+                val b = (other.color ushr shift) and 255
+                blended = blended or ((a + (b - a) * t).toInt().coerceIn(0, 255) shl shift)
+            }
+            return ClipVertex(x + (other.x - x) * t, y + (other.y - y) * t, u + (other.u - u) * t, v + (other.v - v) * t, blended)
+        }
+    }
+
     /**
      * Segments used to approximate a 90° arc of the given pixel radius, using NanoVG's
      * adaptive curve division with a 0.25px tessellation tolerance:
@@ -29,11 +89,11 @@ object UIGeometry {
     }
 
     /**
-     * Clamps per-corner radii the same way NanoVG does: each radius is limited to half
-     * of the rectangle's smaller dimension.
+     * Clamps one axis of a NanoVG corner. X and Y radii are independent, so a
+     * narrow rectangle can have elliptical corners.
      */
-    fun clampRadius(radius: Float, w: Float, h: Float): Float =
-        min(max(0f, radius), min(abs(w), abs(h)) * 0.5f)
+    private fun clampRadius(radius: Float, dimension: Float): Float =
+        min(max(0f, radius), abs(dimension) * 0.5f)
 
     /**
      * Outline of a rounded rectangle as x,y pairs in clockwise order starting from the
@@ -44,45 +104,10 @@ object UIGeometry {
         x: Float, y: Float, w: Float, h: Float,
         tl: Float, bl: Float, br: Float, tr: Float,
     ): FloatArray {
-        val rtl = clampRadius(tl, w, h)
-        val rbl = clampRadius(bl, w, h)
-        val rbr = clampRadius(br, w, h)
-        val rtr = clampRadius(tr, w, h)
-
-        if (rtl == 0f && rbl == 0f && rbr == 0f && rtr == 0f) {
-            return floatArrayOf(x, y, x + w, y, x + w, y + h, x, y + h)
-        }
-
-        val points = ArrayList<Float>(64)
-
-        // each corner: arc from start angle going clockwise 90°
-        corner(points, x + rtl, y + rtl, rtl, 180f) // top-left: from left edge to top edge
-        corner(points, x + w - rtr, y + rtr, rtr, 270f) // top-right
-        corner(points, x + w - rbr, y + h - rbr, rbr, 0f) // bottom-right
-        corner(points, x + rbl, y + h - rbl, rbl, 90f) // bottom-left
-
-        return points.toFloatArray()
-    }
-
-    private fun corner(out: MutableList<Float>, cx: Float, cy: Float, r: Float, startDeg: Float) {
-        if (r <= 0f) {
-            // r == 0 means cx,cy is the rectangle corner itself
-            out.add(cx)
-            out.add(cy)
-            return
-        }
-        val segments = arcSegments(r)
-        for (i in 0..segments) {
-            val angle = Math.toRadians(startDeg + 90.0 * i / segments)
-            out.add(cx + (r * cos(angle)).toFloat())
-            out.add(cy + (r * sin(angle)).toFloat())
-        }
-    }
-
-    /** Outline of a full circle as x,y pairs. */
-    fun circleOutline(cx: Float, cy: Float, radius: Float): FloatArray {
-        val segments = max(8, arcSegments(radius) * 4)
-        return circleOutlineFixedSegments(cx, cy, radius, segments)
+        return roundedRectOutlineFixedSegments(x, y, w, h, tl, bl, br, tr, intArrayOf(
+            segmentsFor(tl, w, h), segmentsFor(tr, w, h),
+            segmentsFor(br, w, h), segmentsFor(bl, w, h),
+        ))
     }
 
     /** Circle outline with a caller-supplied segment count for concentric AA bands. */
@@ -128,21 +153,6 @@ object UIGeometry {
             i += 2
         }
         return out
-    }
-
-    /**
-     * Converts an outline into a closed stroke band of quads with the given [thickness],
-     * centred on the outline (like NanoVG strokes). Returns packed quads (8 floats each).
-     *
-     * Coincident consecutive points (which pill-shaped outlines produce where adjacent
-     * arcs meet) are removed first: a zero-length edge has no normal, and feeding it to
-     * the miter maths produced huge spikes at the seam.
-     */
-    fun strokeToQuads(outline: FloatArray, thickness: Float): FloatArray {
-        val outline = dedupeClosedOutline(outline)
-        val outer = offsetClosedOutline(outline, thickness * 0.5f)
-        val inner = offsetClosedOutline(outline, thickness * -0.5f)
-        return bandToQuads(inner, outer)
     }
 
     /**
@@ -201,19 +211,19 @@ object UIGeometry {
     fun dedupeClosedOutline(outline: FloatArray): FloatArray {
         val pointCount = outline.size / 2
         if (pointCount < 2) return outline
-        val out = ArrayList<Float>(outline.size)
+        val out = FloatArray(pointCount * 2)
+        var size = 0
         for (i in 0 until pointCount) {
             val x = outline[i * 2]
             val y = outline[i * 2 + 1]
-            if (out.size >= 2 && abs(out[out.size - 2] - x) < 1e-4f && abs(out[out.size - 1] - y) < 1e-4f) continue
-            out.add(x)
-            out.add(y)
+            if (size >= 2 && abs(out[size - 2] - x) < 1e-4f && abs(out[size - 1] - y) < 1e-4f) continue
+            out[size++] = x
+            out[size++] = y
         }
-        if (out.size >= 4 && abs(out[0] - out[out.size - 2]) < 1e-4f && abs(out[1] - out[out.size - 1]) < 1e-4f) {
-            out.removeAt(out.size - 1)
-            out.removeAt(out.size - 1)
+        if (size >= 4 && abs(out[0] - out[size - 2]) < 1e-4f && abs(out[1] - out[size - 1]) < 1e-4f) {
+            size -= 2
         }
-        return out.toFloatArray()
+        return if (size == out.size) out else out.copyOf(size)
     }
 
     /** A single quad for a line from (x1,y1) to (x2,y2) with the given [thickness]. */
@@ -246,9 +256,17 @@ object UIGeometry {
         val pointCount = innerOutline.size / 2
         if (pointCount < 2) return FloatArray(0)
         val out = FloatArray(pointCount * 8)
-        var o = 0
+        // Lines use the GUI quad winding, while rounded outlines use the opposite
+        // traversal. Keep both inner-colour vertices first and choose the edge direction
+        // that makes the band face the camera in either case.
+        var area = 0f
         for (i in 0 until pointCount) {
             val j = (i + 1) % pointCount
+            area += outerOutline[i * 2] * outerOutline[j * 2 + 1] - outerOutline[j * 2] * outerOutline[i * 2 + 1]
+        }
+        var o = 0
+        for (i in 0 until pointCount) {
+            val j = (i + (if (area < 0f) pointCount - 1 else 1)) % pointCount
             out[o++] = innerOutline[i * 2]; out[o++] = innerOutline[i * 2 + 1]
             out[o++] = innerOutline[j * 2]; out[o++] = innerOutline[j * 2 + 1]
             out[o++] = outerOutline[j * 2]; out[o++] = outerOutline[j * 2 + 1]
@@ -257,29 +275,8 @@ object UIGeometry {
         return out
     }
 
-    /**
-     * Outline of a rounded rectangle uniformly expanded outwards by [amount]
-     * (used together with [bandToQuads]). Same point count as the source outline as long
-     * as the same corner radii (+amount) and dimensions are used.
-     */
-    fun expandedRoundedRectOutline(
-        x: Float, y: Float, w: Float, h: Float,
-        tl: Float, bl: Float, br: Float, tr: Float,
-        amount: Float,
-    ): FloatArray = roundedRectOutlineFixedSegments(
-        x - amount, y - amount, w + 2 * amount, h + 2 * amount,
-        tl + amount, bl + amount, br + amount, tr + amount,
-        // segment counts must match the inner outline for banding
-        intArrayOf(
-            segmentsFor(tl, w, h),
-            segmentsFor(tr, w, h),
-            segmentsFor(br, w, h),
-            segmentsFor(bl, w, h),
-        )
-    )
-
     fun segmentsFor(radius: Float, w: Float, h: Float): Int {
-        val r = clampRadius(radius, w, h)
+        val r = max(clampRadius(radius, w), clampRadius(radius, h))
         return if (r <= 0f) 0 else arcSegments(r)
     }
 
@@ -289,36 +286,39 @@ object UIGeometry {
         tl: Float, bl: Float, br: Float, tr: Float,
         segments: IntArray,
     ): FloatArray {
-        val rtl = clampRadius(tl, w, h)
-        val rbl = clampRadius(bl, w, h)
-        val rbr = clampRadius(br, w, h)
-        val rtr = clampRadius(tr, w, h)
+        val rxTL = clampRadius(tl, w); val ryTL = clampRadius(tl, h)
+        val rxBL = clampRadius(bl, w); val ryBL = clampRadius(bl, h)
+        val rxBR = clampRadius(br, w); val ryBR = clampRadius(br, h)
+        val rxTR = clampRadius(tr, w); val ryTR = clampRadius(tr, h)
 
-        val points = ArrayList<Float>(64)
-        cornerFixed(points, x + rtl, y + rtl, rtl, 180f, segments[0])
-        cornerFixed(points, x + w - rtr, y + rtr, rtr, 270f, segments[1])
-        cornerFixed(points, x + w - rbr, y + h - rbr, rbr, 0f, segments[2])
-        cornerFixed(points, x + rbl, y + h - rbl, rbl, 90f, segments[3])
-        return points.toFloatArray()
+        val pointCount = (0..3).sumOf { max(0, segments[it]) + 1 }
+        val points = FloatArray(pointCount * 2)
+        var offset = cornerFixed(points, 0, x + rxTL, y + ryTL, rxTL, ryTL, 180f, segments[0])
+        offset = cornerFixed(points, offset, x + w - rxTR, y + ryTR, rxTR, ryTR, 270f, segments[1])
+        offset = cornerFixed(points, offset, x + w - rxBR, y + h - ryBR, rxBR, ryBR, 0f, segments[2])
+        cornerFixed(points, offset, x + rxBL, y + h - ryBL, rxBL, ryBL, 90f, segments[3])
+        return points
     }
 
-    private fun cornerFixed(out: MutableList<Float>, cx: Float, cy: Float, r: Float, startDeg: Float, segments: Int) {
+    private fun cornerFixed(out: FloatArray, offset: Int, cx: Float, cy: Float, rx: Float, ry: Float, startDeg: Float, segments: Int): Int {
         if (segments <= 0) {
             // sharp corner: emit the corner point once; offset centre back to the corner
             val sx = when (startDeg) {
-                180f -> cx - r; 90f -> cx - r; else -> cx + r
+                180f -> cx - rx; 90f -> cx - rx; else -> cx + rx
             }
             val sy = when (startDeg) {
-                180f -> cy - r; 270f -> cy - r; else -> cy + r
+                180f -> cy - ry; 270f -> cy - ry; else -> cy + ry
             }
-            out.add(sx); out.add(sy)
-            return
+            out[offset] = sx; out[offset + 1] = sy
+            return offset + 2
         }
+        var offset = offset
         for (i in 0..segments) {
             val angle = Math.toRadians(startDeg + 90.0 * i / segments)
-            out.add(cx + (r * cos(angle)).toFloat())
-            out.add(cy + (r * sin(angle)).toFloat())
+            out[offset++] = cx + (rx * cos(angle)).toFloat()
+            out[offset++] = cy + (ry * sin(angle)).toFloat()
         }
+        return offset
     }
 
     /**

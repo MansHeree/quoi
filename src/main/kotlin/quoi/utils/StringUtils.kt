@@ -15,19 +15,25 @@ object StringUtils {
     val FORMATTING_CODE_PATTERN = Regex("[§&][0-9a-fk-or]", RegexOption.IGNORE_CASE)
 
     val String?.noControlCodes: String
-        get() = this?.let { FORMATTING_CODE_PATTERN.replace(it, "") } ?: ""
+        get() = this?.let { FormattingCodes.strip(it) } ?: ""
+
+    private val rgbMap by lazy {
+        ChatFormatting.entries
+            //? if <26.2 {
+            .mapNotNull { it.color?.let { color -> color to it } }
+            //?} else {
+            /*.mapNotNull { formatting -> net.minecraft.network.chat.TextColor.fromLegacyFormat(formatting)?.getValue()?.let { it to formatting } }
+            *///?}
+            .toMap()
+    }
 
     val Component.formattedString: String get() = buildString {
-        val rgbMap = ChatFormatting.entries
-            //$ legacy_format_colors {
-            .mapNotNull { it.color?.let { color -> color to it } }
-            //$}
-            .toMap()
-
         visit<Unit>({ style, content ->
-            //$ text_style_color {
+            //? if <26.2 {
             style.color?.value?.let { rgbMap[it]?.let(::append) }
-            //$}
+            //?} else {
+            /*style.getColor()?.value?.let { rgbMap[it]?.let(::append) }
+            *///?}
             if (style.isBold) append(ChatFormatting.BOLD)
             if (style.isItalic) append(ChatFormatting.ITALIC)
             if (style.isUnderlined) append(ChatFormatting.UNDERLINE)

@@ -1,3 +1,5 @@
+//~ texture_resources
+
 package quoi.utils.ui.rendering
 
 import com.mojang.blaze3d.platform.NativeImage

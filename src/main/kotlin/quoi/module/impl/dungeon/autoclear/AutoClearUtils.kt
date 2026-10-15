@@ -1,14 +1,10 @@
 package quoi.module.impl.dungeon.autoclear
 
-import kotlin.collections.filter
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.Vec3
 import quoi.api.colour.Colour
-import quoi.api.pathfinding.PathConfig
 import quoi.api.pathfinding.TeleportPathNode
 import quoi.api.pathfinding.impl.DungeonMapPathfinder
-import quoi.api.pathfinding.impl.EtherwarpPathfinder
-import quoi.api.pathfinding.impl.TransmissionPathfinder
 import quoi.api.skyblock.dungeon.Dungeon
 import quoi.api.skyblock.dungeon.odonscanning.ScanUtils
 import quoi.api.skyblock.dungeon.odonscanning.tiles.DoorType
@@ -16,12 +12,8 @@ import quoi.api.skyblock.dungeon.odonscanning.tiles.OdonDoor
 import quoi.api.skyblock.dungeon.odonscanning.tiles.OdonRoom
 import quoi.api.skyblock.dungeon.odonscanning.tiles.RoomTile
 import quoi.api.skyblock.dungeon.odonscanning.tiles.Rotations
-import quoi.module.impl.dungeon.DungeonESP.starredMobs
 import quoi.module.impl.dungeon.autoclear.executor.ClearExecutor
-import quoi.module.impl.dungeon.autoclear.executor.ClearNode
-import quoi.module.impl.dungeon.autoclear.executor.nodes.ClearAotvNode
 import quoi.module.impl.dungeon.autoclear.executor.nodes.ClearEtherNode
-import quoi.module.impl.dungeon.autoclear.executor.nodes.ClearHypeNode
 import quoi.module.impl.dungeon.autoclear.impl.AutoRoutes.routeNodes
 import quoi.utils.ChatUtils.modMessage
 import quoi.utils.StringUtils.containsOneOf
@@ -37,10 +29,9 @@ import quoi.utils.player
 import quoi.utils.rayCastVec
 import quoi.utils.skyblock.player.PlayerUtils.getEyeHeight
 import quoi.utils.skyblock.player.RotationUtils.rotate
-import quoi.utils.vec3
-//$ block_center_import {
-// Empty.
-//$}
+//? if >=26.2 {
+/*import quoi.utils.center
+*///?}
 
 const val HYPE_AOE = 6.0
 
@@ -162,84 +153,9 @@ fun pathToRoom(room: OdonRoom, tile: RoomTile = room.tiles.first(), type: Int) {
     ClearExecutor.etherPath(to = goal)
 }
 
-/**
- * TODO:
- *  test on server
- *  update every 10 ticks or sm
- */
-fun pathToMobs(from: Vec3, room: OdonRoom) {
-    val mobs = room.starredMobs
-    if (mobs.isEmpty()) return modMessage("No mobs in &e${room.name}&c.")
-
-    val startTime = System.currentTimeMillis()
-    val clusters = MobClusterer.getOrderedClusters(from, mobs)
-    if (clusters.isEmpty()) return modMessage("Couldn't get clusters.")
-
-    val config = PathConfig(feedback = false)
-    val nodes = mutableListOf<ClearNode>()
-    var currPos = from
-
-    for (cluster in clusters) {
-        val to = cluster.pos
-        val toVec = to.vec3
-        val nWord = to.center.addVec(y = 0.5)
-        val dist = currPos.distanceTo(toVec)
-
-        val segment = when {
-            dist > 36.0 -> EtherwarpPathfinder.findPath(currPos, to, config, withLast = true)
-            else -> TransmissionPathfinder.findPath(currPos, to, config, dist = if (dist > 10.0) 12.0 else 10.0)
-        }
-
-        if (segment.isNullOrEmpty()) return modMessage("&cFailed &rafter ${System.currentTimeMillis() - startTime}ms.")
-
-        val last = segment.last()
-        val body = segment.dropLast(1)
-
-        when {
-            dist > 36.0 -> {
-                nodes.addAll(body.map { it.toEther() })
-                nodes.add(last.toRotHype())
-            }
-
-            dist > 10.0 -> {
-                nodes.addAll(body.map { it.toAotv() })
-
-                if (last.vec.distanceTo(toVec) > 10.0) {
-                    nodes.add(last.toAotv())
-                    nodes.add(last.toRotHype(to, nWord.x, nWord.y, nWord.z))
-                } else {
-                    nodes.add(last.toHype())
-                }
-            }
-
-            else -> nodes.addAll(segment.map { it.toHype() })
-        }
-
-        currPos = nWord
-    }
-
-    modMessage("Found path in ${System.currentTimeMillis() - startTime}ms. ${nodes.size}")
-    ClearExecutor.clearPath(nodes)
-}
-
-private fun TeleportPathNode.toRotHype(pos: BlockPos = this.pos, x: Double = this.x, y: Double = this.y, z: Double = this.z) =
-    TeleportPathNode(x, y, z, pos, g, h, parent, 0f, 90f).toHype()
-
 fun TeleportPathNode.toEther(): ClearEtherNode {
     val from = vec.addVec(y = getEyeHeight(true))
     val to = getLook(yaw, pitch).scale(60.0)
     val target = rayCastVec(from, to).vec
     return ClearEtherNode(vec, yaw, pitch, Colour.ORANGE, listOf(from, target))
-}
-
-fun TeleportPathNode.toAotv(): ClearAotvNode {
-    val from = vec.addVec(y = getEyeHeight(false))
-    val to = from.add(getLook(yaw, pitch).scale(12.0))
-    return ClearAotvNode(vec, yaw, pitch, Colour.BLUE, listOf(from, to))
-}
-
-fun TeleportPathNode.toHype(): ClearHypeNode {
-    val from = vec.addVec(y = getEyeHeight(false))
-    val to = from.add(getLook(yaw, pitch).scale(10.0))
-    return ClearHypeNode(vec, yaw, pitch, Colour.CYAN, listOf(from, to))
 }
