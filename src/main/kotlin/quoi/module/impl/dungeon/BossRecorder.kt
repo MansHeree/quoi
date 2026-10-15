@@ -15,11 +15,9 @@ import quoi.api.skyblock.dungeon.Floor7
 import quoi.config.ConfigSystem
 import quoi.config.configPath
 import quoi.module.Module
-import quoi.module.ModuleManager
 import quoi.module.impl.dungeon.recorder.*
 import quoi.utils.ChatUtils.modMessage
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
-import quoi.utils.skyblock.player.RotationUtils
 import quoi.utils.skyblock.player.RotationUtils.rotate
 import quoi.utils.skyblock.player.SwapManager
 import quoi.utils.skyblock.player.LeapManager
@@ -52,7 +50,6 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private val enteringInputs = BossRingInputs()
     private var ringStart = false
     private var entryCamera: Pair<Float, Float>? = null
-    private val paused = mutableListOf<Module>()
     private var recording: MutableList<BossFrame>? = null
     private var playback: BossRecording? = null
     private var extendAfterPlayback = false
@@ -97,6 +94,11 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var pausePitch = 0f
     private val cameraSamples = mutableListOf<BossCameraSample>()
     private val busy get() = recording != null || playback != null
+    private var extensionOriginal: BossRecording? = null
+    val routeBusy get() = busy
+    fun routePause() { if (busy) pauseSession("route paused") }
+    fun routeResume() { if (busy) resumeSession() }
+    fun routeStop() { if (busy) finish("route stopped") }
 
     init {
         val cmd = BaseCommand("bossroute", "br")
@@ -393,6 +395,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         (Floor7.getPhase().name == "Unknown" || Floor7.getPhase().name == ring.phase)
 
     private fun tickRings() {
+        if (!LegitRoutes.allowRecorderRings) return
         if (!startRings || mc.player == null || !Dungeon.inBoss || Dungeon.isDead || mc.screen != null) return
         var entered: BossStartRing? = null
         rings.forEach { ring ->
@@ -457,6 +460,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
 
     private fun prepare(routeName: String): Boolean {
         if (busy) { modMessage("Stop the current recording/playback first."); return false }
+        LegitRoutes.releaseForRecorder()
+        extensionOriginal = null
         extendAfterPlayback = false
         if (!BossReplayChecks.validName(routeName)) { modMessage("Use letters, numbers, underscores or hyphens for the name."); return false }
         if (!Dungeon.inBoss || Dungeon.floor?.floorNumber != 7 || mc.player == null) { modMessage("Start inside the F7/M7 boss room."); return false }
@@ -488,17 +493,10 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         return true
     }
 
-    private fun pauseAutomation() {
-        val conflicts = setOf("Auto P3", "Auto P5", "Simon Says", "Dungeon Breaker", "Auto Routes", "Auto Clicker")
-        ModuleManager.modules.filter { it.enabled && it.name in conflicts }.forEach { paused.add(it); it.toggle() }
-        RotationUtils.cancelRotationTask()
-    }
-
     private fun beginRecord(routeName: String) {
         if (!prepare(routeName)) return
         if (File(folder, "$routeName.json").exists()) { modMessage("That recording already exists. Choose a new name."); return }
         recording = mutableListOf()
-        pauseAutomation()
         modMessage("Recording armed; close chat to begin.")
     }
 
@@ -527,11 +525,11 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
         extendAfterPlayback = extend
         playback = route
-        pauseAutomation()
         modMessage(if (fromRing) "Start ring: $routeName. Release movement keys to begin." else "Playback armed; close chat and release movement keys to begin.")
     }
 
     private fun beginContinuation(route: BossRecording) {
+        extensionOriginal = route
         setActions(false, false)
         mc.gameMode?.stopDestroyBlock()
         miningTarget = null
@@ -662,6 +660,27 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private fun finish(reason: String) {
         restoreMovementCamera()
         if (!busy) return
+        val captured = recording
+        if (!captured.isNullOrEmpty()) {
+            val route = BossRecording(version = 5, floor = floor, phase = phase, frames = captured.toList(), camera = cameraSamples.toList(), terminalWaits = terminalMarkers.toList(), leaps = leapMarkers.toList())
+            val original = extensionOriginal
+            val changed = hasRecordedChanges(original, captured, terminalMarkers, leapMarkers)
+            if (changed) {
+                val destination = File(folder, "$routeLabel.json")
+                val result = runCatching {
+                    if (destination.exists()) destination.copyTo(File(File(folder, "backups").apply { mkdirs() }, "$routeLabel-before-save-${System.nanoTime()}.json"))
+                    ConfigSystem.save(destination, route).getOrThrow()
+                }
+                if (result.isFailure) {
+                    pauseSession("save failed; recording retained in memory")
+                    logger.error("[BossRecorder] Save failed for $routeLabel", result.exceptionOrNull())
+                    modMessage("Save failed; recording retained. Retry /br stop. Check latest.log.")
+                    return
+                }
+                if (rings.none { it.name == routeLabel }) addRing(routeLabel)
+                modMessage("Saved $routeLabel: ${captured.size} ticks ($floor $phase). $reason")
+            } else modMessage("No new ending recorded; saved route unchanged.")
+        }
         if (leapSent && leapWaiting) LeapManager.cancelPendingLeap()
         pendingLeap = null
         val frames = recording
@@ -680,15 +699,9 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             mc.gameMode?.stopDestroyBlock()
             mc.player?.input?.keyPresses = net.minecraft.world.entity.player.Input(false, false, false, false, false, false, false)
         }
-        if (!frames.isNullOrEmpty()) {
-            val route = BossRecording(version = 5, floor = floor, phase = phase, frames = frames, camera = cameraSamples.toList(), terminalWaits = terminalMarkers.toList(), leaps = leapMarkers.toList())
-            val result = ConfigSystem.save(File(folder, "$routeLabel.json"), route)
-            if (result.isSuccess) addRing(routeLabel)
-            modMessage(if (result.isSuccess) "Saved $routeLabel: ${frames.size} ticks ($floor $phase). $reason" else "Could not save $routeLabel; check latest.log.")
-        } else modMessage("Boss recorder: $reason")
+        if (frames.isNullOrEmpty()) modMessage("Boss recorder: $reason")
+        extensionOriginal = null
         logger.info("[BossRecorder] name=$routeLabel tick=$index reason=$reason recorded=${frames?.size ?: 0}")
-        if (paused.isNotEmpty()) modMessage("Conflicting automation stays off: ${paused.joinToString { it.name }}. Re-enable it when needed.")
-        paused.clear()
     }
 
     override fun onDisable() { finish("module disabled") }

@@ -30,7 +30,8 @@ public class ServerboundUseItemPacketMixin {
             at = @At("RETURN")
     )
     private void applySilentRot(InteractionHand hand, int sequence, float yaw, float pitch, CallbackInfo ci) {
-        Direction dir = RotationUtils.getServerDirection();
+        Direction dir = quoi.module.impl.dungeon.LegitRoutes.getPacketUseDirection();
+        if (dir == null) dir = RotationUtils.getServerDirection();
         if (dir == null) return;
         this.yRot = dir.getYaw();
         this.xRot = dir.getPitch();

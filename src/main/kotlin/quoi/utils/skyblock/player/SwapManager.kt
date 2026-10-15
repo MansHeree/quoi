@@ -65,6 +65,18 @@ object SwapManager : EventListener, Shortcuts {
         }
     }
 
+    // Routes need the server slot checked even when another module selected the client slot.
+    fun ensureSelectedSlot(slot: Int): SwapResult {
+        if (mc.player == null || slot !in 0..8) return SwapResult.FAILED
+        if (player.inventory.selectedSlot == slot && lastKnownServerSlot == slot) return SwapResult.ALREADY_SELECTED
+        if (hasSwappedThisTick) return SwapResult.TOO_FAST
+        player.inventory.selectedSlot = slot
+        connection.send(ServerboundSetCarriedItemPacket(slot))
+        return if (lastKnownServerSlot == slot) SwapResult.SUCCESS else SwapResult.FAILED
+    }
+
+    fun swapByName(name: String) = findAndSwap(name) { it.displayName.string.contains(name, true) }
+
     fun swapByLore(lore: String) = findAndSwap(lore) { it.loreString.noControlCodes.contains(lore, true) }
 
     fun swapById(vararg skyblockIds: String) = findAndSwap(*skyblockIds) { stack ->

@@ -6,7 +6,7 @@ import quoi.api.colour.Colour
 import quoi.config.TypeName
 import quoi.module.impl.dungeon.autop3.P3Rotations
 import quoi.module.impl.dungeon.autop3.AutoP3
-import quoi.utils.Scheduler
+import quoi.api.events.core.wait
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.player.PlayerUtils.useItem
 import quoi.utils.skyblock.player.SwapManager
@@ -23,12 +23,12 @@ class UseAction(val yaw: Float = 0f, val pitch: Float = 0f, val item: String = "
         P3Rotations.withItemAim(yaw, pitch) {
             var swap = SwapManager.swapById(*ids)
             if (swap == quoi.utils.skyblock.player.SwapResult.TOO_FAST) {
-                Scheduler.wait(1)
+                quoi.module.impl.dungeon.autop3.AutoP3.wait(1)
                 swap = SwapManager.swapById(*ids)
             }
             AutoP3.trace("item-swap requested=$item result=$swap held=${player.mainHandItem.skyblockId}")
             if (!swap.success) return@withItemAim
-            if (!swap.already) Scheduler.wait(1)
+            if (!swap.already) quoi.module.impl.dungeon.autop3.AutoP3.wait(1)
             val held = player.mainHandItem.skyblockId
             if (mc.player === player && ids.any { it.equals(held, true) }) {
                 AutoP3.trace("use item=$held yaw=$yaw pitch=$pitch")

@@ -10,7 +10,7 @@ import quoi.api.colour.Colour
 import quoi.config.TypeName
 import quoi.module.impl.dungeon.autop3.P3Rotations
 import quoi.module.impl.dungeon.autop3.AutoP3
-import quoi.utils.Scheduler
+import quoi.api.events.core.wait
 import quoi.utils.equalsOneOf
 import quoi.utils.skyblock.item.TeleportUtils.getEtherPos
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
@@ -34,7 +34,7 @@ class BoomAction(val yaw: Float = 0f, val pitch: Float = 0f, val target: BlockPo
         if (!player.mainHandItem.skyblockId.equalsOneOf("INFINITE_SUPERBOOM_TNT", "SUPERBOOM_TNT")) {
             val swap = SwapManager.swapById("INFINITE_SUPERBOOM_TNT", "SUPERBOOM_TNT")
             if (!swap.success && !swap.already) return
-            if (!swap.already) Scheduler.wait(1)
+            if (!swap.already) quoi.module.impl.dungeon.autop3.AutoP3.wait(1)
         }
 
         if (mc.player !== player || !player.mainHandItem.skyblockId.equalsOneOf("INFINITE_SUPERBOOM_TNT", "SUPERBOOM_TNT")) return

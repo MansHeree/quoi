@@ -24,6 +24,11 @@ public class MinecraftMixin {
         if (quoi.module.impl.dungeon.BossRecorder.replayMining()) ci.cancel();
     }
 
+    @Inject(method = "handleKeybinds", at = @At("HEAD"))
+    private void quoi$routeAttackInput(CallbackInfo ci) {
+        quoi.module.impl.dungeon.LegitRoutes.updateMiningInput();
+    }
+
     @Unique
     private static boolean cancelSwing = false;
 

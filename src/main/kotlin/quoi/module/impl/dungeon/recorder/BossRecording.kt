@@ -17,6 +17,9 @@ data class BossLeap(val tick: Int, val role: String)
 
 data class BossRecording(val version: Int = 1, val floor: String, val phase: String, val frames: List<BossFrame>, val camera: List<BossCameraSample>? = null, val terminalWaits: List<Int>? = null, val leaps: List<BossLeap>? = null)
 
+internal fun hasRecordedChanges(original: BossRecording?, frames: List<BossFrame>, terminals: List<Int>, leaps: List<BossLeap>) =
+    original == null || frames != original.frames || terminals != original.terminalWaits.orEmpty() || leaps != original.leaps.orEmpty()
+
 internal object BossCameraTrack {
     fun sample(samples: List<BossCameraSample>, tick: Double, smooth: Boolean = false): BossCameraSample? {
         if (samples.isEmpty()) return null

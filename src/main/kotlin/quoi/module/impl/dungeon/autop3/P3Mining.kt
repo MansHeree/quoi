@@ -13,7 +13,7 @@ import quoi.api.events.core.asyncScope
 import quoi.api.skyblock.dungeon.Dungeon
 import quoi.config.ConfigSystem
 import quoi.config.configPath
-import quoi.utils.Scheduler
+import quoi.api.events.core.wait
 import quoi.utils.getDirection
 import quoi.utils.skyblock.player.PlayerUtils
 import quoi.utils.skyblock.player.SwapManager
@@ -58,7 +58,7 @@ internal object P3Mining {
                 P3Rotations.withItemAim(direction.yaw, direction.pitch) {
                     val swap = SwapManager.swapToSlot(tool)
                     if (!swap.success) return@withItemAim
-                    if (!swap.already) Scheduler.wait(1)
+                    if (!swap.already) quoi.module.impl.dungeon.autop3.AutoP3.wait(1)
                     while (mc.player === player && mc.level === level && mc.screen == null &&
                         player.inventory.selectedSlot == tool && !level.getBlockState(target).isAir &&
                         target.distToCenterSqr(player.eyePosition) <= reach * reach) {
@@ -74,7 +74,7 @@ internal object P3Mining {
                             started = true
                         } else gameMode.continueDestroyBlock(target, hit.direction)
                         player.swing(InteractionHand.MAIN_HAND)
-                        Scheduler.wait(1)
+                        quoi.module.impl.dungeon.autop3.AutoP3.wait(1)
                     }
                     AutoP3.trace("mine-end target=$target air=${level.getBlockState(target).isAir}")
                 }
