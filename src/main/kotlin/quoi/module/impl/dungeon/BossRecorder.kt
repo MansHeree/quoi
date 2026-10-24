@@ -112,6 +112,9 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var lastServerKnockback = -100
     private var miningTarget: net.minecraft.core.BlockPos? = null
     private var attackHeld = false
+    // Clicks pressed and released between two ticks never show as held; remember them for the next frame.
+    private var attackClicked = false
+    private var useClicked = false
     private var useHeld = false
     private var sessionPaused = false
     private var resumeArmed = false
@@ -281,6 +284,10 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             player.rotate(frame.yaw, frame.pitch)
             mc.hitResult = player.pick(player.blockInteractionRange(), 1f, false)
             if (frame.use && !useHeld && waitForLeverPhase()) return@on
+            if (needsTntClick(route, index) && mc.hitResult?.type == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+                KeyMapping.click(mc.options.keyAttack.key)
+                logger.info("[BossRecorder] tnt-click tick=$index target=${(mc.hitResult as? net.minecraft.world.phys.BlockHitResult)?.blockPos}")
+            }
             mc.crosshairPickEntity = null
             setActions(frame.attack, frame.use)
         }
@@ -323,7 +330,10 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                 frames.add(BossFrame(player.x, player.y, player.z, player.yRot, player.xRot,
                     input.forward, input.backward, input.left, input.right,
                     input.jump, input.shift, input.sprint, player.inventory.selectedSlot,
-                    itemId(player.mainHandItem), mc.options.keyAttack.isDown || recordedMineTarget != null, mc.options.keyUse.isDown, recordedMineTarget))
+                    itemId(player.mainHandItem), mc.options.keyAttack.isDown || attackClicked || recordedMineTarget != null,
+                    mc.options.keyUse.isDown || useClicked, recordedMineTarget))
+                attackClicked = false
+                useClicked = false
             }
         }
         on<TickEvent.End> {
@@ -349,6 +359,11 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             if (watchingInput && (mx != 0.0 || my != 0.0)) { if (lockInput) cancel() else finish("manual mouse movement") }
         }
         on<MouseEvent.Click>(Priority.HIGHEST) {
+            if (recording != null && state && mc.screen == null) {
+                val pressed = com.mojang.blaze3d.platform.InputConstants.Type.MOUSE.getOrCreate(button)
+                if (pressed == mc.options.keyAttack.key) attackClicked = true
+                if (pressed == mc.options.keyUse.key) useClicked = true
+            }
             if (resumeOnInput && state) resumeFromMark()
             if (watchingInput) {
                 if (!lockInput) { if (state) finish("manual mouse click") }
@@ -655,6 +670,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         resumeAfterMarker = false
         resumeOnInput = false
         hotbarPending = false
+        attackClicked = false
+        useClicked = false
         lastServerKnockback = -100
         enteringInputs.arm(0)
         entryCamera = null
@@ -766,6 +783,17 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
         resumeAfterMarker = true
         modMessage("Loadout swap marked at tick ${frames.size}; close chat, then move or press a key to keep recording.")
+    }
+
+    private fun isTnt(item: String?) = BossReplayChecks.sameItem(item, "SUPERBOOM_TNT")
+
+    /** Last tick of a stretch holding Superboom with no recorded left-click: click once there (old recordings missed quick clicks). */
+    private fun needsTntClick(route: BossRecording, tick: Int): Boolean {
+        val frames = route.frames
+        if (!isTnt(frames.getOrNull(tick)?.item) || isTnt(frames.getOrNull(tick + 1)?.item)) return false
+        var i = tick
+        while (i >= 0 && isTnt(frames[i].item)) { if (frames[i].attack) return false; i-- }
+        return true
     }
 
     /** Runs the loadout swap (or, in debug, the recorded command) for the mark at [tick]; true if a swap started. */
