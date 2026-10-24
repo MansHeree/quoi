@@ -234,13 +234,12 @@ object AutoHotbar : Module(
 
     val busy get() = isSwapping || swapJob?.isActive == true
 
-    /** Loads [presetName] for a boss route; false if it couldn't start (module off, busy, or no such preset). */
+    /** Loads [presetName] for a boss route, even with the module off (its chat triggers stay off); false if it couldn't start. */
     fun loadForRoute(presetName: String): Boolean {
-        if (!enabled) return false.also { modMessage("&cAuto Hotbar is disabled; skipping preset &e$presetName&c.") }
         if (busy) return false
         val preset = findPreset(presets, presetName, fuzzy = true)
             ?: return false.also { modMessage("&cPreset &e$presetName &cdoesn't exist.") }
-        load(preset)
+        load(preset, force = true)
         return swapJob?.isActive == true
     }
 
@@ -252,8 +251,8 @@ object AutoHotbar : Module(
         load(preset)
     }
 
-    private fun load(preset: HotbarPreset, automatic: Boolean = false) {
-        if (!enabled || isSwapping || swapJob?.isActive == true) return
+    private fun load(preset: HotbarPreset, automatic: Boolean = false, force: Boolean = false) {
+        if ((!enabled && !force) || isSwapping || swapJob?.isActive == true) return
         if (!requirementsMet(preset)) return
         if (automatic && Dungeon.inDungeons) {
             if (preset.oncePerRun && preset.name in triggeredPresets) return
