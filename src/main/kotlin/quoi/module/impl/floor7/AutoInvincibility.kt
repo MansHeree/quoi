@@ -146,7 +146,8 @@ object AutoInvincibility : Module(
         swapping = true
         asyncScope.launch {
             try {
-                wait(swapDelay, server = true)
+                // During a boss route Phoenix must land inside the popped mask's i-frames, and Autopet already takes ~2s.
+                if (!BossRecorder.routePlaying) wait(swapDelay, server = true)
 
                 if (!waitUntilNotInTerminal()) return@launch
 
