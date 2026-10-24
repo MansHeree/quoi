@@ -232,20 +232,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                 waitForTerminal(false)
                 return@on
             }
-            val mark = route.loadoutSwaps.orEmpty().indexOf(index)
-            if (mark >= 0 && consumedLoadouts.add(index)) {
-                val command = route.loadoutCommands?.getOrNull(mark)
-                if (debugLoadoutCommand) {
-                    if (command != null) {
-                        mc.connection?.sendCommand(command)
-                        modMessage("Debug: sent /$command instead of the loadout swap.")
-                    } else modMessage("Debug: no command recorded at this loadout mark.")
-                } else if (leverLoadout > 0 && LoadoutSwapper.equip(leverLoadout, preventMove = true, blockInput = false, fastMode = true)) {
-                    loadoutWaiting = true
-                    hotbarPending = leverHotbar.isNotBlank()
-                    modMessage("Swapping to loadout $leverLoadout; route holds until it's done.")
-                }
-            }
+            if (index in route.loadoutSwaps.orEmpty() && consumedLoadouts.add(index) && runLoadoutMark(route, index)) loadoutWaiting = true
             if (loadoutWaiting) {
                 if (swapBusy()) {
                     frameUsed = false
@@ -513,6 +500,15 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         val current = Floor7.getPhase().ordinal
         val needed = hit?.let { BossReplayChecks.phaseAtY(it.blockPos.y) } ?: 0
         val phasePending = lever && current != 0 && current < needed
+        // Levers can't be hit before their phase but loadouts can be swapped, so a mark recorded just after
+        // the lever (fine on a practice server) is pulled forward into the wait.
+        val route = playback
+        if (phasePending && route != null && !ContainerManager.active && !AutoHotbar.busy) {
+            route.loadoutSwaps.orEmpty().firstOrNull { it >= index && it - index <= 40 && it !in consumedLoadouts }?.let { mark ->
+                consumedLoadouts.add(mark)
+                runLoadoutMark(route, mark)
+            }
+        }
         if (phasePending && !leverLoadoutDone && leverLoadout > 0 && !ContainerManager.active) {
             leverLoadoutDone = true
             if (LoadoutSwapper.equip(leverLoadout, preventMove = true, blockInput = false, fastMode = true)) hotbarPending = leverHotbar.isNotBlank()
@@ -756,6 +752,22 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
         resumeAfterMarker = true
         modMessage("Loadout swap marked at tick ${frames.size}; close chat, then move or press a key to keep recording.")
+    }
+
+    /** Runs the loadout swap (or, in debug, the recorded command) for the mark at [tick]; true if a swap started. */
+    private fun runLoadoutMark(route: BossRecording, tick: Int): Boolean {
+        val command = route.loadoutCommands?.getOrNull(route.loadoutSwaps.orEmpty().indexOf(tick))
+        if (debugLoadoutCommand) {
+            if (command != null) {
+                mc.connection?.sendCommand(command)
+                modMessage("Debug: sent /$command instead of the loadout swap.")
+            } else modMessage("Debug: no command recorded at this loadout mark.")
+            return false
+        }
+        if (leverLoadout <= 0 || !LoadoutSwapper.equip(leverLoadout, preventMove = true, blockInput = false, fastMode = true)) return false
+        hotbarPending = leverHotbar.isNotBlank()
+        modMessage("Swapping to loadout $leverLoadout; route holds until it's done.")
+        return true
     }
 
     /** True while the loadout swap, or the hotbar preset that follows it, is still running. */
