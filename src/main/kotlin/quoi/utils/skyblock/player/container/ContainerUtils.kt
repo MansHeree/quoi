@@ -77,23 +77,27 @@ object ContainerUtils : EventListener, Shortcuts {
             if (cancelled) {
                 val connection = mc.connection ?: return@on
                 val level = mc.level
-                // 26.1 handles queued packets before mc.execute tasks, so the menu must use the packet queue too
-                mc.packetProcessor().scheduleIfPossible(connection, object : Packet<ClientGamePacketListener> {
-                    override fun type() = packet.type()
-
-                    override fun handle(listener: ClientGamePacketListener) {
-                        val player = mc.player ?: return
-                        if (mc.connection !== connection || mc.level !== level) return
-                        // task was cancelled while the open packet was queued
-                        if (owner != null && (owner.cancellationRequested || owner.completed || ContainerManager.activeTask !== owner)) {
-                            connection.send(ServerboundContainerClosePacket(packet.containerId))
-                            return
-                        }
-                        containerServerSide = true
-                        player.containerMenu = packet.type.create(packet.containerId, player.inventory)
-                        if (owner != null) owner.ownedMenu = player.containerMenu
-                        opened(packet, player.containerMenu)
+                val openMenu = openMenu@{
+                    val player = mc.player ?: return@openMenu
+                    if (mc.connection !== connection || mc.level !== level) return@openMenu
+                    // task was cancelled while the open packet was queued
+                    if (owner != null && (owner.cancellationRequested || owner.completed || ContainerManager.activeTask !== owner)) {
+                        connection.send(ServerboundContainerClosePacket(packet.containerId))
+                        return@openMenu
                     }
+                    containerServerSide = true
+                    player.containerMenu = packet.type.create(packet.containerId, player.inventory)
+                    if (owner != null) owner.ownedMenu = player.containerMenu
+                    opened(packet, player.containerMenu)
+                }
+                // Packet events now run while the client thread drains the packet queue, and the container's
+                // contents are usually already queued behind this packet. Re-queueing the open would let the
+                // contents arrive before the menu exists (they get dropped), so open it right away.
+                if (mc.isSameThread) openMenu()
+                // 26.1 handles queued packets before mc.execute tasks, so the menu must use the packet queue too
+                else mc.packetProcessor().scheduleIfPossible(connection, object : Packet<ClientGamePacketListener> {
+                    override fun type() = packet.type()
+                    override fun handle(listener: ClientGamePacketListener) = openMenu()
                 })
             }
         }

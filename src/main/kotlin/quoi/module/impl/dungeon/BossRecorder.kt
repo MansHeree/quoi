@@ -89,6 +89,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var lastServerTeleport = -100
     private var resyncBudget = 0
     private var phaseWaiting = false
+    // Manual input stops playback, except while held at a lever waiting for its phase (menus and loadout swaps are fine then).
+    private val watchingInput get() = playback != null && !armed && !sessionPaused && !leapWaiting && !phaseWaiting
     private var cameraLag = 0.0
     private var cameraLagNanos = 0L
     private var lastServerKnockback = -100
@@ -190,6 +192,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                 resumeArmed = false
                 modMessage(if (recording != null) "Recording $routeLabel. /bossroute stop saves it." else "Playing $routeLabel. Move the mouse or press a key to stop.")
             } else if (mc.screen != null) {
+                if (phaseWaiting) return@on // free to use menus (e.g. /loadouts) while held at a lever
                 if (quickMode && recording != null) { quickChatPause = true; frameUsed = false; return@on }
                 return@on pauseSession("screen opened; /bossroute resume to continue")
             }
@@ -297,15 +300,15 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             if (playback != null && frameUsed && !sessionPaused && !armed && !aligning && !leapWaiting) index++
         }
         on<KeyEvent.Press>(Priority.HIGHEST) {
-            if (playback != null && !armed && !sessionPaused && !leapWaiting) {
+            if (watchingInput) {
                 if (key == mc.options.keySprint.key.value) return@on // route controls sprint itself
                 if (key == mc.options.keyChat.key.value || key == mc.options.keyCommand.key.value || key == mc.options.keyInventory.key.value) pauseSession("screen opened")
                 else finish("manual keyboard input: ${com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM.getOrCreate(key).displayName.string} (key $key)")
             }
         }
-        on<MouseEvent.Move>(Priority.HIGHEST) { if (playback != null && !armed && !sessionPaused && !leapWaiting && (mx != 0.0 || my != 0.0)) finish("manual mouse movement") }
-        on<MouseEvent.Click>(Priority.HIGHEST) { if (playback != null && !armed && !sessionPaused && !leapWaiting && state) finish("manual mouse click") }
-        on<MouseEvent.Scroll>(Priority.HIGHEST) { if (playback != null && !armed && !sessionPaused && !leapWaiting) finish("manual scroll") }
+        on<MouseEvent.Move>(Priority.HIGHEST) { if (watchingInput && (mx != 0.0 || my != 0.0)) finish("manual mouse movement") }
+        on<MouseEvent.Click>(Priority.HIGHEST) { if (watchingInput && state) finish("manual mouse click") }
+        on<MouseEvent.Scroll>(Priority.HIGHEST) { if (watchingInput) finish("manual scroll") }
         on<ChatEvent.Packet> {
             if (leapWaiting && leapSent && unformatted == "You have teleported to $leapTarget!") leapConfirmed = true
         }
@@ -454,7 +457,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         val needed = hit?.let { BossReplayChecks.phaseAtY(it.blockPos.y) } ?: 0
         val wait = lever && current != 0 && current < needed
         if (wait) {
-            if (!phaseWaiting) modMessage("Waiting at the lever for P$needed to start.")
+            if (!phaseWaiting) modMessage("Waiting at the lever for P$needed to start. You can open menus or swap loadouts now; movement stays blocked.")
             phaseWaiting = true
             frameUsed = false
             setActions(false, false)
