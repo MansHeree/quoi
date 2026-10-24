@@ -217,7 +217,14 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                     return@on modMessage("Return to the pause position and direction before resuming.")
                 }
                 if (!resumeArmed && !aligning && playback != null && !atStart(playback!!.frames.first())) return@on finish("stand at the recorded start and face its direction")
+                val resumed = resumeArmed
                 resumeArmed = false
+                if (recording != null && !resumed && recording!!.isEmpty()) {
+                    // don't record the standing still before your first input; playback would replay it as dead time
+                    sessionPaused = true
+                    resumeOnInput = true
+                    return@on modMessage("Recording $routeLabel starts on your first mouse movement or key. /bossroute stop saves it.")
+                }
                 modMessage(if (recording != null) "Recording $routeLabel. /bossroute stop saves it." else "Playing $routeLabel. Move the mouse or press a key to stop.")
             } else if (mc.screen != null) {
                 if (phaseWaiting) return@on // free to use menus (e.g. /loadouts) while held at a lever

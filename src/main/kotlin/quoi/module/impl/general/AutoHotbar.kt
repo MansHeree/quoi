@@ -239,7 +239,7 @@ object AutoHotbar : Module(
         if (busy) return false
         val preset = findPreset(presets, presetName, fuzzy = true)
             ?: return false.also { modMessage("&cPreset &e$presetName &cdoesn't exist.") }
-        load(preset, force = true)
+        load(preset, force = true, fast = true)
         return swapJob?.isActive == true
     }
 
@@ -252,7 +252,7 @@ object AutoHotbar : Module(
         load(preset, force = true)
     }
 
-    private fun load(preset: HotbarPreset, automatic: Boolean = false, force: Boolean = false) {
+    private fun load(preset: HotbarPreset, automatic: Boolean = false, force: Boolean = false, fast: Boolean = false) {
         if ((!enabled && !force) || isSwapping || swapJob?.isActive == true) return
         if (!requirementsMet(preset)) return
         if (automatic && Dungeon.inDungeons) {
@@ -267,7 +267,7 @@ object AutoHotbar : Module(
                 beginSwap(preset.name)
                 modMessage("&aEquipping preset &e${preset.name}&a.")
 
-                runSwapPasses(preset)
+                runSwapPasses(preset, fast)
                 modMessage("&aPreset &e${preset.name} &aequipped.")
                 val helmetId = preset.selectedHelmetId
                 val helmetName = preset.selectedHelmetName
@@ -305,20 +305,23 @@ object AutoHotbar : Module(
         wait(baseDelay + randomTicks)
     }
 
-    private suspend fun runSwapPasses(preset: HotbarPreset) {
+    // fast (boss routes, standing still): no pass delays, 1 tick per click, and stop once a pass has nothing left to fix
+    private suspend fun runSwapPasses(preset: HotbarPreset, fast: Boolean = false) {
         val passes = listOf(true, false, true)
-        waitRandomDelay(swapPassDelay, passDelayRandomness)
+        if (!fast) waitRandomDelay(swapPassDelay, passDelayRandomness)
 
         blockingGameInput = true
         player.stop()
         try {
             if (blockInput) suppressItemUse(AutoHotbar)
             var swapped = false
-            passes.forEachIndexed { index, includeHotbar ->
-                if (index > 0) waitRandomDelay(swapPassDelay, passDelayRandomness)
-                swapped = runPass(preset, includeHotbar) || swapped
+            for ((index, includeHotbar) in passes.withIndex()) {
+                if (index > 0 && !fast) waitRandomDelay(swapPassDelay, passDelayRandomness)
+                val passSwapped = runPass(preset, includeHotbar, fast)
+                swapped = passSwapped || swapped
+                if (fast && index > 0 && !passSwapped) break
             }
-            if (swapped) wait(postSwapDelay)
+            if (swapped && !fast) wait(postSwapDelay)
         } finally {
             stopInputBlock()
         }
@@ -336,14 +339,14 @@ object AutoHotbar : Module(
         else mc.execute(restore)
     }
 
-    private suspend fun runPass(preset: HotbarPreset, includeHotbar: Boolean): Boolean {
+    private suspend fun runPass(preset: HotbarPreset, includeHotbar: Boolean, fast: Boolean = false): Boolean {
         val interacted = mutableSetOf<Int>()
         var swapped = false
         for (slot in HOTBAR_START..HOTBAR_END) {
             val item = preset.slots.getOrNull(slot) ?: HotbarItem()
             if (setSlot(slot, item, interacted, includeHotbar)) {
                 swapped = true
-                waitRandomDelay(clickDelay, clickDelayRandomness)
+                if (fast) wait(1) else waitRandomDelay(clickDelay, clickDelayRandomness)
             }
         }
         return swapped
