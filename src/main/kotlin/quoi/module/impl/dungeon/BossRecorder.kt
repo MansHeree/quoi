@@ -88,6 +88,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var index = 0
     private var lastServerTeleport = -100
     private var resyncBudget = 0
+    private var cameraLag = 0.0
+    private var cameraLagNanos = 0L
     private var lastServerKnockback = -100
     private var miningTarget: net.minecraft.core.BlockPos? = null
     private var attackHeld = false
@@ -207,6 +209,9 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                 BossReplayChecks.resync(route.frames, index, player.x, player.y, player.z, driftLimit)?.let { synced ->
                     logger.info("[BossRecorder] resync tick=$index -> $synced off=${"%.2f".format(distance)}")
                     resyncBudget--
+                    // Let the camera ease back instead of snapping to the earlier tick.
+                    cameraLag = cameraOffset() + (index - synced)
+                    cameraLagNanos = System.nanoTime()
                     index = synced
                     frame = route.frames[index]
                     distance = BossReplayChecks.distance(frame, player.x, player.y, player.z)
@@ -332,7 +337,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             return null
         }
         val route = playback ?: return null
-        val tick = (index - 1 + partialTick.toDouble()).coerceAtLeast(0.0)
+        val tick = (index - 1 + partialTick.toDouble() + cameraOffset()).coerceAtLeast(0.0)
         val sample = BossCameraTrack.sample(route.camera.orEmpty(), tick, smoothCamera)
             ?: route.frames.getOrNull((index-1).coerceAtLeast(0))?.let { BossCameraSample(tick,it.yaw,it.pitch) } ?: return null
         val entry = entryCamera
@@ -340,9 +345,25 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             val u = (tick/3.0).toFloat().coerceIn(0f,1f)
             val blend = u*u*(3-2*u)
             val delta = ((sample.yaw-entry.first+180f)%360f+360f)%360f-180f
-            return floatArrayOf(entry.first+delta*blend, entry.second+(sample.pitch-entry.second)*blend)
+            return followCamera(entry.first+delta*blend, entry.second+(sample.pitch-entry.second)*blend)
         }
-        return floatArrayOf(sample.yaw, sample.pitch)
+        return followCamera(sample.yaw, sample.pitch)
+    }
+
+    // Keep the player's own rotation on the per-frame camera so the hand and crosshair don't step at 20 Hz.
+    private fun followCamera(yaw: Float, pitch: Float): FloatArray {
+        mc.player?.let {
+            it.yRot = yaw; it.xRot = pitch
+            it.yRotO = yaw; it.xRotO = pitch
+        }
+        return floatArrayOf(yaw, pitch)
+    }
+
+    private fun cameraOffset(): Double {
+        if (cameraLag == 0.0) return 0.0
+        val offset = cameraLag * kotlin.math.exp(-(System.nanoTime() - cameraLagNanos) / 150_000_000.0)
+        if (kotlin.math.abs(offset) < 0.01) cameraLag = 0.0
+        return offset
     }
 
     private fun inputMask(input: net.minecraft.world.entity.player.Input): Int =
@@ -512,6 +533,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         phase = Floor7.getPhase().takeIf { it.name != "Unknown" }?.name ?: Floor7.getPhaseAt().name
         index = 0
         lastServerTeleport = -100
+        cameraLag = 0.0
         resyncBudget = 200
         lastServerKnockback = -100
         enteringInputs.arm(0)
