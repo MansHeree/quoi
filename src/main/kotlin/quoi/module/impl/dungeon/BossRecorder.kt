@@ -266,7 +266,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         on<WorldEvent.Change> { if (busy) finish("world changed"); entries.clear() }
         on<RenderEvent.World> {
             if (!startRings || !Dungeon.inBoss) return@on
-            rings.filter { ringContext(it) }.forEach { ring ->
+            // Draw every ring for this boss from the start; only the current phase's rings trigger playback.
+            rings.filter { sameBossFloor(it.floor) }.forEach { ring ->
                 val center = Vec3(ring.x, ring.y + 0.03, ring.z)
                 if (player.position().distanceToSqr(center) > 4096) return@forEach
                 val points = (0..48).map { i ->
