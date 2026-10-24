@@ -99,6 +99,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private val consumedLoadouts = mutableSetOf<Int>()
     private var loadoutWaiting = false
     private var resumeAfterMarker = false
+    private var resumeOnInput = false
     // Manual input stops playback, except while held at a lever waiting for its phase (menus and loadout swaps are fine then).
     private val watchingInput get() = playback != null && !armed && !sessionPaused && !leapWaiting && !phaseWaiting && !loadoutWaiting
     private var cameraLag = 0.0
@@ -177,11 +178,14 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                 waitForTerminal(true)
                 return@on
             }
-            // A loadout mark typed in chat doesn't pause or save the recording: carry on once chat closes.
+            // A loadout mark typed in chat doesn't save the recording; it stays paused after chat closes
+            // and resumes on the first mouse or key input, so standing still isn't recorded.
             if (resumeAfterMarker && mc.screen == null) {
                 resumeAfterMarker = false
-                sessionPaused = false
                 quickChatPause = false
+                sessionPaused = true
+                resumeOnInput = true
+                modMessage("Recording paused after the loadout mark; it resumes when you move the mouse or press a key.")
             }
             if (sessionPaused) return@on
             // Quick mode: chat (or any other screen) closing without /br quick saves the recording.
@@ -338,14 +342,15 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             if (playback != null && frameUsed && !sessionPaused && !armed && !aligning && !leapWaiting) index++
         }
         on<KeyEvent.Press>(Priority.HIGHEST) {
+            if (resumeOnInput && key != mc.options.keyChat.key.value && key != mc.options.keyCommand.key.value) resumeFromMark()
             if (watchingInput) {
                 if (key == mc.options.keySprint.key.value) return@on // route controls sprint itself
                 if (key == mc.options.keyChat.key.value || key == mc.options.keyCommand.key.value || key == mc.options.keyInventory.key.value) pauseSession("screen opened")
                 else finish("manual keyboard input: ${com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM.getOrCreate(key).displayName.string} (key $key)")
             }
         }
-        on<MouseEvent.Move>(Priority.HIGHEST) { if (watchingInput && (mx != 0.0 || my != 0.0)) finish("manual mouse movement") }
-        on<MouseEvent.Click>(Priority.HIGHEST) { if (watchingInput && state) finish("manual mouse click") }
+        on<MouseEvent.Move>(Priority.HIGHEST) { if (resumeOnInput && (mx != 0.0 || my != 0.0)) resumeFromMark(); if (watchingInput && (mx != 0.0 || my != 0.0)) finish("manual mouse movement") }
+        on<MouseEvent.Click>(Priority.HIGHEST) { if (resumeOnInput && state) resumeFromMark(); if (watchingInput && state) finish("manual mouse click") }
         on<MouseEvent.Scroll>(Priority.HIGHEST) { if (watchingInput) finish("manual scroll") }
         on<ChatEvent.Packet> {
             if (leapWaiting && leapSent && unformatted == "You have teleported to $leapTarget!") leapConfirmed = true
@@ -633,6 +638,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         consumedLoadouts.clear()
         loadoutWaiting = false
         resumeAfterMarker = false
+        resumeOnInput = false
         lastServerKnockback = -100
         enteringInputs.arm(0)
         entryCamera = null
@@ -743,7 +749,14 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             loadoutCommands.add(command)
         }
         resumeAfterMarker = true
-        modMessage("Loadout swap marked at tick ${frames.size}; recording continues when chat closes.")
+        modMessage("Loadout swap marked at tick ${frames.size}; close chat, then move or press a key to keep recording.")
+    }
+
+    private fun resumeFromMark() {
+        if (recording == null || mc.screen != null) return
+        resumeOnInput = false
+        sessionPaused = false
+        modMessage("Recording resumed.")
     }
 
     private fun recordLeap(role: String) {
@@ -906,6 +919,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         extensionOriginal = null
         quickMode = false
         quickChatPause = false
+        resumeAfterMarker = false
+        resumeOnInput = false
         logger.info("[BossRecorder] name=$routeLabel tick=$index reason=$reason recorded=${frames?.size ?: 0}")
     }
 
