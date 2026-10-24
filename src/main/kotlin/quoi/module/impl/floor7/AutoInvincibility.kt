@@ -200,10 +200,13 @@ object AutoInvincibility : Module(
 
             val wasCasted = player.fishing != null
             player.rightClick()
+            // The click is only handled on the next tick; keep the rod held (and boss routes off the hotbar) until then.
+            wait(1)
 
             if (wasCasted) {
                 wait(4)
                 player.rightClick()
+                wait(1)
             }
         } finally {
             rodSwapping = false
