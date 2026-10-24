@@ -9,6 +9,8 @@ import quoi.api.events.core.once
 import quoi.module.ModuleManager
 import quoi.module.settings.Saving
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * This class handles loading and saving Modules and their settings.
@@ -34,19 +36,35 @@ object Config : EventListener {
         once<GameEvent.Unload> { save() }
     }
 
+    private val backupFile get() = File(configFile.parentFile, "${configFile.name}.bak")
+
+    /** The saved modules, or null if [file] is missing, empty or unreadable (e.g. cut off by a crash mid-save). */
+    private fun readModules(file: File): JsonArray? = runCatching {
+        if (!file.isFile) return null
+        val text = file.bufferedReader().use { it.readText() }
+        if (text.isBlank()) return null
+        JsonParser.parseString(text).takeIf { it.isJsonArray }?.asJsonArray?.takeIf { it.size() > 0 }
+    }.getOrNull()
+
     fun load() {
         loaded = false
         try {
-            with(configFile.bufferedReader().use { it.readText() }) {
-                if (isEmpty()) {
-                    loaded = true
-                    return
+            val main = readModules(configFile)
+            val modulesArray = main ?: readModules(backupFile)?.also {
+                logger.warn("quoi-config.json was empty or broken; restored settings from ${backupFile.name}")
+            }
+            if (modulesArray == null) {
+                // first launch, or both files unreadable: keep a copy of the broken one, then start from defaults
+                if (configFile.length() > 0L) {
+                    val broken = File(configFile.parentFile, "${configFile.name}.broken-${System.currentTimeMillis()}")
+                    runCatching { Files.copy(configFile.toPath(), broken.toPath()) }
+                    logger.error("quoi-config.json and its backup are unreadable; kept a copy as ${broken.name}")
                 }
-
-                val jsonElement = JsonParser.parseString(this)
-                val jsonArray = if (jsonElement.isJsonArray) jsonElement.asJsonArray else return
-
-                for (modules in jsonArray) {
+                loaded = true
+                return
+            }
+            run {
+                for (modules in modulesArray) {
                     val moduleObj = modules?.asJsonObject ?: continue
                     val module = ModuleManager.getModuleByName(moduleObj.get("name").asString) ?: continue
                     if (moduleObj.get("enabled").asBoolean != module.enabled) module.toggle()
@@ -97,7 +115,12 @@ object Config : EventListener {
                     })
                 }
             }
-            configFile.bufferedWriter().use { it.write(gson.toJson(jsonArray)) }
+            // Write a temp file and swap it in, so a crash mid-save can't leave an empty or half-written config;
+            // the previous good config is kept as a backup.
+            val tmpFile = File(configFile.parentFile, "${configFile.name}.tmp")
+            tmpFile.bufferedWriter().use { it.write(gson.toJson(jsonArray)) }
+            if (readModules(configFile) != null) Files.copy(configFile.toPath(), backupFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            Files.move(tmpFile.toPath(), configFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         } catch (e: Exception) {
             println("Error saving config.\n${e.message}")
             logger.error("Error saving config.", e)
