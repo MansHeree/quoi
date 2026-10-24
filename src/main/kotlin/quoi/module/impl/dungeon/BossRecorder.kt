@@ -56,6 +56,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var floor = ""
     private var phase = ""
     private var armed = false
+    private var armedWaitTicks = 0
     private var frameUsed = false
     private var aligning = false
     private var alignment: RotationAnimation? = null
@@ -154,7 +155,11 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             }
             if (sessionPaused) return@on
             if (armed) {
-                if (mc.screen != null || (playback != null && movementKeysHeld())) return@on
+                if (mc.screen == null && playback != null && movementKeysHeld()) {
+                    if (++armedWaitTicks == 40) modMessage("Playback waiting: a movement key (WASD, jump or sneak) is still held.")
+                    return@on
+                }
+                if (mc.screen != null) return@on
                 enteringInputs.arm(0)
                 if (aligning) alignment = RotationAnimation(player.yRot.toDouble(),player.xRot.toDouble(),180)
                 armed = false
@@ -491,6 +496,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         resumeArmed = false
         cameraSamples.clear()
         armed = true
+        armedWaitTicks = 0
         return true
     }
 
@@ -597,9 +603,10 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
     }
 
+    // Sprint is left out: auto-sprint mods (e.g. NoammAddons) hold it down permanently, and it does not move you on its own.
     private fun movementKeysHeld() = with(mc.options) {
         keyUp.isDown || keyDown.isDown || keyLeft.isDown || keyRight.isDown ||
-            keyJump.isDown || keyShift.isDown || keySprint.isDown
+            keyJump.isDown || keyShift.isDown
     }
 
     @JvmStatic
