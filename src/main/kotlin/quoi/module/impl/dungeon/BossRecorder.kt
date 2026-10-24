@@ -667,7 +667,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
         if (phasePending && !leverLoadoutDone && leverLoadout > 0 && !ContainerManager.active) {
             leverLoadoutDone = true
-            if (LoadoutSwapper.equip(leverLoadout, preventMove = true, blockInput = false, fastMode = true)) hotbarPending = leverHotbar.isNotBlank()
+            if (LoadoutSwapper.equip(leverLoadout, preventMove = true, blockInput = false, fastMode = true, quick = true)) hotbarPending = leverHotbar.isNotBlank()
         }
         // Never move off while the loadout or hotbar swap is still running, even if the phase already started.
         val busy = swapBusy()
@@ -949,7 +949,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             } else modMessage("Debug: no command recorded at this loadout mark.")
             return false
         }
-        if (leverLoadout <= 0 || !LoadoutSwapper.equip(leverLoadout, preventMove = true, blockInput = false, fastMode = true)) return false
+        if (leverLoadout <= 0 || !LoadoutSwapper.equip(leverLoadout, preventMove = true, blockInput = false, fastMode = true, quick = true)) return false
         hotbarPending = leverHotbar.isNotBlank()
         modMessage("Swapping to loadout $leverLoadout; route holds until it's done.")
         return true
@@ -957,7 +957,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
 
     /** True while the loadout swap, or the hotbar preset that follows it, is still running. */
     private fun swapBusy(): Boolean {
-        if (ContainerManager.active || AutoHotbar.busy) return true
+        if (ContainerManager.active || AutoHotbar.busy || LoadoutSwapper.equipping) return true
         if (!hotbarPending) return false
         hotbarPending = false
         return AutoHotbar.loadForRoute(leverHotbar.trim())
