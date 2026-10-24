@@ -6,8 +6,6 @@ import quoi.QuoiMod.logger
 object AnnotationLoader {
     fun load() {
         ClassGraph()
-            .enableClasspath()
-            .enableNonSystemModules()
             .enableClassInfo()
             .enableAnnotationInfo()
             .acceptPackages("quoi")

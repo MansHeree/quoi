@@ -100,9 +100,8 @@ dependencies {
 
     property("classgraph_version").let {
         implementation("io.github.classgraph:classgraph:$it")
-        listOf("classgraph", "classgraph-classpath", "classgraph-vfs", "classgraph-base").forEach { artifact ->
-            include("io.github.classgraph:$artifact:$it")
-        }
+        // 4.8.x matches NoammAddons; Fabric loads only the newest bundled copy and 6.x drops enableAllInfo().
+        include("io.github.classgraph:classgraph:$it")
     }
 
     findProperty("minecraft_lwjgl_version")?.let {

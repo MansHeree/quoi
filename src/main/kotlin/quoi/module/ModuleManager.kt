@@ -18,10 +18,10 @@ object ModuleManager : EventListener {
         ClassGraph()
             .enableClassInfo()
             .acceptPackages("quoi.module.impl")
-            .enableClassLoaders(classLoader)
+            .overrideClassLoaders(classLoader)
             .scan()
             .use { scan ->
-                scan.getAllSubclasses(Module::class.java.name)
+                scan.getSubclasses(Module::class.java.name)
                     .filter { !it.isAbstract }
                     .sortedBy { it.name }
                     .forEach { classInfo ->
