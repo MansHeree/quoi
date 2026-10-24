@@ -24,6 +24,8 @@ import quoi.utils.skyblock.player.LeapManager
 import quoi.api.skyblock.dungeon.enums.DungeonClass
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 import java.io.File
+import quoi.utils.skyblock.player.LoadoutSwapper
+import quoi.utils.skyblock.player.container.task.ContainerManager
 import net.minecraft.world.phys.Vec3
 import quoi.api.colour.Colour
 import quoi.utils.render.drawLine
@@ -42,6 +44,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var recordedMineTarget: BossMineTarget? = null
     private val startRings by switch("Start rings", true, "Walk into enabled recording rings to replay them.")
     private val smoothCamera by switch("Smooth camera", true, "Smooth recorded camera velocity between samples without changing movement timing.")
+    private val leverLoadout by slider("Lever loadout", 0, 0, 12, 1, "Loadout slot to equip automatically while a route waits at a lever for its phase. 0 = off.")
     private val driftLimit by slider("Drift limit", 1.0, 0.25, 3.0, 0.25, "Stop playback when this far from the recorded position.", unit = "blocks")
     private val folder = File(configPath, "boss_recordings").apply { mkdirs() }
     private val ringsFile = File(configPath, "boss_recording_rings.json")
@@ -89,6 +92,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var lastServerTeleport = -100
     private var resyncBudget = 0
     private var phaseWaiting = false
+    private var leverLoadoutDone = false
     // Manual input stops playback, except while held at a lever waiting for its phase (menus and loadout swaps are fine then).
     private val watchingInput get() = playback != null && !armed && !sessionPaused && !leapWaiting && !phaseWaiting
     private var cameraLag = 0.0
@@ -455,7 +459,13 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             ?.let { level.getBlockState(it.blockPos).block is net.minecraft.world.level.block.LeverBlock } == true
         val current = Floor7.getPhase().ordinal
         val needed = hit?.let { BossReplayChecks.phaseAtY(it.blockPos.y) } ?: 0
-        val wait = lever && current != 0 && current < needed
+        val phasePending = lever && current != 0 && current < needed
+        if (phasePending && !leverLoadoutDone && leverLoadout > 0 && !ContainerManager.active) {
+            leverLoadoutDone = true
+            LoadoutSwapper.equip(leverLoadout, preventMove = true, blockInput = false, fastMode = true)
+        }
+        // Never move off while the loadout menu is still open, even if the phase already started.
+        val wait = phasePending || (phaseWaiting && ContainerManager.active)
         if (wait) {
             if (!phaseWaiting) modMessage("Waiting at the lever for P$needed to start. You can open menus or swap loadouts now; movement stays blocked.")
             phaseWaiting = true
@@ -573,6 +583,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         lastServerTeleport = -100
         cameraLag = 0.0
         resyncBudget = 200
+        leverLoadoutDone = false
         lastServerKnockback = -100
         enteringInputs.arm(0)
         entryCamera = null
