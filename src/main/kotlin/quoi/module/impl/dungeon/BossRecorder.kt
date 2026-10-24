@@ -25,6 +25,7 @@ import quoi.api.skyblock.dungeon.enums.DungeonClass
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 import java.io.File
 import quoi.utils.skyblock.player.LoadoutSwapper
+import quoi.module.impl.general.AutoHotbar
 import quoi.utils.skyblock.player.container.task.ContainerManager
 import net.minecraft.world.phys.Vec3
 import quoi.api.colour.Colour
@@ -45,6 +46,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private val startRings by switch("Start rings", true, "Walk into enabled recording rings to replay them.")
     private val smoothCamera by switch("Smooth camera", true, "Smooth recorded camera velocity between samples without changing movement timing.")
     private val leverLoadout by slider("Lever loadout", 0, 0, 12, 1, "Loadout slot to equip automatically while a route waits at a lever for its phase. 0 = off.")
+    private val leverHotbar by textInput("Lever hotbar", "", 32, "Auto Hotbar preset to equip right after the loadout swap (lever or loadout mark). Empty = off.", "preset name")
     private val debugLoadoutCommand by switch("Debug: run marked command", false, "At a loadout mark, send the command typed there while recording (e.g. /dsc speed 600) instead of equipping the loadout. For practice servers.")
     private val driftLimit by slider("Drift limit", 1.0, 0.25, 3.0, 0.25, "Stop playback when this far from the recorded position.", unit = "blocks")
     private val folder = File(configPath, "boss_recordings").apply { mkdirs() }
@@ -100,6 +102,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var loadoutWaiting = false
     private var resumeAfterMarker = false
     private var resumeOnInput = false
+    private var hotbarPending = false
     // Manual input stops playback, except while held at a lever waiting for its phase (menus and loadout swaps are fine then).
     private val watchingInput get() = playback != null && !armed && !sessionPaused && !leapWaiting && !phaseWaiting && !loadoutWaiting
     private var cameraLag = 0.0
@@ -239,11 +242,12 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                     } else modMessage("Debug: no command recorded at this loadout mark.")
                 } else if (leverLoadout > 0 && LoadoutSwapper.equip(leverLoadout, preventMove = true, blockInput = false, fastMode = true)) {
                     loadoutWaiting = true
+                    hotbarPending = leverHotbar.isNotBlank()
                     modMessage("Swapping to loadout $leverLoadout; route holds until it's done.")
                 }
             }
             if (loadoutWaiting) {
-                if (ContainerManager.active) {
+                if (swapBusy()) {
                     frameUsed = false
                     setActions(false, false)
                     mc.player?.input?.keyPresses = net.minecraft.world.entity.player.Input(false, false, false, false, false, false, false)
@@ -511,10 +515,11 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         val phasePending = lever && current != 0 && current < needed
         if (phasePending && !leverLoadoutDone && leverLoadout > 0 && !ContainerManager.active) {
             leverLoadoutDone = true
-            LoadoutSwapper.equip(leverLoadout, preventMove = true, blockInput = false, fastMode = true)
+            if (LoadoutSwapper.equip(leverLoadout, preventMove = true, blockInput = false, fastMode = true)) hotbarPending = leverHotbar.isNotBlank()
         }
-        // Never move off while the loadout menu is still open, even if the phase already started.
-        val wait = phasePending || (phaseWaiting && ContainerManager.active)
+        // Never move off while the loadout or hotbar swap is still running, even if the phase already started.
+        val busy = swapBusy()
+        val wait = phasePending || (phaseWaiting && busy)
         if (wait) {
             if (!phaseWaiting) modMessage("Waiting at the lever for P$needed to start. You can open menus or swap loadouts now; movement stays blocked.")
             phaseWaiting = true
@@ -639,6 +644,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         loadoutWaiting = false
         resumeAfterMarker = false
         resumeOnInput = false
+        hotbarPending = false
         lastServerKnockback = -100
         enteringInputs.arm(0)
         entryCamera = null
@@ -750,6 +756,14 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
         resumeAfterMarker = true
         modMessage("Loadout swap marked at tick ${frames.size}; close chat, then move or press a key to keep recording.")
+    }
+
+    /** True while the loadout swap, or the hotbar preset that follows it, is still running. */
+    private fun swapBusy(): Boolean {
+        if (ContainerManager.active || AutoHotbar.busy) return true
+        if (!hotbarPending) return false
+        hotbarPending = false
+        return AutoHotbar.loadForRoute(leverHotbar.trim())
     }
 
     private fun resumeFromMark() {
@@ -921,6 +935,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         quickChatPause = false
         resumeAfterMarker = false
         resumeOnInput = false
+        hotbarPending = false
         logger.info("[BossRecorder] name=$routeLabel tick=$index reason=$reason recorded=${frames?.size ?: 0}")
     }
 

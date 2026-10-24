@@ -232,6 +232,18 @@ object AutoHotbar : Module(
         modMessage("&aSaved hotbar preset &e$name&a.")
     }
 
+    val busy get() = isSwapping || swapJob?.isActive == true
+
+    /** Loads [presetName] for a boss route; false if it couldn't start (module off, busy, or no such preset). */
+    fun loadForRoute(presetName: String): Boolean {
+        if (!enabled) return false.also { modMessage("&cAuto Hotbar is disabled; skipping preset &e$presetName&c.") }
+        if (busy) return false
+        val preset = findPreset(presets, presetName, fuzzy = true)
+            ?: return false.also { modMessage("&cPreset &e$presetName &cdoesn't exist.") }
+        load(preset)
+        return swapJob?.isActive == true
+    }
+
     private fun load(presetName: String) {
         if (!enabled || isSwapping || swapJob?.isActive == true) return
         val preset = findPreset(presets, presetName, fuzzy = true)
