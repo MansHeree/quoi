@@ -15,7 +15,7 @@ data class BossCameraSample(val tick: Double, val yaw: Float, val pitch: Float)
 
 data class BossLeap(val tick: Int, val role: String)
 
-data class BossRecording(val version: Int = 1, val floor: String, val phase: String, val frames: List<BossFrame>, val camera: List<BossCameraSample>? = null, val terminalWaits: List<Int>? = null, val leaps: List<BossLeap>? = null, val loadoutSwaps: List<Int>? = null)
+data class BossRecording(val version: Int = 1, val floor: String, val phase: String, val frames: List<BossFrame>, val camera: List<BossCameraSample>? = null, val terminalWaits: List<Int>? = null, val leaps: List<BossLeap>? = null, val loadoutSwaps: List<Int>? = null, val loadoutCommands: List<String?>? = null)
 
 internal fun hasRecordedChanges(original: BossRecording?, frames: List<BossFrame>, terminals: List<Int>, leaps: List<BossLeap>, loadoutSwaps: List<Int> = emptyList()) =
     original == null || frames != original.frames || terminals != original.terminalWaits.orEmpty() || leaps != original.leaps.orEmpty() ||
