@@ -174,6 +174,11 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                     return@on
                 }
                 if (mc.screen != null) return@on
+                // Never start moving while a mask equip (or any other menu task) has the inventory open.
+                if (playback != null && quoi.utils.skyblock.player.container.task.ContainerManager.active) {
+                    if (++armedWaitTicks == 1) modMessage("Playback waiting for the equipment swap to finish.")
+                    return@on
+                }
                 enteringInputs.arm(0)
                 if (aligning) alignment = RotationAnimation(player.yRot.toDouble(),player.xRot.toDouble(),180)
                 armed = false
@@ -813,7 +818,6 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         phaseWaiting = false
         aligning = false
         if (wasPlaying) {
-            quoi.module.impl.floor7.AutoInvincibility.afterRoute()
             setActions(false, false)
             mc.gameMode?.stopDestroyBlock()
             mc.player?.input?.keyPresses = net.minecraft.world.entity.player.Input(false, false, false, false, false, false, false)

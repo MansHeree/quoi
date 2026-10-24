@@ -42,7 +42,6 @@ object AutoInvincibility : Module(
     private val fastMode by switch("Fast mode", desc = "Uses the shortest movement and input block while equipping masks or swapping through the pet menu. Does not affect Rod Swap.")
 
     private var swapping = false
-    private var deferredUntilRouteEnds = false
     private var rodSwapping = false
     /** True while a rod swap holds the hotbar during a boss route, so the route leaves it alone. */
     val swappingForRoute get() = rodSwapping && BossRecorder.routePlaying
@@ -80,9 +79,8 @@ object AutoInvincibility : Module(
                 }
             }
 
-            // During a boss route only Phoenix (rod swap) is used; mask swaps open the inventory and wait for the route to end.
+            // During a boss route only Phoenix (rod swap) is used: mask swaps open the inventory, and moving then gets you kicked.
             val routePlaying = BossRecorder.routePlaying
-            if (routePlaying) deferredUntilRouteEnds = true
             val nextItem = (if (routePlaying) listOf(InvincibilityType.PHOENIX) else invincibilityPriority).firstOrNull { type ->
                 type.currentCooldown <= 0 && when (type) {
                     InvincibilityType.SPIRIT -> useSpiritMask && SkyblockPlayer.currentMask != Mask.SPIRIT
@@ -90,7 +88,7 @@ object AutoInvincibility : Module(
                     InvincibilityType.PHOENIX -> usePhoenixPet && !isPhoenixEquipped()
                 }
             } ?: run {
-                if (routePlaying) return@on modMessage("§eRoute playing; mask swap waits until it ends.")
+                if (routePlaying) return@on modMessage("§eRoute playing; skipping mask swap.")
                 swapToPreviousPet("§cNo invincibility left, swapping back to previous pet.")
                 return@on
             }
@@ -104,25 +102,6 @@ object AutoInvincibility : Module(
             if (proc == InvincibilityType.PHOENIX) {
                 startPhoenixProcWatch()
             }
-        }
-    }
-
-    /** Called when a boss route ends: equip the mask that was held back during it. */
-    fun afterRoute() {
-        if (!deferredUntilRouteEnds || !enabled) return
-        deferredUntilRouteEnds = false
-        if (Dungeon.isDead || swapping) return
-        val mask = invincibilityPriority.firstOrNull { type ->
-            type.currentCooldown <= 0 && when (type) {
-                InvincibilityType.SPIRIT -> useSpiritMask && SkyblockPlayer.currentMask != Mask.SPIRIT
-                InvincibilityType.BONZO -> useBonzoMask && SkyblockPlayer.currentMask != Mask.BONZO
-                InvincibilityType.PHOENIX -> false
-            }
-        }
-        when (mask) {
-            InvincibilityType.SPIRIT -> triggerEquip("Spirit Mask")
-            InvincibilityType.BONZO -> triggerEquip("Bonzo's Mask")
-            else -> {}
         }
     }
 
@@ -147,6 +126,7 @@ object AutoInvincibility : Module(
                 wait(swapDelay, server = true)
 
                 if (!waitUntilNotInTerminal()) return@launch
+                if (BossRecorder.routePlaying) return@launch modMessage("§eRoute playing; skipping $maskName.")
 
                 modMessage("§eEquipping $maskName.")
 
@@ -279,7 +259,6 @@ object AutoInvincibility : Module(
         phoenixWatchId++
         phoenixSwapId++
         previousPet = null
-        deferredUntilRouteEnds = false
     }
 
     private enum class PhoenixSwapMethod {
