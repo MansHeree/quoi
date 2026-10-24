@@ -88,6 +88,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var index = 0
     private var lastServerTeleport = -100
     private var resyncBudget = 0
+    private var phaseWaiting = false
     private var cameraLag = 0.0
     private var cameraLagNanos = 0L
     private var lastServerKnockback = -100
@@ -152,6 +153,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                     serverTick - terminalStartTick, System.nanoTime() - terminalStartNanos)
                 if ((!terminalSeen && !skipped) || mc.screen != null) return@on
                 terminalWaiting = false
+        phaseWaiting = false
                 sessionPaused = false
                 modMessage(if (skipped) "Terminal did not open; skipping recorded wait." else "Terminal closed; continuing route.")
                 if (skipped) logger.info("[BossRecorder] terminal-wait-skipped name=$routeLabel tick=$index serverTicks=${serverTick-terminalStartTick}")
@@ -226,17 +228,18 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                 logger.info("[BossRecorder] drift tick=$index expected=(${frame.x}, ${frame.y}, ${frame.z}) actual=${player.position()} teleportTick=$lastServerTeleport knockbackTick=$lastServerKnockback")
                 return@on finish("position drift ${"%.2f".format(distance)} blocks at tick $index$cause")
             }
-            if (itemId(player.inventory.getItem(frame.slot)) != frame.item) return@on finish("hotbar item mismatch in slot ${frame.slot + 1}")
+            if (!BossReplayChecks.sameItem(itemId(player.inventory.getItem(frame.slot)), frame.item)) return@on finish("hotbar item mismatch in slot ${frame.slot + 1}")
             if (!SwapManager.swapToSlot(frame.slot).success) return@on finish("hotbar slot could not be selected")
             player.rotate(frame.yaw, frame.pitch)
             mc.hitResult = player.pick(player.blockInteractionRange(), 1f, false)
+            if (frame.use && !useHeld && waitForLeverPhase()) return@on
             mc.crosshairPickEntity = null
             setActions(frame.attack, frame.use)
         }
 
         on<KeyEvent.Input>(Priority.LOWEST) {
             if (!busy) return@on
-            if (mc.screen != null || leapWaiting) {
+            if (mc.screen != null || leapWaiting || phaseWaiting) {
                 input = MutableInput()
                 return@on
             }
@@ -337,7 +340,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             return null
         }
         val route = playback ?: return null
-        val tick = (index - 1 + partialTick.toDouble() + cameraOffset()).coerceAtLeast(0.0)
+        val tick = (index - 1 + (if (phaseWaiting) 1.0 else partialTick.toDouble()) + cameraOffset()).coerceAtLeast(0.0)
         val sample = BossCameraTrack.sample(route.camera.orEmpty(), tick, smoothCamera)
             ?: route.frames.getOrNull((index-1).coerceAtLeast(0))?.let { BossCameraSample(tick,it.yaw,it.pitch) } ?: return null
         val entry = entryCamera
@@ -429,6 +432,27 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
         if (distance>16 || kotlin.math.abs(player.y-f.y)>0.75 || alignTicks-lastAlignProgress>60) finish("cannot align to start; path obstructed or wrong height")
         return false
+    }
+
+    // Levers can't be flipped before their phase starts, so hold at the lever until it does.
+    private fun waitForLeverPhase(): Boolean {
+        val hit = mc.hitResult as? net.minecraft.world.phys.BlockHitResult
+        val lever = hit?.takeIf { it.type == net.minecraft.world.phys.HitResult.Type.BLOCK }
+            ?.let { level.getBlockState(it.blockPos).block is net.minecraft.world.level.block.LeverBlock } == true
+        val current = Floor7.getPhase().ordinal
+        val needed = hit?.let { BossReplayChecks.phaseAtY(it.blockPos.y) } ?: 0
+        val wait = lever && current != 0 && current < needed
+        if (wait) {
+            if (!phaseWaiting) modMessage("Waiting at the lever for P$needed to start.")
+            phaseWaiting = true
+            frameUsed = false
+            setActions(false, false)
+            mc.player?.input?.keyPresses = net.minecraft.world.entity.player.Input(false, false, false, false, false, false, false)
+        } else if (phaseWaiting) {
+            phaseWaiting = false
+            modMessage("P$needed started; continuing $routeLabel.")
+        }
+        return wait
     }
 
     private fun isTerminalScreen() = mc.screen?.title?.string?.let { title -> Dungeon.terminalTitles.any { title.contains(it) } } == true
@@ -540,6 +564,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         entryCamera = null
         sessionPaused = false
         terminalWaiting = false
+        phaseWaiting = false
         terminalSeen = false
         leapMarkers.clear()
         consumedLeaps.clear()
@@ -780,6 +805,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         armed = false
         sessionPaused = false
         terminalWaiting = false
+        phaseWaiting = false
         aligning = false
         if (wasPlaying) {
             setActions(false, false)

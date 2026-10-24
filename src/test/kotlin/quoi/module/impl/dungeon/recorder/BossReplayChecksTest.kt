@@ -118,4 +118,15 @@ class BossReplayChecksTest {
         assertNull(BossReplayChecks.resync(path, 10, 12.0, 9.0, 3.0, 1.0))
         assertNull(BossReplayChecks.resync(path, 20, 0.0, 2.0, 3.0, 1.0))
     }
+
+    @Test fun superboomAndInfiniboomCountAsTheSameItem() {
+        assertTrue(BossReplayChecks.sameItem("SUPERBOOM_TNT", "INFINITE_SUPERBOOM_TNT"))
+        assertTrue(BossReplayChecks.sameItem("INFINITE_SUPERBOOM_TNT", "SUPERBOOM_TNT"))
+        assertFalse(BossReplayChecks.sameItem("BONZO_STAFF", "SUPERBOOM_TNT"))
+    }
+    @Test fun leverPhaseFollowsBossHeights() {
+        assertEquals(1, BossReplayChecks.phaseAtY(220))
+        assertEquals(3, BossReplayChecks.phaseAtY(120))
+        assertEquals(5, BossReplayChecks.phaseAtY(10))
+    }
 }

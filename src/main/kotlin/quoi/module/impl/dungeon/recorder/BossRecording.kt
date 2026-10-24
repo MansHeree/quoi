@@ -73,6 +73,11 @@ internal object BossReplayChecks {
         val best = range.minByOrNull { distance(frames[it], x, y, z) } ?: return null
         return best.takeIf { it != index && distance(frames[it], x, y, z) <= limit }
     }
+    // Superboom and Infiniboom do the same thing in a route.
+    private val itemAliases = mapOf("INFINITE_SUPERBOOM_TNT" to "SUPERBOOM_TNT")
+    fun sameItem(held: String?, recorded: String?) = (itemAliases[held] ?: held) == (itemAliases[recorded] ?: recorded)
+    /** F7 boss phase (1-5) a block at this height belongs to; matches Floor7.getPhaseAt. */
+    fun phaseAtY(y: Int) = when { y > 210 -> 1; y > 155 -> 2; y > 100 -> 3; y > 45 -> 4; else -> 5 }
     fun validName(name: String) = name.matches(Regex("[A-Za-z0-9_-]{1,64}"))
     fun validate(route: BossRecording): Boolean = route.version in 1..5 && route.floor in listOf("F7", "M7") &&
         route.phase in listOf("P1", "P2", "P3", "P4", "P5") && route.frames.isNotEmpty() && route.frames.size <= 12000 &&
