@@ -957,7 +957,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
 
     /** True while the loadout swap, or the hotbar preset that follows it, is still running. */
     private fun swapBusy(): Boolean {
-        if (ContainerManager.active || AutoHotbar.busy || LoadoutSwapper.equipping) return true
+        if (ContainerManager.active || AutoHotbar.busy) return true
         if (!hotbarPending) return false
         hotbarPending = false
         return AutoHotbar.loadForRoute(leverHotbar.trim())

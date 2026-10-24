@@ -3,7 +3,6 @@ package quoi.utils.skyblock.player
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket
 import net.minecraft.world.item.ItemStack
-import quoi.api.events.ChatEvent
 import quoi.api.events.PacketEvent
 import quoi.api.events.core.EventListener
 import quoi.api.events.core.on
@@ -25,20 +24,14 @@ object LoadoutSwapper : EventListener {
     private val loadoutMenu = Regex("""^\(\d+/\d+\) Loadouts$""")
 
     // quick swaps (boss routes) don't wait for Hypixel to reopen the menu: like Noamm's loadout hotkeys they close
-    // straight away and silently close the reopened menu; the equip itself is confirmed by the "You equipped" message
+    // straight away and silently close the reopened menu
     private var autoCloseUntil = 0L
-    private var equipPendingUntil = 0L
-    /** True from a quick swap's click until Hypixel confirms the equip (at most 1.5s). */
-    val equipping get() = System.currentTimeMillis() < equipPendingUntil
 
     init {
         on<PacketEvent.Received, ClientboundOpenScreenPacket> {
             if (System.currentTimeMillis() > autoCloseUntil || !loadoutMenu.matches(packet.title.string.noControlCodes)) return@on
             cancel()
             mc.connection?.send(ServerboundContainerClosePacket(packet.containerId))
-        }
-        on<ChatEvent.Packet> {
-            if (unformatted.startsWith("You equipped ")) equipPendingUntil = 0L
         }
 
         QuoiCommand.command.sub("loadout") { slot: Int ->
@@ -76,10 +69,7 @@ object LoadoutSwapper : EventListener {
             onFinished { result ->
                 when (result) {
                     ContainerTaskResult.Success -> {
-                        if (quick) {
-                            autoCloseUntil = System.currentTimeMillis() + 3000
-                            equipPendingUntil = System.currentTimeMillis() + 1500
-                        }
+                        if (quick) autoCloseUntil = System.currentTimeMillis() + 3000
                         modMessage("&aEquipped loadout &f$slot")
                     }
                     ContainerTaskResult.Busy,
