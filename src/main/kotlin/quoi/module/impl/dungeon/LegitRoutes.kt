@@ -129,8 +129,9 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
     @JvmStatic fun getPacketUseDirection(): Direction? = packetUseDirection
     private var lastMode = Mode.ActionRings
     val recorderMode get() = routeMode.selected == Mode.MovementRecorder
-    // Boss Recorder rings work alongside Action Rings too, just not while one of these rings is running or routes are paused.
-    val allowRecorderRings get() = !enabled || (!paused && (recorderMode || activeRing == null))
+    // Boss Recorder rings work alongside Action Rings, just not while one of these rings is running. Pausing Action Rings
+    // (e.g. by moving the mouse during clear) doesn't block them; in Movement Recorder mode pause still applies.
+    val allowRecorderRings get() = !enabled || (if (recorderMode) !paused else activeRing == null)
     fun releaseForRecorder() { stop("recorder started") }
     private enum class Mode { ActionRings, MovementRecorder }
 
