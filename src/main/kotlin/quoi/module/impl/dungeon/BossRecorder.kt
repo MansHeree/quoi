@@ -48,7 +48,6 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private val rings = ConfigSystem.load(ringsFile) { mutableListOf<BossStartRing>() }
     private val entries = mutableMapOf<String, BossRingEntry>()
     private val enteringInputs = BossRingInputs()
-    private var ringStart = false
     private var entryCamera: Pair<Float, Float>? = null
     private var recording: MutableList<BossFrame>? = null
     private var playback: BossRecording? = null
@@ -163,7 +162,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                     sessionPaused = true
                     return@on modMessage("Return to the pause position and direction before resuming.")
                 }
-                if (!resumeArmed && !ringStart && playback != null && !atStart(playback!!.frames.first())) return@on finish("stand at the recorded start and face its direction")
+                if (!resumeArmed && !aligning && playback != null && !atStart(playback!!.frames.first())) return@on finish("stand at the recorded start and face its direction")
                 resumeArmed = false
                 modMessage(if (recording != null) "Recording $routeLabel. /bossroute stop saves it." else "Playing $routeLabel. Move the mouse or press a key to stop.")
             } else if (mc.screen != null) return@on pauseSession("screen opened; /bossroute resume to continue")
@@ -391,7 +390,10 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         modMessage(if (seen) "Waiting for terminal to close." else "Waiting for recorded terminal to open and close.")
     }
 
-    private fun ringContext(ring: BossStartRing) = Dungeon.floor?.name == ring.floor &&
+    // F7 and M7 share the same boss map, so routes recorded on either floor play on both.
+    private fun sameBossFloor(name: String) = Dungeon.isFloor(7) && name in listOf("F7", "M7")
+
+    private fun ringContext(ring: BossStartRing) = sameBossFloor(ring.floor) &&
         (Floor7.getPhase().name == "Unknown" || Floor7.getPhase().name == ring.phase)
 
     private fun tickRings() {
@@ -470,7 +472,6 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         phase = Floor7.getPhase().takeIf { it.name != "Unknown" }?.name ?: Floor7.getPhaseAt().name
         index = 0
         enteringInputs.arm(0)
-        ringStart = false
         entryCamera = null
         sessionPaused = false
         terminalWaiting = false
@@ -505,14 +506,14 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         val file = File(folder, "$routeName.json")
         val route = runCatching { file.reader().use { ConfigSystem.gson.fromJson(it, BossRecording::class.java) } }.getOrNull()
         if (route == null || !runCatching { BossReplayChecks.validate(route) }.getOrDefault(false)) { modMessage("Recording is missing or invalid."); return }
-        if (route.floor != floor || route.phase != phase) { modMessage("This route requires ${route.floor} ${route.phase}."); return }
-        if (!fromRing && !atStart(route.frames.first())) {
-            val f = route.frames.first()
-            modMessage("Start at ${f.x}, ${f.y}, ${f.z}; yaw ${f.yaw}, pitch ${f.pitch} (within 0.35 blocks / 5 degrees).")
+        if (!sameBossFloor(route.floor) || route.phase != phase) { modMessage("This route requires F7/M7 ${route.phase}."); return }
+        val f = route.frames.first()
+        val alignToStart = fromRing || !atStart(f)
+        if (alignToStart && !fromRing && (BossReplayChecks.distance(f, player.x, player.y, player.z) > 4.0 || kotlin.math.abs(player.y-f.y) > 0.5)) {
+            modMessage("Stand within 4 blocks of the start on the same level: ${f.x}, ${f.y}, ${f.z}.")
             return
         }
-        ringStart = fromRing
-        if (fromRing) {
+        if (alignToStart) {
             aligning = true
             alignment = RotationAnimation(player.yRot.toDouble(),player.xRot.toDouble(),180)
             enteringInputs.arm(inputMask(player.input.keyPresses))
@@ -525,7 +526,11 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
         extendAfterPlayback = extend
         playback = route
-        modMessage(if (fromRing) "Start ring: $routeName. Release movement keys to begin." else "Playback armed; close chat and release movement keys to begin.")
+        modMessage(when {
+            fromRing -> "Start ring: $routeName. Release movement keys to begin."
+            alignToStart -> "Playback armed; close chat and release movement keys to rotate and walk to the start."
+            else -> "Playback armed; close chat and release movement keys to begin."
+        })
     }
 
     private fun beginContinuation(route: BossRecording) {
