@@ -305,10 +305,10 @@ object AutoHotbar : Module(
         wait(baseDelay + randomTicks)
     }
 
-    // fast (boss routes, standing still): no pass delays, 1 tick per click, and stop once a pass has nothing left to fix
+    // fast (boss routes): same delays as configured, but stop once a pass has nothing left to fix
     private suspend fun runSwapPasses(preset: HotbarPreset, fast: Boolean = false) {
         val passes = listOf(true, false, true)
-        if (!fast) waitRandomDelay(swapPassDelay, passDelayRandomness)
+        waitRandomDelay(swapPassDelay, passDelayRandomness)
 
         blockingGameInput = true
         player.stop()
@@ -316,12 +316,11 @@ object AutoHotbar : Module(
             if (blockInput) suppressItemUse(AutoHotbar)
             var swapped = false
             for ((index, includeHotbar) in passes.withIndex()) {
-                if (index > 0 && !fast) waitRandomDelay(swapPassDelay, passDelayRandomness)
-                val passSwapped = runPass(preset, includeHotbar, fast)
-                swapped = passSwapped || swapped
-                if (fast && index > 0 && !passSwapped) break
+                if (fast && index > 0 && (HOTBAR_START..HOTBAR_END).none { needsFix(preset, it) }) break
+                if (index > 0) waitRandomDelay(swapPassDelay, passDelayRandomness)
+                swapped = runPass(preset, includeHotbar) || swapped
             }
-            if (swapped && !fast) wait(postSwapDelay)
+            if (swapped) wait(postSwapDelay)
         } finally {
             stopInputBlock()
         }
@@ -339,17 +338,24 @@ object AutoHotbar : Module(
         else mc.execute(restore)
     }
 
-    private suspend fun runPass(preset: HotbarPreset, includeHotbar: Boolean, fast: Boolean = false): Boolean {
+    private suspend fun runPass(preset: HotbarPreset, includeHotbar: Boolean): Boolean {
         val interacted = mutableSetOf<Int>()
         var swapped = false
         for (slot in HOTBAR_START..HOTBAR_END) {
             val item = preset.slots.getOrNull(slot) ?: HotbarItem()
             if (setSlot(slot, item, interacted, includeHotbar)) {
                 swapped = true
-                if (fast) wait(1) else waitRandomDelay(clickDelay, clickDelayRandomness)
+                waitRandomDelay(clickDelay, clickDelayRandomness)
             }
         }
         return swapped
+    }
+
+    /** Whether hotbar [slot] still differs from the preset. */
+    private fun needsFix(preset: HotbarPreset, slot: Int): Boolean {
+        val item = preset.slots.getOrNull(slot) ?: HotbarItem()
+        val current = player.inventory.getItem(slot)
+        return if (item.isEmpty) !current.isEmpty else current.isEmpty || !item.matches(current)
     }
 
     private fun setSlot(slot: Int, item: HotbarItem, interacted: MutableSet<Int>, includeHotbar: Boolean): Boolean {
