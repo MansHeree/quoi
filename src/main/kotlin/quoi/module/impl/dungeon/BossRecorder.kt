@@ -84,6 +84,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private val terminalMarkers = mutableListOf<Int>()
     private val consumedTerminals = mutableSetOf<Int>()
     private var index = 0
+    private var lastServerTeleport = -100
+    private var lastServerKnockback = -100
     private var miningTarget: net.minecraft.core.BlockPos? = null
     private var attackHeld = false
     private var useHeld = false
@@ -190,7 +192,15 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             }
             val frame = route.frames[index]
             val distance = BossReplayChecks.distance(frame, player.x, player.y, player.z)
-            if (distance > driftLimit) return@on finish("position drift ${"%.2f".format(distance)} blocks at tick $index")
+            if (distance > driftLimit) {
+                val cause = when {
+                    index - lastServerTeleport <= 3 -> " (server teleported you back ${index - lastServerTeleport} ticks ago - lagback)"
+                    index - lastServerKnockback <= 10 -> " (server knockback ${index - lastServerKnockback} ticks ago - late Bonzo/explosion push from ping)"
+                    else -> ""
+                }
+                logger.info("[BossRecorder] drift tick=$index expected=(${frame.x}, ${frame.y}, ${frame.z}) actual=${player.position()} teleportTick=$lastServerTeleport knockbackTick=$lastServerKnockback")
+                return@on finish("position drift ${"%.2f".format(distance)} blocks at tick $index$cause")
+            }
             if (itemId(player.inventory.getItem(frame.slot)) != frame.item) return@on finish("hotbar item mismatch in slot ${frame.slot + 1}")
             if (!SwapManager.swapToSlot(frame.slot).success) return@on finish("hotbar slot could not be selected")
             player.rotate(frame.yaw, frame.pitch)
@@ -262,6 +272,10 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
         on<PacketEvent.ReceivedPost, ClientboundPlayerPositionPacket> {
             if (leapWaiting && leapSent) leapPositionReceived = true
+            if (playback != null) lastServerTeleport = index
+        }
+        on<PacketEvent.ReceivedPost, net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket> {
+            if (playback != null && packet.id == mc.player?.id) lastServerKnockback = index
         }
         on<WorldEvent.Change> { if (busy) finish("world changed"); entries.clear() }
         on<RenderEvent.World> {
@@ -476,6 +490,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         floor = Dungeon.floor!!.name
         phase = Floor7.getPhase().takeIf { it.name != "Unknown" }?.name ?: Floor7.getPhaseAt().name
         index = 0
+        lastServerTeleport = -100
+        lastServerKnockback = -100
         enteringInputs.arm(0)
         entryCamera = null
         sessionPaused = false
