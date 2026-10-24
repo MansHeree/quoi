@@ -93,8 +93,12 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var resyncBudget = 0
     private var phaseWaiting = false
     private var leverLoadoutDone = false
+    private val loadoutMarkers = mutableListOf<Int>()
+    private val consumedLoadouts = mutableSetOf<Int>()
+    private var loadoutWaiting = false
+    private var resumeAfterMarker = false
     // Manual input stops playback, except while held at a lever waiting for its phase (menus and loadout swaps are fine then).
-    private val watchingInput get() = playback != null && !armed && !sessionPaused && !leapWaiting && !phaseWaiting
+    private val watchingInput get() = playback != null && !armed && !sessionPaused && !leapWaiting && !phaseWaiting && !loadoutWaiting
     private var cameraLag = 0.0
     private var cameraLagNanos = 0L
     private var lastServerKnockback = -100
@@ -128,6 +132,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         cmd.sub("extend") { routeName: String -> beginPlay(routeName, extend = true) }.description("Replay a saved route, pause at its end, then /br resume to record a new ending.")
         cmd.sub("stop") { finish("stopped") }.description("Stop playback or save the current recording.")
         cmd.sub("quick") { routeName: String -> quickToggle(routeName) }.description("Start a quick recording; run again to stop and discard it. Closing chat or /br save keeps it.")
+        cmd.sub("loadoutmark") { markLoadout() }.description("While recording: mark a loadout swap here; playback equips the Lever loadout slot at this point.")
         cmd.sub("save") { if (recording != null) finish("saved") else modMessage("Not recording.") }.description("Save and stop the current recording.")
         cmd.sub("pause") { pauseSession("paused") }.description("Pause recording or playback.")
         cmd.sub("resume") { resumeSession() }.description("Resume the paused recording or playback.")
@@ -160,7 +165,6 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                     serverTick - terminalStartTick, System.nanoTime() - terminalStartNanos)
                 if ((!terminalSeen && !skipped) || mc.screen != null) return@on
                 terminalWaiting = false
-        phaseWaiting = false
                 sessionPaused = false
                 modMessage(if (skipped) "Terminal did not open; skipping recorded wait." else "Terminal closed; continuing route.")
                 if (skipped) logger.info("[BossRecorder] terminal-wait-skipped name=$routeLabel tick=$index serverTicks=${serverTick-terminalStartTick}")
@@ -170,6 +174,12 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                 if (playback != null) consumedTerminals.add(index)
                 waitForTerminal(true)
                 return@on
+            }
+            // A loadout mark typed in chat doesn't pause or save the recording: carry on once chat closes.
+            if (resumeAfterMarker && mc.screen == null) {
+                resumeAfterMarker = false
+                sessionPaused = false
+                quickChatPause = false
             }
             if (sessionPaused) return@on
             // Quick mode: chat (or any other screen) closing without /br quick saves the recording.
@@ -212,6 +222,20 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             if (index in route.terminalWaits.orEmpty() && consumedTerminals.add(index)) {
                 waitForTerminal(false)
                 return@on
+            }
+            if (index in route.loadoutSwaps.orEmpty() && consumedLoadouts.add(index) && leverLoadout > 0 &&
+                LoadoutSwapper.equip(leverLoadout, preventMove = true, blockInput = false, fastMode = true)) {
+                loadoutWaiting = true
+                modMessage("Swapping to loadout $leverLoadout; route holds until it's done.")
+            }
+            if (loadoutWaiting) {
+                if (ContainerManager.active) {
+                    frameUsed = false
+                    setActions(false, false)
+                    mc.player?.input?.keyPresses = net.minecraft.world.entity.player.Input(false, false, false, false, false, false, false)
+                    return@on
+                }
+                loadoutWaiting = false
             }
             if (index >= route.frames.size) {
                 if (extendAfterPlayback) beginContinuation(route) else finish("playback complete")
@@ -256,7 +280,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
 
         on<KeyEvent.Input>(Priority.LOWEST) {
             if (!busy) return@on
-            if (mc.screen != null || leapWaiting || phaseWaiting) {
+            if (mc.screen != null || leapWaiting || phaseWaiting || loadoutWaiting) {
                 input = MutableInput()
                 return@on
             }
@@ -316,6 +340,16 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         on<ChatEvent.Packet> {
             if (leapWaiting && leapSent && unformatted == "You have teleported to $leapTarget!") leapConfirmed = true
         }
+        // On a practice server (p3sim) "/dsc speed ..." stands in for the real loadout swap: mark it in the recording.
+        on<PacketEvent.Sent> {
+            if (recording == null) return@on
+            val command = when (val p = packet) {
+                is net.minecraft.network.protocol.game.ServerboundChatCommandPacket -> p.command()
+                is net.minecraft.network.protocol.game.ServerboundChatCommandSignedPacket -> p.command()
+                else -> return@on
+            }
+            if (command.trim().startsWith("dsc speed", ignoreCase = true)) markLoadout()
+        }
         on<PacketEvent.ReceivedPost, ClientboundPlayerPositionPacket> {
             if (leapWaiting && leapSent) leapPositionReceived = true
             if (playback != null) lastServerTeleport = index
@@ -358,7 +392,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             return null
         }
         val route = playback ?: return null
-        val tick = (index - 1 + (if (phaseWaiting) 1.0 else partialTick.toDouble()) + cameraOffset()).coerceAtLeast(0.0)
+        val tick = (index - 1 + (if (phaseWaiting || loadoutWaiting) 1.0 else partialTick.toDouble()) + cameraOffset()).coerceAtLeast(0.0)
         val sample = BossCameraTrack.sample(route.camera.orEmpty(), tick, smoothCamera)
             ?: route.frames.getOrNull((index-1).coerceAtLeast(0))?.let { BossCameraSample(tick,it.yaw,it.pitch) } ?: return null
         val entry = entryCamera
@@ -584,6 +618,10 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         cameraLag = 0.0
         resyncBudget = 200
         leverLoadoutDone = false
+        loadoutMarkers.clear()
+        consumedLoadouts.clear()
+        loadoutWaiting = false
+        resumeAfterMarker = false
         lastServerKnockback = -100
         enteringInputs.arm(0)
         entryCamera = null
@@ -656,6 +694,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
         extendAfterPlayback = extend
         playback = route
+        // Routes with their own loadout marks don't also swap at the lever.
+        leverLoadoutDone = !route.loadoutSwaps.isNullOrEmpty()
         modMessage(when {
             fromRing -> "Start ring: $routeName. Release movement keys to begin."
             alignToStart -> "Playback armed; close chat and release movement keys to rotate and walk to the start."
@@ -676,9 +716,18 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         cameraSamples.addAll(route.camera.orEmpty())
         terminalMarkers.clear()
         terminalMarkers.addAll(route.terminalWaits.orEmpty())
+        loadoutMarkers.clear()
+        loadoutMarkers.addAll(route.loadoutSwaps.orEmpty())
         leapMarkers.clear()
         leapMarkers.addAll(route.leaps.orEmpty())
         pauseSession("saved part finished; /br resume records the new ending, /br stop saves")
+    }
+
+    private fun markLoadout() {
+        val frames = recording ?: return modMessage("Start a recording first, then mark the loadout swap at the right spot.")
+        if (loadoutMarkers.lastOrNull() != frames.size) loadoutMarkers.add(frames.size)
+        resumeAfterMarker = true
+        modMessage("Loadout swap marked at tick ${frames.size}; recording continues when chat closes.")
     }
 
     private fun recordLeap(role: String) {
@@ -799,9 +848,9 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         if (!busy) return
         val captured = recording
         if (!captured.isNullOrEmpty()) {
-            val route = BossRecording(version = 5, floor = floor, phase = phase, frames = captured.toList(), camera = cameraSamples.toList(), terminalWaits = terminalMarkers.toList(), leaps = leapMarkers.toList())
+            val route = BossRecording(version = 6, floor = floor, phase = phase, frames = captured.toList(), camera = cameraSamples.toList(), terminalWaits = terminalMarkers.toList(), leaps = leapMarkers.toList(), loadoutSwaps = loadoutMarkers.toList())
             val original = extensionOriginal
-            val changed = hasRecordedChanges(original, captured, terminalMarkers, leapMarkers)
+            val changed = hasRecordedChanges(original, captured, terminalMarkers, leapMarkers, loadoutMarkers)
             if (changed) {
                 val destination = File(folder, "$routeLabel.json")
                 val result = runCatching {

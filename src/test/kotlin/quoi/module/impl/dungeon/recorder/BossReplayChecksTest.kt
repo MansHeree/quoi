@@ -137,4 +137,13 @@ class BossReplayChecksTest {
         assertEquals(6, BossReplayChecks.findSlot(hotbar, 6, "INFINITE_SUPERBOOM_TNT"))
         assertNull(BossReplayChecks.findSlot(hotbar, 3, "SPIRIT_SCEPTRE"))
     }
+
+    @Test fun loadoutSwapMarksRoundTripAndMustFallInsideTheRoute() {
+        val route = BossRecording(version = 6, floor = "F7", phase = "P3", frames = listOf(frame(), frame()), loadoutSwaps = listOf(1))
+        val restored = Gson().fromJson(Gson().toJson(route), BossRecording::class.java)
+        assertEquals(listOf(1), restored.loadoutSwaps)
+        assertTrue(BossReplayChecks.validate(restored))
+        assertFalse(BossReplayChecks.validate(route.copy(loadoutSwaps = listOf(5))))
+        assertTrue(hasRecordedChanges(route, route.frames, emptyList(), emptyList(), listOf(0)))
+    }
 }
