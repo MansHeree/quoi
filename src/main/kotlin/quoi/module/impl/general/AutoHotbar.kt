@@ -243,12 +243,13 @@ object AutoHotbar : Module(
         return swapJob?.isActive == true
     }
 
+    // The load command works with the module off; only the automatic chat triggers need it enabled.
     private fun load(presetName: String) {
-        if (!enabled || isSwapping || swapJob?.isActive == true) return
+        if (isSwapping || swapJob?.isActive == true) return
         val preset = findPreset(presets, presetName, fuzzy = true)
             ?: return modMessage("&cPreset &e$presetName &cdoesn't exist.")
 
-        load(preset)
+        load(preset, force = true)
     }
 
     private fun load(preset: HotbarPreset, automatic: Boolean = false, force: Boolean = false) {
