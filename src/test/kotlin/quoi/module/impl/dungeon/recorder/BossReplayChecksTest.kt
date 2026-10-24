@@ -159,4 +159,17 @@ class BossReplayChecksTest {
         entry.reset()
         assertTrue(entry.update(true))
     }
+
+    @Test fun leverStopIsPlannedSoTheSlideEndsAtTheRecordedRestSpot() {
+        // walking +x at 0.3/tick, clicking at tick 6, sliding to rest at x=2.25 from tick 8 on
+        val xs = listOf(0.0, 0.3, 0.6, 0.9, 1.2, 1.5, 1.8, 2.1, 2.25, 2.25, 2.25)
+        val path = xs.map { frame().copy(x = it) }
+        assertEquals(8, BossReplayChecks.restIndex(path, 6))
+        val stop = BossReplayChecks.plannedStopTick(path, 2, 6, path[8])
+        assertTrue(stop in 2..6)
+        // letting go there leaves you closer to the rest spot than freezing at the click
+        val k = 0.546 / (1 - 0.546)
+        fun slideEnd(j: Int) = xs[j] + (xs[j] - xs[j - 1]) * k
+        assertTrue(kotlin.math.abs(slideEnd(stop) - 2.25) <= kotlin.math.abs(slideEnd(6) - 2.25))
+    }
 }

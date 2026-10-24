@@ -82,6 +82,23 @@ internal object BossReplayChecks {
     /** Hotbar slot holding [item]: the recorded slot if it still has it, else the first match, else null. */
     fun findSlot(hotbar: List<String?>, recordedSlot: Int, item: String?): Int? =
         recordedSlot.takeIf { sameItem(hotbar.getOrNull(it), item) } ?: hotbar.indexOfFirst { sameItem(it, item) }.takeIf { it >= 0 }
+    /** Tick where the recording comes to rest after a click at [lever]: the first standing frame within 10 ticks, else the click. */
+    fun restIndex(frames: List<BossFrame>, lever: Int): Int =
+        (lever + 1..minOf(lever + 10, frames.size - 2)).firstOrNull { distance(frames[it], frames[it + 1].x, frames[it + 1].y, frames[it + 1].z) < 0.001 } ?: lever
+
+    /**
+     * Tick in [from]..[lever] at which letting go of movement makes you slide to rest closest to [rest], from the recorded
+     * speeds (ground friction 0.546, air 0.91 per tick), so a lever wait doesn't freeze you mid-slide into a block.
+     */
+    fun plannedStopTick(frames: List<BossFrame>, from: Int, lever: Int, rest: BossFrame): Int = (from..lever).minBy { j ->
+        val prev = frames.getOrNull(j - 1) ?: frames[j]
+        val f = if (frames[j].y == prev.y) 0.546 else 0.91
+        val k = f / (1 - f)
+        val sx = frames[j].x + (frames[j].x - prev.x) * k
+        val sz = frames[j].z + (frames[j].z - prev.z) * k
+        (sx - rest.x) * (sx - rest.x) + (sz - rest.z) * (sz - rest.z)
+    }
+
     fun validName(name: String) = name.matches(Regex("[A-Za-z0-9_-]{1,64}"))
     fun validate(route: BossRecording): Boolean = route.version in 1..6 && route.floor in listOf("F7", "M7") &&
         route.phase in listOf("P1", "P2", "P3", "P4", "P5") && route.frames.isNotEmpty() && route.frames.size <= 12000 &&

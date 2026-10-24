@@ -98,6 +98,13 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var lastServerTeleport = -100
     private var resyncBudget = 0
     private var phaseWaiting = false
+    // planned lever wait: hold from a tick that slides you to rest where the recording stood, then jump to the click
+    private var leverHold: Int? = null
+    private var leverHoldNeeded = 0
+    private val plannedLevers = mutableSetOf<Int>()
+    private var leverRest = 0
+    // after a lever hold you're already at rest: ignore movement keys until the recording's rest tick (no forward push)
+    private var noMoveUntil = -1
     private var leverLoadoutDone = false
     private val loadoutMarkers = mutableListOf<Int>()
     private val loadoutCommands = mutableListOf<String?>()
@@ -262,6 +269,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                 }
                 loadoutWaiting = false
             }
+            leverHold?.let { lever -> if (holdForLever(route, lever)) return@on }
+            if (leverHold == null && planLeverStop(route)) return@on
             if (index in route.knockbacks.orEmpty() && index !in consumedKnockbacks) {
                 // Hold here until the recorded server push (lava bounce) actually arrives; give up after 10 ticks.
                 if (playTicks - lastServerKnockback <= 3 || knockbackWaitTicks >= 10) {
@@ -356,7 +365,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                     return@on
                 }
                 val f = route.frames.getOrNull(index) ?: return@on
-                input = MutableInput(f.forward, f.backward, f.left, f.right, f.jump, f.sneak, f.sprint)
+                input = if (index < noMoveUntil) MutableInput(false, false, false, false, false, f.sneak, f.sprint)
+                    else MutableInput(f.forward, f.backward, f.left, f.right, f.jump, f.sneak, f.sprint)
                 frameUsed = true
             } else {
                 val frames = recording ?: return@on
@@ -560,6 +570,62 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     }
 
     // Levers can't be flipped before their phase starts, so hold at the lever until it does.
+    /** Starts a planned lever hold if a lever click needing a wait is coming and this is the tick to let go; true if holding. */
+    private fun planLeverStop(route: BossRecording): Boolean {
+        val frames = route.frames
+        val lever = (index..minOf(index + 12, frames.size - 1)).firstOrNull { it > 0 && frames[it].use && !frames[it - 1].use } ?: return false
+        if (lever in plannedLevers) return false
+        val f = frames[lever]
+        val eye = Vec3(f.x, f.y + player.eyeHeight, f.z)
+        val end = eye.add(Vec3.directionFromRotation(f.pitch, f.yaw).scale(player.blockInteractionRange()))
+        val hit = level.clip(net.minecraft.world.level.ClipContext(eye, end, net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, player))
+        val needed = BossReplayChecks.phaseAtY(hit.blockPos.y)
+        val current = Floor7.getPhase().ordinal
+        if (hit.type != net.minecraft.world.phys.HitResult.Type.BLOCK || level.getBlockState(hit.blockPos).block !is net.minecraft.world.level.block.LeverBlock ||
+            current == 0 || current >= needed) {
+            plannedLevers.add(lever)
+            return false
+        }
+        val rest = BossReplayChecks.restIndex(frames, lever)
+        val stopAt = BossReplayChecks.plannedStopTick(frames, index, lever, frames[rest])
+        if (stopAt > index) return false
+        plannedLevers.add(lever)
+        leverHold = lever
+        leverRest = rest
+        leverHoldNeeded = needed
+        phaseWaiting = true
+        logger.info("[BossRecorder] lever-hold tick=$index lever=$lever needed=P$needed")
+        modMessage("Waiting at the lever for P$needed to start. You can open menus or swap loadouts now; movement stays blocked.")
+        return holdForLever(route, lever)
+    }
+
+    /** Keeps the planned lever hold going (and runs the loadout/hotbar swap); on release jumps to the lever click. */
+    private fun holdForLever(route: BossRecording, lever: Int): Boolean {
+        val current = Floor7.getPhase().ordinal
+        val phasePending = current != 0 && current < leverHoldNeeded
+        if (phasePending && !ContainerManager.active && !AutoHotbar.busy) {
+            route.loadoutSwaps.orEmpty().firstOrNull { it >= index && it - lever <= 40 && it !in consumedLoadouts }?.let { mark ->
+                consumedLoadouts.add(mark)
+                runLoadoutMark(route, mark)
+            }
+        }
+        if (phasePending || swapBusy()) {
+            frameUsed = false
+            setActions(false, false)
+            mc.player?.input?.keyPresses = net.minecraft.world.entity.player.Input(false, false, false, false, false, false, false)
+            return true
+        }
+        // ease the camera over the skipped slide instead of snapping
+        cameraLag = cameraOffset() + (index - lever)
+        cameraLagNanos = System.nanoTime()
+        index = lever
+        noMoveUntil = leverRest
+        leverHold = null
+        phaseWaiting = false
+        modMessage("P$leverHoldNeeded started; continuing $routeLabel.")
+        return false
+    }
+
     private fun waitForLeverPhase(): Boolean {
         val hit = mc.hitResult as? net.minecraft.world.phys.BlockHitResult
         val lever = hit?.takeIf { it.type == net.minecraft.world.phys.HitResult.Type.BLOCK }
@@ -591,6 +657,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             mc.player?.input?.keyPresses = net.minecraft.world.entity.player.Input(false, false, false, false, false, false, false)
         } else if (phaseWaiting) {
             phaseWaiting = false
+            playback?.let { noMoveUntil = BossReplayChecks.restIndex(it.frames, index) }
             modMessage("P$needed started; continuing $routeLabel.")
         }
         return wait
@@ -706,6 +773,9 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         cameraLag = 0.0
         resyncBudget = 200
         leverLoadoutDone = false
+        leverHold = null
+        plannedLevers.clear()
+        noMoveUntil = -1
         loadoutMarkers.clear()
         loadoutCommands.clear()
         consumedLoadouts.clear()
@@ -1041,6 +1111,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         resumeOnInput = false
         hotbarPending = false
         knockbackWaiting = false
+        leverHold = null
         logger.info("[BossRecorder] name=$routeLabel tick=$index reason=$reason recorded=${frames?.size ?: 0}")
     }
 
