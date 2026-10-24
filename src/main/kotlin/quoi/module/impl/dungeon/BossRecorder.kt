@@ -85,6 +85,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private val consumedTerminals = mutableSetOf<Int>()
     private var index = 0
     private var lastServerTeleport = -100
+    private var resyncBudget = 0
     private var lastServerKnockback = -100
     private var miningTarget: net.minecraft.core.BlockPos? = null
     private var attackHeld = false
@@ -190,8 +191,18 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                 if (extendAfterPlayback) beginContinuation(route) else finish("playback complete")
                 return@on
             }
-            val frame = route.frames[index]
-            val distance = BossReplayChecks.distance(frame, player.x, player.y, player.z)
+            var frame = route.frames[index]
+            var distance = BossReplayChecks.distance(frame, player.x, player.y, player.z)
+            if (distance > driftLimit && resyncBudget > 0) {
+                // On a laggy server the same path can arrive a few ticks late (or early): continue from the recorded tick we are actually at.
+                BossReplayChecks.resync(route.frames, index, player.x, player.y, player.z, driftLimit)?.let { synced ->
+                    logger.info("[BossRecorder] resync tick=$index -> $synced off=${"%.2f".format(distance)}")
+                    resyncBudget--
+                    index = synced
+                    frame = route.frames[index]
+                    distance = BossReplayChecks.distance(frame, player.x, player.y, player.z)
+                }
+            }
             if (distance > driftLimit) {
                 val cause = when {
                     index - lastServerTeleport <= 3 -> " (server teleported you back ${index - lastServerTeleport} ticks ago - lagback)"
@@ -491,6 +502,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         phase = Floor7.getPhase().takeIf { it.name != "Unknown" }?.name ?: Floor7.getPhaseAt().name
         index = 0
         lastServerTeleport = -100
+        resyncBudget = 200
         lastServerKnockback = -100
         enteringInputs.arm(0)
         entryCamera = null

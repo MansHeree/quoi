@@ -67,6 +67,12 @@ internal object BossReplayChecks {
     fun yawError(a: Float, b: Float): Float = abs(((a-b+180f)%360f+360f)%360f-180f)
     fun alignedStart(frame: BossFrame, x: Double, y: Double, z: Double, yaw: Float, pitch: Float, speedSquared: Double) =
         distance(frame,x,y,z) <= 0.025 && speedSquared < 0.000025 && yawError(yaw,frame.yaw)<1f && abs(pitch-frame.pitch)<1f
+    /** Recorded tick near [index] closest to the player, if it is within [limit]; looks further back than ahead since lag makes you late. */
+    fun resync(frames: List<BossFrame>, index: Int, x: Double, y: Double, z: Double, limit: Double, back: Int = 10, ahead: Int = 3): Int? {
+        val range = (index - back).coerceAtLeast(0)..(index + ahead).coerceAtMost(frames.lastIndex)
+        val best = range.minByOrNull { distance(frames[it], x, y, z) } ?: return null
+        return best.takeIf { it != index && distance(frames[it], x, y, z) <= limit }
+    }
     fun validName(name: String) = name.matches(Regex("[A-Za-z0-9_-]{1,64}"))
     fun validate(route: BossRecording): Boolean = route.version in 1..5 && route.floor in listOf("F7", "M7") &&
         route.phase in listOf("P1", "P2", "P3", "P4", "P5") && route.frames.isNotEmpty() && route.frames.size <= 12000 &&

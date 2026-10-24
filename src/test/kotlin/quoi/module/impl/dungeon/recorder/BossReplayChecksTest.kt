@@ -110,4 +110,12 @@ class BossReplayChecksTest {
         assertFalse(BossReplayChecks.validate(route.copy(leaps=listOf(BossLeap(0,"Unknown")))))
         assertFalse(BossReplayChecks.validate(route.copy(leaps=listOf(BossLeap(0,"Healer"), BossLeap(0,"Tank")))))
     }
+
+    @Test fun resyncFindsTheRecordedTickALatePlayerIsAt() {
+        val path = (0..20).map { frame().copy(x = it * 1.5) }
+        assertEquals(8, BossReplayChecks.resync(path, 10, 12.0, 2.0, 3.0, 1.0))
+        assertNull(BossReplayChecks.resync(path, 10, 15.0, 2.0, 3.0, 1.0))
+        assertNull(BossReplayChecks.resync(path, 10, 12.0, 9.0, 3.0, 1.0))
+        assertNull(BossReplayChecks.resync(path, 20, 0.0, 2.0, 3.0, 1.0))
+    }
 }
