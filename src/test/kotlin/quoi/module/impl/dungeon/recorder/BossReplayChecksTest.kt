@@ -129,4 +129,12 @@ class BossReplayChecksTest {
         assertEquals(3, BossReplayChecks.phaseAtY(120))
         assertEquals(5, BossReplayChecks.phaseAtY(10))
     }
+
+    @Test fun findSlotLooksUpItemsByIdAnywhereInTheHotbar() {
+        val hotbar = listOf(null, "FISHING_ROD", "DUNGEONBREAKER", null, null, null, "SUPERBOOM_TNT", "BONZO_STAFF", null)
+        assertEquals(2, BossReplayChecks.findSlot(hotbar, 2, "DUNGEONBREAKER"))
+        assertEquals(2, BossReplayChecks.findSlot(hotbar, 4, "DUNGEONBREAKER"))
+        assertEquals(6, BossReplayChecks.findSlot(hotbar, 6, "INFINITE_SUPERBOOM_TNT"))
+        assertNull(BossReplayChecks.findSlot(hotbar, 3, "SPIRIT_SCEPTRE"))
+    }
 }

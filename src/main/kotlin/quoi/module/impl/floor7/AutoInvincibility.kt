@@ -15,6 +15,7 @@ import quoi.api.skyblock.dungeon.Floor7
 import quoi.api.skyblock.dungeon.enums.Phase
 import quoi.api.skyblock.location.Island
 import quoi.module.Module
+import quoi.module.impl.dungeon.BossRecorder
 import quoi.module.settings.UIComponent.Companion.childOf
 import quoi.utils.ChatUtils.modMessage
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
@@ -41,6 +42,10 @@ object AutoInvincibility : Module(
     private val fastMode by switch("Fast mode", desc = "Uses the shortest movement and input block while equipping masks or swapping through the pet menu. Does not affect Rod Swap.")
 
     private var swapping = false
+    private var deferredUntilRouteEnds = false
+    private var rodSwapping = false
+    /** True while a rod swap holds the hotbar during a boss route, so the route leaves it alone. */
+    val swappingForRoute get() = rodSwapping && BossRecorder.routePlaying
     private var previousPet: String? = null
     private var phoenixSwapId = 0
     private var phoenixWatchId = 0
@@ -75,13 +80,17 @@ object AutoInvincibility : Module(
                 }
             }
 
-            val nextItem = invincibilityPriority.firstOrNull { type ->
+            // During a boss route only Phoenix (rod swap) is used; mask swaps open the inventory and wait for the route to end.
+            val routePlaying = BossRecorder.routePlaying
+            if (routePlaying) deferredUntilRouteEnds = true
+            val nextItem = (if (routePlaying) listOf(InvincibilityType.PHOENIX) else invincibilityPriority).firstOrNull { type ->
                 type.currentCooldown <= 0 && when (type) {
                     InvincibilityType.SPIRIT -> useSpiritMask && SkyblockPlayer.currentMask != Mask.SPIRIT
                     InvincibilityType.BONZO -> useBonzoMask && SkyblockPlayer.currentMask != Mask.BONZO
                     InvincibilityType.PHOENIX -> usePhoenixPet && !isPhoenixEquipped()
                 }
             } ?: run {
+                if (routePlaying) return@on modMessage("§eRoute playing; mask swap waits until it ends.")
                 swapToPreviousPet("§cNo invincibility left, swapping back to previous pet.")
                 return@on
             }
@@ -95,6 +104,25 @@ object AutoInvincibility : Module(
             if (proc == InvincibilityType.PHOENIX) {
                 startPhoenixProcWatch()
             }
+        }
+    }
+
+    /** Called when a boss route ends: equip the mask that was held back during it. */
+    fun afterRoute() {
+        if (!deferredUntilRouteEnds || !enabled) return
+        deferredUntilRouteEnds = false
+        if (Dungeon.isDead || swapping) return
+        val mask = invincibilityPriority.firstOrNull { type ->
+            type.currentCooldown <= 0 && when (type) {
+                InvincibilityType.SPIRIT -> useSpiritMask && SkyblockPlayer.currentMask != Mask.SPIRIT
+                InvincibilityType.BONZO -> useBonzoMask && SkyblockPlayer.currentMask != Mask.BONZO
+                InvincibilityType.PHOENIX -> false
+            }
+        }
+        when (mask) {
+            InvincibilityType.SPIRIT -> triggerEquip("Spirit Mask")
+            InvincibilityType.BONZO -> triggerEquip("Bonzo's Mask")
+            else -> {}
         }
     }
 
@@ -181,18 +209,23 @@ object AutoInvincibility : Module(
         }
             ?: return modMessage("§cCould not find a rod in your hotbar.")
 
-        val swapped = SwapManager.swapToSlot(rodSlot)
-        if (!swapped.success) return
-        if (!swapped.already) wait(1)
+        rodSwapping = true
+        try {
+            val swapped = SwapManager.swapToSlot(rodSlot)
+            if (!swapped.success) return
+            if (!swapped.already) wait(1)
 
-        modMessage("§eRod swapping.")
+            modMessage("§eRod swapping.")
 
-        val wasCasted = player.fishing != null
-        player.rightClick()
-
-        if (wasCasted) {
-            wait(4)
+            val wasCasted = player.fishing != null
             player.rightClick()
+
+            if (wasCasted) {
+                wait(4)
+                player.rightClick()
+            }
+        } finally {
+            rodSwapping = false
         }
     }
 
@@ -238,6 +271,7 @@ object AutoInvincibility : Module(
 
     private fun resetSwapState() {
         swapping = false
+        rodSwapping = false
     }
 
     private fun resetAllState() {
@@ -245,6 +279,7 @@ object AutoInvincibility : Module(
         phoenixWatchId++
         phoenixSwapId++
         previousPet = null
+        deferredUntilRouteEnds = false
     }
 
     private enum class PhoenixSwapMethod {

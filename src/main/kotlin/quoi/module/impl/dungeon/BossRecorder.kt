@@ -104,6 +104,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private val busy get() = recording != null || playback != null
     private var extensionOriginal: BossRecording? = null
     val routeBusy get() = busy
+    val routePlaying get() = playback != null
     fun routePause() { if (busy) pauseSession("route paused") }
     fun routeResume() { if (busy) resumeSession() }
     fun routeStop() { if (busy) finish("route stopped") }
@@ -228,8 +229,12 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                 logger.info("[BossRecorder] drift tick=$index expected=(${frame.x}, ${frame.y}, ${frame.z}) actual=${player.position()} teleportTick=$lastServerTeleport knockbackTick=$lastServerKnockback")
                 return@on finish("position drift ${"%.2f".format(distance)} blocks at tick $index$cause")
             }
-            if (!BossReplayChecks.sameItem(itemId(player.inventory.getItem(frame.slot)), frame.item)) return@on finish("hotbar item mismatch in slot ${frame.slot + 1}")
-            if (!SwapManager.swapToSlot(frame.slot).success) return@on finish("hotbar slot could not be selected")
+            // Items are found by ID anywhere in the hotbar; if one is briefly missing, keep going with what is held.
+            // While Auto Invincibility rod-swaps to Phoenix, leave the hotbar to it.
+            if (!quoi.module.impl.floor7.AutoInvincibility.swappingForRoute) {
+                BossReplayChecks.findSlot((0..8).map { itemId(player.inventory.getItem(it)) }, frame.slot, frame.item)
+                    ?.let { SwapManager.swapToSlot(it) }
+            }
             player.rotate(frame.yaw, frame.pitch)
             mc.hitResult = player.pick(player.blockInteractionRange(), 1f, false)
             if (frame.use && !useHeld && waitForLeverPhase()) return@on
@@ -808,6 +813,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         phaseWaiting = false
         aligning = false
         if (wasPlaying) {
+            quoi.module.impl.floor7.AutoInvincibility.afterRoute()
             setActions(false, false)
             mc.gameMode?.stopDestroyBlock()
             mc.player?.input?.keyPresses = net.minecraft.world.entity.player.Input(false, false, false, false, false, false, false)
