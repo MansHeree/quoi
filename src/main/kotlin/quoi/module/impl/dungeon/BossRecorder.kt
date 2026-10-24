@@ -57,6 +57,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var phase = ""
     private var armed = false
     private var armedWaitTicks = 0
+    private var quickMode = false
+    private var quickChatPause = false
     private var frameUsed = false
     private var aligning = false
     private var alignment: RotationAnimation? = null
@@ -115,6 +117,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         cmd.sub("play") { routeName: String -> beginPlay(routeName) }.description("Replay a saved boss route from its starting point.")
         cmd.sub("extend") { routeName: String -> beginPlay(routeName, extend = true) }.description("Replay a saved route, pause at its end, then /br resume to record a new ending.")
         cmd.sub("stop") { finish("stopped") }.description("Stop playback or save the current recording.")
+        cmd.sub("quick") { routeName: String -> quickToggle(routeName) }.description("Start a quick recording; run again to stop and discard it. Closing chat or /br save keeps it.")
+        cmd.sub("save") { if (recording != null) finish("saved") else modMessage("Not recording.") }.description("Save and stop the current recording.")
         cmd.sub("pause") { pauseSession("paused") }.description("Pause recording or playback.")
         cmd.sub("resume") { resumeSession() }.description("Resume the paused recording or playback.")
         cmd.sub("delete") { routeName: String -> deleteRecording(routeName) }.description("Move a saved recording to the deleted backup folder.")
@@ -157,6 +161,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                 return@on
             }
             if (sessionPaused) return@on
+            // Quick mode: chat (or any other screen) closing without /br quick saves the recording.
+            if (quickChatPause && mc.screen == null && recording != null) return@on finish("saved")
             if (armed) {
                 if (mc.screen == null && playback != null && movementKeysHeld()) {
                     if (++armedWaitTicks == 40) modMessage("Playback waiting: a movement key (WASD, jump or sneak) is still held.")
@@ -173,7 +179,10 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                 if (!resumeArmed && !aligning && playback != null && !atStart(playback!!.frames.first())) return@on finish("stand at the recorded start and face its direction")
                 resumeArmed = false
                 modMessage(if (recording != null) "Recording $routeLabel. /bossroute stop saves it." else "Playing $routeLabel. Move the mouse or press a key to stop.")
-            } else if (mc.screen != null) return@on pauseSession("screen opened; /bossroute resume to continue")
+            } else if (mc.screen != null) {
+                if (quickMode && recording != null) { quickChatPause = true; frameUsed = false; return@on }
+                return@on pauseSession("screen opened; /bossroute resume to continue")
+            }
             frameUsed = false
             val route = playback ?: return@on
             if (aligning && !tickAlignment(route.frames.first())) return@on
@@ -464,6 +473,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         if (terminalWaiting) return modMessage("Waiting for the terminal to open and close; /bossroute stop cancels.")
         if (!sameContext() || !atPausePosition()) return modMessage("Return to the pause position and direction in the same boss phase before resuming.")
         sessionPaused = false
+        quickChatPause = false
         resumeArmed = true
         armed = true
         modMessage("Resume armed; close chat.")
@@ -525,6 +535,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         cameraSamples.clear()
         armed = true
         armedWaitTicks = 0
+        quickMode = false
+        quickChatPause = false
         return true
     }
 
@@ -533,6 +545,18 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         if (File(folder, "$routeName.json").exists()) { modMessage("That recording already exists. Choose a new name."); return }
         recording = mutableListOf()
         modMessage("Recording armed; close chat to begin.")
+    }
+
+    private fun quickToggle(routeName: String) {
+        if (quickMode && recording != null) {
+            recording = mutableListOf()
+            return finish("quick recording discarded, nothing saved")
+        }
+        beginRecord(routeName)
+        if (recording != null) {
+            quickMode = true
+            modMessage("Quick recording: closing chat or /br save keeps it; /br quick again discards it.")
+        }
     }
 
     private fun beginPlay(routeName: String, fromRing: Boolean = false, extend: Boolean = false) {
@@ -589,6 +613,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         val frames = recording ?: return modMessage("Start a recording first, then use /br leap <role> at the leap point.")
         val clazz = DungeonClass.entries.firstOrNull { it != DungeonClass.Unknown && it.name.equals(role, true) }
             ?: return modMessage("Role: healer, mage, berserk, archer, or tank.")
+        quickChatPause = false
         if (leapWaiting || terminalWaiting || leapMarkers.any { it.tick == frames.size }) return modMessage("Finish the current action and record another tick first.")
         startLeap(BossLeap(frames.size, clazz.name))
     }
@@ -741,6 +766,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
         if (frames.isNullOrEmpty()) modMessage("Boss recorder: $reason")
         extensionOriginal = null
+        quickMode = false
+        quickChatPause = false
         logger.info("[BossRecorder] name=$routeLabel tick=$index reason=$reason recorded=${frames?.size ?: 0}")
     }
 
