@@ -146,4 +146,10 @@ class BossReplayChecksTest {
         assertFalse(BossReplayChecks.validate(route.copy(loadoutSwaps = listOf(5))))
         assertTrue(hasRecordedChanges(route, route.frames, emptyList(), emptyList(), listOf(0)))
     }
+
+    @Test fun knockbackMarksMustFallInsideTheRoute() {
+        val route = BossRecording(version = 6, floor = "F7", phase = "P3", frames = listOf(frame(), frame()), knockbacks = listOf(1))
+        assertTrue(BossReplayChecks.validate(Gson().fromJson(Gson().toJson(route), BossRecording::class.java)))
+        assertFalse(BossReplayChecks.validate(route.copy(knockbacks = listOf(3))))
+    }
 }

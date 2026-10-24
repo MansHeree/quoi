@@ -110,6 +110,12 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var cameraLag = 0.0
     private var cameraLagNanos = 0L
     private var lastServerKnockback = -100
+    // ticks since playback started; server pushes are timed against this, since resyncs move index around
+    private var playTicks = 0
+    private val knockbackMarks = mutableListOf<Int>()
+    private val consumedKnockbacks = mutableSetOf<Int>()
+    private var knockbackWaiting = false
+    private var knockbackWaitTicks = 0
     private var miningTarget: net.minecraft.core.BlockPos? = null
     private var attackHeld = false
     // Clicks pressed and released between two ticks never show as held; remember them for the next frame.
@@ -164,6 +170,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         on<TickEvent.Server> { serverTick = ticks }
 
         on<TickEvent.Start>(Priority.LOWEST) {
+            if (playback != null) playTicks++
             recordedMineTarget = null
             frameUsed = false
             if (!busy) tickRings()
@@ -254,6 +261,20 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                 }
                 loadoutWaiting = false
             }
+            if (index in route.knockbacks.orEmpty() && index !in consumedKnockbacks) {
+                // Hold here until the recorded server push (lava bounce) actually arrives; give up after 10 ticks.
+                if (playTicks - lastServerKnockback <= 3 || knockbackWaitTicks >= 10) {
+                    consumedKnockbacks.add(index)
+                    logger.info("[BossRecorder] knockback-sync tick=$index waited=$knockbackWaitTicks arrived=${playTicks - lastServerKnockback <= 3}")
+                    knockbackWaiting = false
+                    knockbackWaitTicks = 0
+                } else {
+                    knockbackWaiting = true
+                    knockbackWaitTicks++
+                    frameUsed = false
+                    return@on
+                }
+            }
             if (index >= route.frames.size) {
                 if (extendAfterPlayback) beginContinuation(route) else finish("playback complete")
                 return@on
@@ -275,8 +296,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             }
             if (distance > driftLimit) {
                 val cause = when {
-                    index - lastServerTeleport <= 3 -> " (server teleported you back ${index - lastServerTeleport} ticks ago - lagback)"
-                    index - lastServerKnockback <= 10 -> " (server knockback ${index - lastServerKnockback} ticks ago - late Bonzo/explosion push from ping)"
+                    playTicks - lastServerTeleport <= 3 -> " (server teleported you back ${playTicks - lastServerTeleport} ticks ago - lagback)"
+                    playTicks - lastServerKnockback <= 10 -> " (server knockback ${playTicks - lastServerKnockback} ticks ago - late Bonzo/explosion push from ping)"
                     else -> ""
                 }
                 logger.info("[BossRecorder] drift tick=$index expected=(${frame.x}, ${frame.y}, ${frame.z}) actual=${player.position()} teleportTick=$lastServerTeleport knockbackTick=$lastServerKnockback")
@@ -326,6 +347,11 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                             player.yRot = yaw
                         }
                     }
+                    return@on
+                }
+                if (knockbackWaiting) {
+                    // keep the previous tick's inputs while the push is on its way
+                    route.frames.getOrNull(index - 1)?.let { input = MutableInput(it.forward, it.backward, it.left, it.right, it.jump, it.sneak, it.sprint) }
                     return@on
                 }
                 val f = route.frames.getOrNull(index) ?: return@on
@@ -394,10 +420,14 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
         on<PacketEvent.ReceivedPost, ClientboundPlayerPositionPacket> {
             if (leapWaiting && leapSent) leapPositionReceived = true
-            if (playback != null) lastServerTeleport = index
+            if (playback != null) lastServerTeleport = playTicks
         }
         on<PacketEvent.ReceivedPost, net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket> {
-            if (playback != null && packet.id == mc.player?.id) lastServerKnockback = index
+            if (packet.id != mc.player?.id) return@on
+            if (playback != null) lastServerKnockback = playTicks
+            // Strong upward pushes (lava bounces) are server-timed: mark them so playback can wait for them on laggier servers.
+            val frames = recording
+            if (frames != null && !sessionPaused && packet.movement.y >= 1.5 && knockbackMarks.lastOrNull() != frames.size) knockbackMarks.add(frames.size)
         }
         on<WorldEvent.Change> { if (busy) finish("world changed"); entries.clear() }
         on<RenderEvent.World> {
@@ -434,7 +464,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             return null
         }
         val route = playback ?: return null
-        val tick = (index - 1 + (if (phaseWaiting || loadoutWaiting) 1.0 else partialTick.toDouble()) + cameraOffset()).coerceAtLeast(0.0)
+        val tick = (index - 1 + (if (phaseWaiting || loadoutWaiting || knockbackWaiting) 1.0 else partialTick.toDouble()) + cameraOffset()).coerceAtLeast(0.0)
         val sample = BossCameraTrack.sample(route.camera.orEmpty(), tick, smoothCamera)
             ?: route.frames.getOrNull((index-1).coerceAtLeast(0))?.let { BossCameraSample(tick,it.yaw,it.pitch) } ?: return null
         val entry = entryCamera
@@ -680,6 +710,11 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         attackClicked = false
         useClicked = false
         lastServerKnockback = -100
+        playTicks = 0
+        knockbackMarks.clear()
+        consumedKnockbacks.clear()
+        knockbackWaiting = false
+        knockbackWaitTicks = 0
         enteringInputs.arm(0)
         entryCamera = null
         sessionPaused = false
@@ -777,6 +812,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         loadoutMarkers.addAll(route.loadoutSwaps.orEmpty())
         loadoutCommands.clear()
         loadoutCommands.addAll(route.loadoutSwaps.orEmpty().indices.map { route.loadoutCommands?.getOrNull(it) })
+        knockbackMarks.clear()
+        knockbackMarks.addAll(route.knockbacks.orEmpty())
         leapMarkers.clear()
         leapMarkers.addAll(route.leaps.orEmpty())
         pauseSession("saved part finished; /br resume records the new ending, /br stop saves")
@@ -952,7 +989,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         if (!busy) return
         val captured = recording
         if (!captured.isNullOrEmpty()) {
-            val route = BossRecording(version = 6, floor = floor, phase = phase, frames = captured.toList(), camera = cameraSamples.toList(), terminalWaits = terminalMarkers.toList(), leaps = leapMarkers.toList(), loadoutSwaps = loadoutMarkers.toList(), loadoutCommands = loadoutCommands.toList())
+            val route = BossRecording(version = 6, floor = floor, phase = phase, frames = captured.toList(), camera = cameraSamples.toList(), terminalWaits = terminalMarkers.toList(), leaps = leapMarkers.toList(), loadoutSwaps = loadoutMarkers.toList(), loadoutCommands = loadoutCommands.toList(), knockbacks = knockbackMarks.toList())
             val original = extensionOriginal
             val changed = hasRecordedChanges(original, captured, terminalMarkers, leapMarkers, loadoutMarkers)
             if (changed) {
@@ -997,6 +1034,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         resumeAfterMarker = false
         resumeOnInput = false
         hotbarPending = false
+        knockbackWaiting = false
         logger.info("[BossRecorder] name=$routeLabel tick=$index reason=$reason recorded=${frames?.size ?: 0}")
     }
 

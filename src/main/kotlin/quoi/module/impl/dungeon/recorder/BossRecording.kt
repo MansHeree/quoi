@@ -15,7 +15,7 @@ data class BossCameraSample(val tick: Double, val yaw: Float, val pitch: Float)
 
 data class BossLeap(val tick: Int, val role: String)
 
-data class BossRecording(val version: Int = 1, val floor: String, val phase: String, val frames: List<BossFrame>, val camera: List<BossCameraSample>? = null, val terminalWaits: List<Int>? = null, val leaps: List<BossLeap>? = null, val loadoutSwaps: List<Int>? = null, val loadoutCommands: List<String?>? = null)
+data class BossRecording(val version: Int = 1, val floor: String, val phase: String, val frames: List<BossFrame>, val camera: List<BossCameraSample>? = null, val terminalWaits: List<Int>? = null, val leaps: List<BossLeap>? = null, val loadoutSwaps: List<Int>? = null, val loadoutCommands: List<String?>? = null, val knockbacks: List<Int>? = null)
 
 internal fun hasRecordedChanges(original: BossRecording?, frames: List<BossFrame>, terminals: List<Int>, leaps: List<BossLeap>, loadoutSwaps: List<Int> = emptyList()) =
     original == null || frames != original.frames || terminals != original.terminalWaits.orEmpty() || leaps != original.leaps.orEmpty() ||
@@ -87,6 +87,7 @@ internal object BossReplayChecks {
         route.phase in listOf("P1", "P2", "P3", "P4", "P5") && route.frames.isNotEmpty() && route.frames.size <= 12000 &&
         (route.terminalWaits == null || route.terminalWaits.all { it in 0..route.frames.size }) &&
         (route.loadoutSwaps == null || route.loadoutSwaps.all { it in 0..route.frames.size }) &&
+        (route.knockbacks == null || route.knockbacks.all { it in 0..route.frames.size }) &&
         (route.leaps == null || (route.leaps.all { it.tick in 0..route.frames.size && it.role in listOf("Healer", "Mage", "Berserk", "Archer", "Tank") } && route.leaps.map { it.tick }.distinct().size == route.leaps.size)) &&
         (route.camera == null || (route.camera.size <= 1000000 && route.camera.all { it.tick.isFinite() && it.tick >= 0 && it.yaw.isFinite() && it.pitch.isFinite() && it.pitch in -90f..90f } && route.camera.zipWithNext().all { (a,b) -> b.tick > a.tick })) &&
         route.frames.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() && it.yaw.isFinite() && it.pitch.isFinite() && it.pitch in -90f..90f && it.slot in 0..8 }
