@@ -2,8 +2,7 @@ name: Build
 
 on:
   push:
-    branches:
-      - multiversion
+    branches: [multiversion]
     paths: &build-paths
       - ".github/workflows/build.yml"
       - "gradle/**"
@@ -17,6 +16,7 @@ on:
       - "stonecutter.gradle.kts"
   pull_request:
     paths: *build-paths
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -32,32 +32,28 @@ jobs:
 
     steps:
       - name: Check Out Repository
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Validate Gradle Wrapper
-        uses: gradle/actions/wrapper-validation@v6.4.0
-
       - name: Set Up Java 25
-        uses: actions/setup-java@v6.0.1
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
           java-version: "25"
 
       - name: Set Up Gradle
-        uses: gradle/actions/setup-gradle@v6.4.0
+        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
         with:
           cache-provider: enhanced
           cache-read-only: ${{ github.event_name != 'push' }}
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
-      - name: Build Mod
+      - name: Build All Minecraft Targets
         run: ./gradlew buildAll --build-cache --configuration-cache --stacktrace
 
       - name: Upload Minecraft 26.1 JAR
-        if: ${{ !cancelled() && (github.event_name != 'pull_request' || failure()) }}
-        uses: actions/upload-artifact@v7.0.1
+        if: ${{ success() && github.ref == 'refs/heads/multiversion' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: build/libs/26.1.x/quoi-*.jar
           if-no-files-found: error
@@ -65,8 +61,8 @@ jobs:
           retention-days: 90
 
       - name: Upload Minecraft 26.2 JAR
-        if: ${{ !cancelled() && (github.event_name != 'pull_request' || failure()) }}
-        uses: actions/upload-artifact@v7.0.1
+        if: ${{ success() && github.ref == 'refs/heads/multiversion' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: build/libs/26.2/quoi-*.jar
           if-no-files-found: error
@@ -74,8 +70,8 @@ jobs:
           retention-days: 90
 
       - name: Upload Minecraft 26.3 JAR
-        if: ${{ !cancelled() && (github.event_name != 'pull_request' || failure()) }}
-        uses: actions/upload-artifact@v7.0.1
+        if: ${{ success() && github.ref == 'refs/heads/multiversion' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: build/libs/26.3/quoi-*.jar
           if-no-files-found: error
@@ -83,8 +79,8 @@ jobs:
           retention-days: 90
 
       - name: Upload Minecraft 26.4 JAR
-        if: ${{ !cancelled() && (github.event_name != 'pull_request' || failure()) }}
-        uses: actions/upload-artifact@v7.0.1
+        if: ${{ success() && github.ref == 'refs/heads/multiversion' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: build/libs/26.4/quoi-*.jar
           if-no-files-found: error

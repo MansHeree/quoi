@@ -1,3 +1,5 @@
+//~ gui_extraction
+
 package quoi.api.events.core
 
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents
@@ -11,32 +13,25 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents
 import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.Packet
 import net.minecraft.network.protocol.common.ClientboundPingPacket
-import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket
-import net.minecraft.network.protocol.game.ClientboundSoundPacket
-import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
-import net.minecraft.network.protocol.game.ClientboundTakeItemEntityPacket
-import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket
+import net.minecraft.network.protocol.game.*
 import net.minecraft.resources.Identifier
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.InteractionHand
-import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.ambient.Bat
 import net.minecraft.world.entity.item.ItemEntity
+import net.minecraft.world.phys.Vec3
 import quoi.QuoiMod
 import quoi.QuoiMod.mc
-import quoi.api.events.ChatEvent
-import quoi.api.events.DungeonEvent
-import quoi.api.events.GameEvent
-import quoi.api.events.GuiEvent
-import quoi.api.events.PacketEvent
-import quoi.api.events.RenderEvent
-import quoi.api.events.ServerEvent
-import quoi.api.events.TickEvent
-import quoi.api.events.WorldEvent
-import quoi.api.input.Mouse
+import quoi.api.events.*
+//? if >=26.3 {
+/*import quoi.api.input.Mouse
+*///?}
 import quoi.api.skyblock.dungeon.Dungeon
 import quoi.api.skyblock.dungeon.Dungeon.dungeonItemDrops
+import quoi.utils.EntityUtils
 import quoi.utils.StringUtils.containsOneOf
 import quoi.utils.StringUtils.noControlCodes
 import quoi.utils.equalsOneOf
@@ -49,7 +44,9 @@ object EventDispatcher {
         private set
 
     private var lastWorld: ClientLevel? = null
-    private var tabLoaded = false
+    private val secretBlocks = hashSetOf<BlockPos>()
+    private val secretItems = hashSetOf<Int>()
+    private val secretBats = hashSetOf<Int>()
 
     init {
         ClientTickEvents.START_CLIENT_TICK.register {
@@ -59,10 +56,6 @@ object EventDispatcher {
                 lastWorld = world
             }
 
-            if (!tabLoaded && !mc.connection?.listedOnlinePlayers.isNullOrEmpty()) {
-                tabLoaded = true
-                WorldEvent.Load.End().post()
-            }
             if (mc.level != null && mc.player != null) TickEvent.Start().post()
         }
         ClientTickEvents.END_CLIENT_TICK.register { if (mc.level != null && mc.player != null) TickEvent.End().post() }
@@ -73,9 +66,11 @@ object EventDispatcher {
         ClientLifecycleEvents.CLIENT_STOPPING.register { GameEvent.Unload().post() }
 
         ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register { _, _ ->
+            secretBlocks.clear()
+            secretItems.clear()
+            secretBats.clear()
             WorldEvent.Change().post()
             totalTicks = 0
-            tabLoaded = false
             lastWorld = null
         }
 
@@ -88,6 +83,9 @@ object EventDispatcher {
         }
 
         ClientPlayConnectionEvents.DISCONNECT.register { handler, _ ->
+            secretBlocks.clear()
+            secretItems.clear()
+            secretBats.clear()
             WorldEvent.Change().post()
             ServerEvent.Disconnect(handler.serverData?.ip ?: "SinglePlayer").post()
         }
@@ -114,6 +112,7 @@ object EventDispatcher {
 
     @JvmStatic
     fun onPacketReceived(packet: Packet<*>): Boolean {
+        check(mc.isSameThread) { "Packet events must run on the client thread" }
         if (PacketEvent.Received(packet).post()) return true
 
         return when (packet) {
@@ -128,26 +127,19 @@ object EventDispatcher {
                 if (packet.overlay) ChatEvent.ActionBar(string, text).post() else ChatEvent.Packet(string, string.noControlCodes, text).post()
             }
             is ClientboundTakeItemEntityPacket -> {
-                if (mc.player == null || !Dungeon.inClear) return false
-                val itemEntity = mc.level?.getEntity(packet.itemId) as? ItemEntity ?: return false
-                if (itemEntity.item.hoverName.string.containsOneOf(dungeonItemDrops, true) && itemEntity.distanceTo(mc.player as Entity) <= 6)
-                    DungeonEvent.Secret.Item(itemEntity).post()
+                val player = mc.player ?: return false
+                if (!Dungeon.inClear || packet.playerId != player.id) return false
+                val entity = mc.level?.getEntity(packet.itemId) as? ItemEntity ?: return false
+                if (entity.item.hoverName.string.containsOneOf(dungeonItemDrops, true) && entity.distanceTo(player) <= 6 && secretItems.add(entity.id))
+                    DungeonEvent.Secret.Item(entity).post()
                 else false
-            }
-            is ClientboundRemoveEntitiesPacket -> {
-                if (mc.player == null || !Dungeon.inClear) return false
-                packet.entityIds.forEach { id ->
-                    val entity = mc.level?.getEntity(id) as? ItemEntity ?: return@forEach
-                    if (entity.item.hoverName.string.containsOneOf(dungeonItemDrops, true) && entity.distanceTo(mc.player as Entity) <= 6)
-                        DungeonEvent.Secret.Item(entity).post()
-                }
-                false
             }
             is ClientboundSoundPacket -> {
                 if (!Dungeon.inClear) return false
-                if (packet.sound.value().equalsOneOf(SoundEvents.BAT_HURT, SoundEvents.BAT_DEATH) && packet.volume == 0.1f)
-                    DungeonEvent.Secret.Bat(packet).post()
-                else false
+                if (!packet.sound.value().equalsOneOf(SoundEvents.BAT_HURT, SoundEvents.BAT_DEATH) || packet.volume != 0.1f) return false
+                val pos = Vec3(packet.x, packet.y, packet.z)
+                val bat = EntityUtils.getEntities<Bat>(pos, 1.0).minByOrNull { it.distanceToSqr(pos) } ?: return false
+                onSecretBat(bat.id)
             }
             else -> false
         }
@@ -155,16 +147,23 @@ object EventDispatcher {
 
     @JvmStatic
     fun onPacketSent(packet: Packet<*>): Boolean {
+        check(mc.isSameThread) { "Packet events must run on the client thread" }
         if (PacketEvent.Sent(packet).post()) return true
 
         return when (packet) {
             is ServerboundUseItemOnPacket -> {
                 if (!Dungeon.inDungeons || packet.hand == InteractionHand.OFF_HAND) return false
                 val pos = packet.hitResult.blockPos
-                DungeonEvent.Secret.Interact(pos, mc.level?.getBlockState(pos)?.takeIf { Dungeon.isSecret(it, pos) } ?: return false).post()
+                val state = mc.level?.getBlockState(pos)?.takeIf { Dungeon.isSecret(it, pos) } ?: return false
+                if (secretBlocks.add(pos.immutable())) DungeonEvent.Secret.Interact(pos, state).post()
                 false
             }
             else -> false
         }
+    }
+
+    fun onSecretBat(entityId: Int): Boolean {
+        if (!secretBats.add(entityId)) return false
+        return DungeonEvent.Secret.Bat().post()
     }
 }

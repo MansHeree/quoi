@@ -1,5 +1,8 @@
 package quoi.module.impl.dungeon.autoclear.executor
 
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
@@ -30,9 +33,13 @@ object ClearExecutor : EventListener {
     var active = false
         private set
 
-    val routing: Boolean
-        get() = !nodes.isNullOrEmpty() || pendingInteract != null || active
+    var owner: Any? = null
+        private set
 
+    val routing: Boolean
+        get() = pathJob?.isActive == true || !nodes.isNullOrEmpty() || pendingInteract != null || active || pendingCompletion != null
+
+    private var pathJob: Job? = null
     private var pendingInteract: Direction? = null
     private var position: MutableVec3? = null
     private var activeNode: ClearNode? = null
@@ -49,8 +56,12 @@ object ClearExecutor : EventListener {
             if (syncDelay++ > 9) {
                 syncDelay = 0
                 val callback = pendingCompletion
-                pendingCompletion = null
-                if (callback != null) mc.submit { callback() }
+                if (callback != null) mc.submit {
+                    if (pendingCompletion === callback) {
+                        pendingCompletion = null
+                        callback()
+                    }
+                }
             }
         }
 
@@ -79,36 +90,35 @@ object ClearExecutor : EventListener {
         }
 
         on<WorldEvent.Change> {
-            nodes = null
-            syncDelay = 0
+            cancel()
             compDelay = 0
-            position = null
-            pendingInteract = null
-            active = false
-            activeNode = null
-            onComplete = null
-            pendingCompletion = null
         }
     }
 
-    fun etherPath(to: BlockPos, config: PathConfig = PathConfig(), onComplete: (() -> Unit)? = null) {
+    fun etherPath(to: BlockPos, config: PathConfig = PathConfig(), owner: Any? = null, onComplete: (() -> Unit)? = null) {
+        cancel()
         if (player.at(to)) {
             onComplete?.invoke()
             return modMessage("Already there")
         }
 
-        scope.launch {
+        this.owner = owner
+        pathJob = scope.launch {
             val p = EtherwarpPathfinder.findDungeonPath(
                 from = player.position(),
                 to = to,
                 config = config,
             ) ?: return@launch
 
-            clearPath(p.map { it.toEther() }, onComplete)
+            ensureActive()
+            mc.submit {
+                if (isActive) clearPath(p.map { it.toEther() }, owner, onComplete)
+            }.join()
         }
     }
 
-    fun clearPath(path: List<ClearNode>, onComplete: (() -> Unit)? = null) {
+    fun clearPath(path: List<ClearNode>, owner: Any? = null, onComplete: (() -> Unit)? = null) {
+        this.owner = owner
         nodes = path.toMutableList()
         position = null
         pendingInteract = null
@@ -121,10 +131,16 @@ object ClearExecutor : EventListener {
     }
 
     fun cancel() {
+        pathJob?.cancel()
+        pathJob = null
         nodes = null
         position = null
         pendingInteract = null
+        owner = null
+        syncDelay = 0
         compDelay = 2
+        active = false
+        activeNode = null
         onComplete = null
         pendingCompletion = null
     }

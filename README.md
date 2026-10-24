@@ -1,7 +1,9 @@
 [![discord badge](https://img.shields.io/discord/1371490329508839455?label=discord&color=9089DA&logo=discord&style=for-the-badge)](https://discord.gg/QCWgrQ57pN)
 ![minecraft-version](https://img.shields.io/badge/Minecraft-26.1.x%20%7C%2026.2%20%7C%2026.3%20%7C%2026.4%20snapshot-6BAA57?style=for-the-badge&logoColor=white)
 
-Use [actions tab](https://github.com/jcnlk/quoi/actions) to download (you need to be logged in your GitHub account).
+Download the JAR for your Minecraft version from [Releases](https://github.com/jcnlk/quoi/releases/latest).
+
+[Development builds from multiversion](https://github.com/jcnlk/quoi/actions/workflows/build.yml?query=branch%3Amultiversion+event%3Apush) are available as Actions artifacts and require a GitHub login.
 
 # quoi!
 
@@ -44,6 +46,10 @@ Use [actions tab](https://github.com/jcnlk/quoi/actions) to download (you need t
   - Claims profitable Croesus chests, with profit estimates, chest keys, and optional Kismet rerolls.
 - **Auto Door Opener**
   - Opens nearby Wither and Blood doors with Aura or Triggerbot mode.
+- **Auto Blood Rush**
+  - Automates blood rushing after the dungeon starts. Can be stopped and resumed from your current position.
+  - **Doorcamp** - Travels to the closest locked Wither or Blood door and auras it until it opens, then continues to the next door.
+    - Works with the Interactive Map open and skips its own aura when Auto Door Opener is enabled.
 - **Auto Routes** (Beta)
   - Edits and runs dungeon routes for teleporting, item use, and block breaking through `/route`.
 - **Blood Camp**
@@ -55,7 +61,7 @@ Use [actions tab](https://github.com/jcnlk/quoi/actions) to download (you need t
 - **Dungeon ESP**
   - Highlights teammates, starred mobs, and Wither bosses.
 - **Dungeon Map** (Beta)
-  - Shows rooms and doors in a HUD map.
+  - Shows rooms, doors, players, and dungeon stats, with appearance settings shared by the Interactive Map.
 - **Fire Freeze**
   - Shows the F3/M3 Fire Freeze timer and can automate its use.
 - **Interactive Map** (Beta)
@@ -81,6 +87,8 @@ Use [actions tab](https://github.com/jcnlk/quoi/actions) to download (you need t
   - **Triggerbot** - Clicks secrets you aim at.
   - **Auto close chest** - Closes secret chest menus.
   - **Full block** - Expands button, chest, lever, mushroom, and skull hitboxes.
+- **Score Calculator**
+  - Shows dungeon score with secret, puzzle, death, time, and bonus points, with automatic EZPZ detection and a Force Paul option.
 - **Splits**
   - Shows dungeon and boss phase times, including Goldor sections and optional tick times.
 - **Warp Cooldown**
@@ -99,8 +107,8 @@ Use [actions tab](https://github.com/jcnlk/quoi/actions) to download (you need t
   - Leaps to configured teammates at clear, boss, device, and relic triggers.
 - **Barrier Boom**
   - Uses Superboom when you aim at Goldor's gates.
-- **Crystal Aura**
-  - Automatically picks up active Energy Crystals in F7 P1.
+- **Crystals**
+  - Picks up active Energy Crystals in F7 P1 with Aura or Triggerbot mode.
 - **Fuck Diorite**
   - Replaces Storm's pillars with glass.
 - **Invincibility Timer**
@@ -113,10 +121,10 @@ Use [actions tab](https://github.com/jcnlk/quoi/actions) to download (you need t
   - Adds relic look, a triggerbot and an aura for both pickup and placement.
 - **Simon Says**
   - Shows the sequence and can complete the device automatically.
-- **Terminal Aura**
-  - Opens nearby terminals in P3, with optional ground and leap-delay checks.
+- **Terminals**
+  - Opens terminals in P3 with Aura or Triggerbot mode, with optional ground and leap-delay checks.
 - **Tick Timers**
-  - Shows Storm pad and Goldor timers in seconds or server ticks.
+  - Shows the Death tick timer during clear and Storm pad and Goldor timers in seconds or server ticks.
 - **Wither Cloak**
   - Tracks Creeper Veil, hides cloak creepers, and can activate cloak during the boss countdown.
 

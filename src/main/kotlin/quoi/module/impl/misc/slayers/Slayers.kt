@@ -1,17 +1,16 @@
 package quoi.module.impl.misc.slayers
 
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket
 import net.minecraft.network.protocol.game.ClientboundSetPlayerTeamPacket
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.entity.LivingEntity
-import net.minecraft.world.entity.decoration.ArmorStand
 import quoi.api.colour.Colour
 import quoi.api.colour.alpha
 import quoi.api.colour.withAlpha
-import quoi.api.events.PacketEvent
-import quoi.api.events.RenderEvent
-import quoi.api.events.SlayerEvent
-import quoi.api.events.TickEvent
+import quoi.api.events.*
+import quoi.api.events.core.Event
 import quoi.api.events.core.on
 import quoi.api.events.core.trackedBy
 import quoi.api.skyblock.location.Island
@@ -23,7 +22,6 @@ import quoi.module.impl.misc.slayers.enderman.EndermanSlayer
 import quoi.module.settings.UIComponent.Companion.visibleIf
 import quoi.module.settings.group.SettingGroup.Companion.childOf
 import quoi.utils.ChatUtils.modMessage
-import quoi.utils.EntityUtils.getEntities
 import quoi.utils.EntityUtils.getEntity
 import quoi.utils.EntityUtils.interpolatedBox
 import quoi.utils.StringUtils.formatTime
@@ -31,6 +29,12 @@ import quoi.utils.StringUtils.noControlCodes
 import quoi.utils.romanToInt
 import quoi.utils.skyblock.player.PlayerUtils
 import quoi.utils.ui.textPair
+
+//? if <26.2 {
+import net.minecraft.world.entity.EntityType as EntityTypes
+//?} else {
+/*import net.minecraft.world.entity.EntityTypes
+*///?}
 
 @Suppress("unnecessary_safe_call")
 object Slayers : Module(
@@ -53,6 +57,13 @@ object Slayers : Module(
 
     private var spawnStartedAt = 0L
     private var killStartedAt = 0L
+    private var lastBossSpawn: ClientboundAddEntityPacket? = null
+
+    private data class BossInfo(val entity: LivingEntity, val tier: Int)
+
+    private var lastBoss: BossInfo? = null
+    private var cocoonTicks = 0
+    private var hatchedBoss = false
 
     @Suppress("unused")
     private val debug by textHud("Debug") {
@@ -70,6 +81,14 @@ object Slayers : Module(
     }.setting().visibleIf { Test.enabled }
 
     init {
+        on<PacketEvent.ReceivedPost> { handlePacket(this) }
+
+        on<WorldEvent.Change> { reset() }
+
+        on<TickEvent.Server> {
+            if (cocoonTicks > 0) cocoonTicks--
+        }
+
         on<SlayerEvent.State> {
             val now = System.currentTimeMillis()
 
@@ -123,54 +142,119 @@ object Slayers : Module(
     }
 
     override fun onDisable() {
+        reset()
         slayers.forEach { s -> s.features.forEach { it.onDisable() } }
         super.onDisable()
     }
 
+    override fun shouldHandle(event: Event): Boolean = event is WorldEvent.Change || super.shouldHandle(event)
+
     var questTier = 0
         private set
 
-    val questState by trackedBy<PacketEvent.Received, ClientboundSetPlayerTeamPacket, QuestState>(QuestState.NONE) {
-        val params = packet.parameters.orElse(null) ?: return@trackedBy it
+    var questState = QuestState.NONE
+        private set
 
-        val text = (params.playerPrefix.string + params.playerSuffix.string).noControlCodes.trim()
-        val new = when {
-            text.contains("Combat") || text.contains("Kills") -> QuestState.SPAWNING
-            text == "Slay the boss!" -> QuestState.KILLING
-            text == "Boss slain!" -> QuestState.SLAIN
-            else -> it // can get stuck when boss is slain, and you collect the reward but doesn't really matter since I won't be using it prob.
+    private fun handlePacket(event: PacketEvent.ReceivedPost) {
+        when (val packet = event.packet) {
+            is ClientboundAddEntityPacket -> {
+                if (packet.type !in bossTypes.values) return
+                if (cocoonTicks > 0 && packet.type != lastBoss?.entity?.type) return
+                lastBossSpawn = packet
+            }
+
+            is ClientboundSystemChatPacket -> {
+                if (packet.overlay) return
+                val text = packet.content.string.noControlCodes.trim()
+                val match = spawnRegex.matchEntire(text)
+                if (match != null) {
+                    val type = bossTypes[match.groupValues[1]] ?: return
+                    val spawn = lastBossSpawn
+                    lastBossSpawn = null
+                    if (spawn?.type != type) return
+
+                    trackBoss(spawn, romanToInt(match.groupValues[2]))
+                }
+
+                when (text) {
+                    "YOU COCOONED YOUR SLAYER BOSS" -> {
+                        if (lastBoss == null) return
+                        cocoonTicks = 140
+                        lastBossSpawn = null
+                    }
+                    "SLAYER QUEST STARTED!" -> {
+                        val boss = lastBoss
+                        val spawn = lastBossSpawn
+                        if (cocoonTicks > 0 && boss != null && spawn?.type == boss.entity.type &&
+                            spawn.id != boss.entity.id && trackBoss(spawn, boss.tier, hatched = true)
+                        ) return
+
+                        updateQuestState(QuestState.SPAWNING)
+                    }
+                    "SLAYER QUEST COMPLETE!" -> updateQuestState(QuestState.SLAIN)
+                    "SLAYER QUEST FAILED!" -> updateQuestState(QuestState.FAILED)
+                }
+            }
+
+            is ClientboundSetPlayerTeamPacket -> {
+                if (cocoonTicks > 0 || (hatchedBoss && currentBoss?.isAlive == true)) return
+                val params = packet.parameters.orElse(null) ?: return
+                val text = (params.playerPrefix.string + params.playerSuffix.string).noControlCodes.trim()
+                when {
+                    text.contains("Combat") || text.contains("Kills") -> updateQuestState(QuestState.SPAWNING)
+                    text == "Slay the boss!" -> updateQuestState(QuestState.KILLING)
+                    text == "Boss slain!" -> updateQuestState(QuestState.SLAIN)
+                }
+            }
         }
-
-        if (new != it) SlayerEvent.State(it, new).post()
-
-        new
     }
 
-    val currentBoss by trackedBy<TickEvent.End, LivingEntity?>(null) { boss ->
-        if (questState != QuestState.KILLING) {
-            questTier = 0
-            return@trackedBy null
-        }
-
-        boss?.let {
-            if (!it.isDeadOrDying && !it.isRemoved) return@trackedBy it
-            return@trackedBy null
-        }
-
-        val spawnedBy = getEntities<ArmorStand>().firstOrNull { stand ->
-            val name = stand.displayName?.string ?: return@trackedBy null
-            name.contains("Spawned by: ${player.name.string}", ignoreCase = true)
-        } ?: return@trackedBy null
-
-        val bossStand = (getEntity(spawnedBy.id - 2) as? ArmorStand)?.displayName?.string
-            ?: return@trackedBy null
-
-        questTier = tierRegex.find(bossStand)?.destructured
-            ?.let { (tier) -> romanToInt(tier) }
-            ?: return@trackedBy null
-
-        getEntity(spawnedBy.id - 3) as? LivingEntity
+    private fun trackBoss(spawn: ClientboundAddEntityPacket, tier: Int, hatched: Boolean = false): Boolean {
+        val boss = (getEntity(spawn.id) as? LivingEntity)?.takeIf { it.isAlive } ?: return false
+        currentBoss = boss
+        questTier = tier
+        lastBoss = BossInfo(boss, tier)
+        lastBossSpawn = null
+        cocoonTicks = 0
+        hatchedBoss = hatched
+        updateQuestState(QuestState.KILLING)
+        return true
     }
+
+    private fun updateQuestState(new: QuestState) {
+        val old = questState
+        if (old == new) return
+        questState = new
+        if (new != QuestState.KILLING) resetBoss()
+        if (new == QuestState.SPAWNING || new == QuestState.FAILED || new == QuestState.NONE) {
+            lastBoss = null
+            cocoonTicks = 0
+        }
+        SlayerEvent.State(old, new).post()
+    }
+
+    private fun resetBoss() {
+        lastBossSpawn = null
+        currentBoss = null
+        questTier = 0
+        hatchedBoss = false
+    }
+
+    private fun reset() {
+        updateQuestState(QuestState.NONE)
+        resetBoss()
+        lastBoss = null
+        cocoonTicks = 0
+        spawnStartedAt = 0L
+        killStartedAt = 0L
+    }
+
+    var currentBoss by trackedBy<TickEvent.End, LivingEntity?>(null) { boss ->
+        if (questState != QuestState.KILLING) return@trackedBy null
+
+        boss?.takeUnless { it.isDeadOrDying || it.isRemoved }
+    }
+        private set
 
     private fun LevelRenderContext.drawSlayer(entity: LivingEntity?, colour: Colour? = null, main: Boolean = true) {
         if (entity == null || entity.isInvisible || entity.isDeadOrDying) return
@@ -193,5 +277,14 @@ object Slayers : Module(
         })
     }
 
-    private val tierRegex = Regex(".* (I{1,3}|IV|V) \\d+.*❤$")
+    private val spawnRegex = Regex("SLAYER BOSS! The (.+) (IV|V|I{1,3}) spawned!")
+    private val bossTypes = mapOf(
+        "Revenant Horror" to EntityTypes.ZOMBIE,
+        "Atoned Horror" to EntityTypes.ZOMBIE,
+        "Tarantula Broodfather" to EntityTypes.SPIDER,
+        "Conjoined Brood" to EntityTypes.SPIDER,
+        "Sven Packmaster" to EntityTypes.WOLF,
+        "Voidgloom Seraph" to EntityTypes.ENDERMAN,
+        "Inferno Demonlord" to EntityTypes.BLAZE,
+    )
 }

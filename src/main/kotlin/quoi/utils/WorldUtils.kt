@@ -16,14 +16,9 @@ import net.minecraft.world.phys.Vec3
 import net.minecraft.world.phys.shapes.Shapes
 import net.minecraft.world.phys.shapes.VoxelShape
 import quoi.QuoiMod.mc
-import quoi.utils.skyblock.item.TeleportUtils.BLOCKS_FEET
-import quoi.utils.skyblock.item.TeleportUtils.PASSABLE
-import quoi.utils.skyblock.item.TeleportUtils.blockFlags
+import quoi.utils.skyblock.item.TeleportUtils.isValidEtherwarpBlock
 import quoi.utils.skyblock.player.simulation.PlayerSimulation
-import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.max
-import net.minecraft.core.Direction as McDirection
 
 /**
  * modified Stella (LGPL-3.0) (c) Eclipse-5214
@@ -47,28 +42,18 @@ object WorldUtils { // todo cleanup
 
     inline val BlockPos.walkable: Boolean
         get() = this.airLike && this.above().airLike
-//        get() = mc.level?.getBlockCollisions(mc.player!!, this.aabb)?.none() == true
 
     inline val BlockPos.etherwarpable: Boolean
         get() {
             val level = mc.level ?: return false
-            val state = level.getBlockState(this)
-            if ((blockFlags[Block.getId(state)] and PASSABLE) != 0) return false
-
-            val collisionTop = state.getCollisionShape(level, this).max(McDirection.Axis.Y)
-            val feetY = this.y + max(1.0, ceil(collisionTop)).toInt()
-
-            val feetFlags = blockFlags[Block.getId(level.getBlockState(BlockPos(this.x, feetY, this.z)))]
-            if ((feetFlags and PASSABLE) == 0 || (feetFlags and BLOCKS_FEET) != 0) return false
-
-            val headFlags = blockFlags[Block.getId(level.getBlockState(BlockPos(this.x, feetY + 1, this.z)))]
-            return !((headFlags and PASSABLE) == 0 || (headFlags and BLOCKS_FEET) != 0)
+            return isValidEtherwarpBlock(level, this)
         }
 
-    val Block.registryName: String get() {
-        val registry = BuiltInRegistries.BLOCK.getKey(this)
-        return "${registry.namespace}:${registry.path}"
-    }
+    val Block.registryName: String
+        get() {
+            val registry = BuiltInRegistries.BLOCK.getKey(this)
+            return "${registry.namespace}:${registry.path}"
+        }
 
     fun MultiPlayerGameMode.startPrediction(action: PredictiveAction) {
         val level = mc.level ?: return
@@ -151,8 +136,8 @@ object WorldUtils { // todo cleanup
         val pZ = player.chunkPosition().z
 
         return buildList {
-            for (x in (pX - renderDistance) .. (pX + renderDistance)) {
-                for (z in (pZ - renderDistance) .. (pZ + renderDistance)) {
+            for (x in (pX - renderDistance)..(pX + renderDistance)) {
+                for (z in (pZ - renderDistance)..(pZ + renderDistance)) {
                     val chunk = level.getChunk(x, z, ChunkStatus.FULL, false) ?: continue
                     addAll(chunk.blockEntitiesPos)
                 }
@@ -190,4 +175,19 @@ object WorldUtils { // todo cleanup
         }
         return res
     }
+
+    /**
+     * Returns the first match in the same distance and tie order as [nearbyBlocks]
+     */
+    inline fun BlockPos.firstNearbyBlock(radius: Float, predicate: (BlockPos) -> Boolean): BlockPos? {
+        val mut = BlockPos.MutableBlockPos()
+        CachedSphere.forEachInRadius(x, y, z, radius) { x, y, z ->
+            mut.set(x, y, z)
+            if (predicate(mut)) return mut.immutable()
+        }
+        return null
+    }
+
+    inline fun Vec3.firstNearbyBlock(radius: Float, predicate: (BlockPos) -> Boolean): BlockPos? =
+        BlockPos.containing(this).firstNearbyBlock(radius, predicate)
 }
