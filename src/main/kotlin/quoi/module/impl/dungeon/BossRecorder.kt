@@ -28,6 +28,7 @@ import quoi.utils.skyblock.player.LoadoutSwapper
 import quoi.module.impl.general.AutoHotbar
 import quoi.utils.skyblock.player.container.task.ContainerManager
 import net.minecraft.world.phys.Vec3
+import net.minecraft.world.phys.BlockHitResult
 import quoi.api.colour.Colour
 import quoi.utils.render.drawLine
 import quoi.utils.render.drawText
@@ -322,6 +323,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             player.rotate(frame.yaw, frame.pitch)
             mc.hitResult = player.pick(player.blockInteractionRange(), 1f, false)
             if (frame.use && !useHeld && waitForLeverPhase()) return@on
+            if (frame.use && !useHeld) aimAtRecordedLever(frame)
             if (needsTntClick(route, index) && mc.hitResult?.type == net.minecraft.world.phys.HitResult.Type.BLOCK) {
                 KeyMapping.click(mc.options.keyAttack.key)
                 logger.info("[BossRecorder] tnt-click tick=$index target=${(mc.hitResult as? net.minecraft.world.phys.BlockHitResult)?.blockPos}")
@@ -575,10 +577,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         val frames = route.frames
         val lever = (index..minOf(index + 12, frames.size - 1)).firstOrNull { it > 0 && frames[it].use && !frames[it - 1].use } ?: return false
         if (lever in plannedLevers) return false
-        val f = frames[lever]
-        val eye = Vec3(f.x, f.y + player.eyeHeight, f.z)
-        val end = eye.add(Vec3.directionFromRotation(f.pitch, f.yaw).scale(player.blockInteractionRange()))
-        val hit = level.clip(net.minecraft.world.level.ClipContext(eye, end, net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, player))
+        val hit = recordedHit(frames[lever])
         val needed = BossReplayChecks.phaseAtY(hit.blockPos.y)
         val current = Floor7.getPhase().ordinal
         if (hit.type != net.minecraft.world.phys.HitResult.Type.BLOCK || level.getBlockState(hit.blockPos).block !is net.minecraft.world.level.block.LeverBlock ||
@@ -597,6 +596,30 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         logger.info("[BossRecorder] lever-hold tick=$index lever=$lever needed=P$needed")
         modMessage("Waiting at the lever for P$needed to start. You can open menus or swap loadouts now; movement stays blocked.")
         return holdForLever(route, lever)
+    }
+
+    /** The block the recording was looking at on [f]: same map, recorded position and aim. */
+    private fun recordedHit(f: BossFrame): BlockHitResult {
+        val eye = Vec3(f.x, f.y + player.eyeHeight, f.z)
+        val end = eye.add(Vec3.directionFromRotation(f.pitch, f.yaw).scale(player.blockInteractionRange()))
+        return level.clip(net.minecraft.world.level.ClipContext(eye, end, net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, player))
+    }
+
+    /** Small position differences can make the recorded aim miss a lever: aim at the recorded lever for the click. */
+    private fun aimAtRecordedLever(f: BossFrame) {
+        val intended = recordedHit(f)
+        val isLever = intended.type == net.minecraft.world.phys.HitResult.Type.BLOCK && level.getBlockState(intended.blockPos).block is net.minecraft.world.level.block.LeverBlock
+        val actual = mc.hitResult as? BlockHitResult
+        if (isLever && actual?.blockPos != intended.blockPos) {
+            val eye = player.eyePosition
+            val d = intended.location.subtract(eye)
+            val yaw = Math.toDegrees(kotlin.math.atan2(-d.x, d.z)).toFloat()
+            val pitch = Math.toDegrees(-kotlin.math.atan2(d.y, kotlin.math.sqrt(d.x * d.x + d.z * d.z))).toFloat()
+            player.rotate(yaw, pitch)
+            mc.hitResult = player.pick(player.blockInteractionRange(), 1f, false)
+        }
+        logger.info("[BossRecorder] use-click tick=$index recorded=${intended.blockPos}${if (isLever) " (lever)" else ""} " +
+            "hit=${(mc.hitResult as? BlockHitResult)?.takeIf { it.type == net.minecraft.world.phys.HitResult.Type.BLOCK }?.blockPos} aimed=${isLever && actual?.blockPos != intended.blockPos}")
     }
 
     /** Keeps the planned lever hold going (and runs the loadout/hotbar swap); on release jumps to the lever click. */
