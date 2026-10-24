@@ -266,8 +266,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         on<WorldEvent.Change> { if (busy) finish("world changed"); entries.clear() }
         on<RenderEvent.World> {
             if (!startRings || !Dungeon.inBoss) return@on
-            // Draw every ring for this boss from the start; only the current phase's rings trigger playback.
-            rings.filter { sameBossFloor(it.floor) }.forEach { ring ->
+            rings.filter { ringContext(it) }.forEach { ring ->
                 val center = Vec3(ring.x, ring.y + 0.03, ring.z)
                 if (player.position().distanceToSqr(center) > 4096) return@forEach
                 val points = (0..48).map { i ->
@@ -399,8 +398,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     // F7 and M7 share the same boss map, so routes recorded on either floor play on both.
     private fun sameBossFloor(name: String) = Dungeon.isFloor(7) && name in listOf("F7", "M7")
 
-    private fun ringContext(ring: BossStartRing) = sameBossFloor(ring.floor) &&
-        (Floor7.getPhase().name == "Unknown" || Floor7.getPhase().name == ring.phase)
+    // Rings show and trigger for the whole boss; the recorded phase is only a label.
+    private fun ringContext(ring: BossStartRing) = sameBossFloor(ring.floor)
 
     private fun tickRings() {
         if (!LegitRoutes.allowRecorderRings) return
@@ -462,7 +461,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
 
     private fun itemId(stack: ItemStack) = stack.skyblockId ?: BuiltInRegistries.ITEM.getKey(stack.item).toString()
 
-    private fun sameContext() = Dungeon.inBoss && Dungeon.floor?.name == floor && (Floor7.getPhase().name == "Unknown" || Floor7.getPhase().name == phase)
+    private fun sameContext() = Dungeon.inBoss && sameBossFloor(floor)
     private fun atStart(f: BossFrame) = BossReplayChecks.distance(f, player.x, player.y, player.z) <= 0.35 &&
         BossReplayChecks.yawError(player.yRot, f.yaw) <= 5f && kotlin.math.abs(player.xRot-f.pitch) <= 5f
 
@@ -513,7 +512,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         val file = File(folder, "$routeName.json")
         val route = runCatching { file.reader().use { ConfigSystem.gson.fromJson(it, BossRecording::class.java) } }.getOrNull()
         if (route == null || !runCatching { BossReplayChecks.validate(route) }.getOrDefault(false)) { modMessage("Recording is missing or invalid."); return }
-        if (!sameBossFloor(route.floor) || route.phase != phase) { modMessage("This route requires F7/M7 ${route.phase}."); return }
+        if (!sameBossFloor(route.floor)) { modMessage("This route requires the F7/M7 boss."); return }
         val f = route.frames.first()
         val alignToStart = fromRing || !atStart(f)
         if (alignToStart && !fromRing && (BossReplayChecks.distance(f, player.x, player.y, player.z) > 4.0 || kotlin.math.abs(player.y-f.y) > 0.5)) {
