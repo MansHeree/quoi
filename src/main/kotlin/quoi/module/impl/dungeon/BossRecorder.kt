@@ -45,6 +45,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var recordedMineTarget: BossMineTarget? = null
     private val startRings by switch("Start rings", true, "Walk into enabled recording rings to replay them.")
     private val smoothCamera by switch("Smooth camera", true, "Smooth recorded camera velocity between samples without changing movement timing.")
+    private val lockInput by switch("Lock input", true, "While a route plays, block mouse and keys instead of stopping it. Chat, command, inventory and Esc still pause; Stop route or /br stop stops it.")
+    private val stopRouteKey by keybind("Stop route", desc = "Stops the current recording or playback, even with Lock input on.").onPress { if (busy) finish("stopped") }
     private val leverLoadout by slider("Lever loadout", 0, 0, 12, 1, "Loadout slot to equip automatically while a route waits at a lever for its phase. 0 = off.")
     private val leverHotbar by textInput("Lever hotbar", "", 32, "Auto Hotbar preset to equip right after the loadout swap (lever or loadout mark). Empty = off.", "preset name")
     private val debugLoadoutCommand by switch("Debug: run marked command", false, "At a loadout mark, send the command typed there while recording (e.g. /dsc speed 600) instead of equipping the loadout. For practice servers.")
@@ -293,7 +295,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             val route = playback
             if (route != null) {
                 val physicalInputs = inputMask(clientInput)
-                if (enteringInputs.isManual(physicalInputs)) {
+                if (!lockInput && enteringInputs.isManual(physicalInputs)) {
                     finish("manual movement input")
                     return@on
                 }
@@ -337,12 +339,24 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             if (watchingInput) {
                 if (key == mc.options.keySprint.key.value) return@on // route controls sprint itself
                 if (key == mc.options.keyChat.key.value || key == mc.options.keyCommand.key.value || key == mc.options.keyInventory.key.value) pauseSession("screen opened")
+                // Locked: swallow the key (keybinds included) so a stray press can't throw the route off; Esc still opens the menu and pauses.
+                else if (lockInput) { if (key == stopRouteKey.key) finish("stopped") else if (key != org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) cancel() }
                 else finish("manual keyboard input: ${com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM.getOrCreate(key).displayName.string} (key $key)")
             }
         }
-        on<MouseEvent.Move>(Priority.HIGHEST) { if (resumeOnInput && (mx != 0.0 || my != 0.0)) resumeFromMark(); if (watchingInput && (mx != 0.0 || my != 0.0)) finish("manual mouse movement") }
-        on<MouseEvent.Click>(Priority.HIGHEST) { if (resumeOnInput && state) resumeFromMark(); if (watchingInput && state) finish("manual mouse click") }
-        on<MouseEvent.Scroll>(Priority.HIGHEST) { if (watchingInput) finish("manual scroll") }
+        on<MouseEvent.Move>(Priority.HIGHEST) {
+            if (resumeOnInput && (mx != 0.0 || my != 0.0)) resumeFromMark()
+            if (watchingInput && (mx != 0.0 || my != 0.0)) { if (lockInput) cancel() else finish("manual mouse movement") }
+        }
+        on<MouseEvent.Click>(Priority.HIGHEST) {
+            if (resumeOnInput && state) resumeFromMark()
+            if (watchingInput) {
+                if (!lockInput) { if (state) finish("manual mouse click") }
+                else if (state && button - 100 == stopRouteKey.key) finish("stopped")
+                else cancel()
+            }
+        }
+        on<MouseEvent.Scroll>(Priority.HIGHEST) { if (watchingInput) { if (lockInput) cancel() else finish("manual scroll") } }
         on<ChatEvent.Packet> {
             if (leapWaiting && leapSent && unformatted == "You have teleported to $leapTarget!") leapConfirmed = true
         }
