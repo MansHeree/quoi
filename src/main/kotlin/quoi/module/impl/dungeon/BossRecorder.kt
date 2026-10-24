@@ -70,10 +70,6 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var quickChatPause = false
     private var frameUsed = false
     private var aligning = false
-    // frame being aligned to: the route start, or a standing spot after a lever wait (midRouteAlign)
-    private var alignTarget: BossFrame? = null
-    private var midRouteAlign = false
-    private var realignFrom: Int? = null
     private var alignment: RotationAnimation? = null
     private var alignTicks = 0
     private var alignmentSettled = 0
@@ -245,19 +241,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             }
             frameUsed = false
             val route = playback ?: return@on
-            if (aligning && !tickAlignment(alignTarget ?: route.frames.first())) return@on
-            // A lever wait freezes you mid-slide, so you stop short of where the recording stood still.
-            // Walk onto that standing spot (same aligner as the route start) before running on.
-            realignFrom?.let { from ->
-                val cur = route.frames.getOrNull(index)
-                val next = route.frames.getOrNull(index + 1)
-                val standing = cur != null && next != null && BossReplayChecks.distance(cur, next.x, next.y, next.z) < 0.001
-                if (index - from > 10) realignFrom = null
-                else if (index > from && standing) {
-                    realignFrom = null
-                    if (BossReplayChecks.distance(cur!!, player.x, player.y, player.z) > 0.05) return@on beginRealign(cur)
-                }
-            }
+            if (aligning && !tickAlignment(route.frames.first())) return@on
             val leap = route.leaps.orEmpty().firstOrNull { it.tick == index && index !in consumedLeaps }
             if (leap != null) {
                 consumedLeaps.add(index)
@@ -352,7 +336,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                     return@on
                 }
                 if (aligning) {
-                    val first = alignTarget ?: route.frames.first()
+                    val first = route.frames.first()
                     input = MutableInput()
                     input.shift = true
                     if (BossReplayChecks.yawError(player.yRot,first.yaw) < 1f && kotlin.math.abs(player.xRot-first.pitch) < 1f) {
@@ -468,7 +452,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     fun cameraFrame(partialTick: Float, yaw: Float, pitch: Float): FloatArray? {
         if (!busy || armed || sessionPaused || leapWaiting || mc.screen != null) return null
         if (aligning) {
-            val f = alignTarget ?: playback?.frames?.firstOrNull() ?: return null
+            val f = playback?.frames?.firstOrNull() ?: return null
             val step = alignment?.sample(f.yaw.toDouble(),f.pitch.toDouble(),mc.options.sensitivity().get()) ?: return null
             player.rotate(step.yaw,step.pitch)
             return floatArrayOf(step.yaw.toFloat(),step.pitch.toFloat())
@@ -564,8 +548,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         if (alignmentSettled >= 2) {
             aligning=false
             entryCamera=null
-            modMessage(if (midRouteAlign) "Re-aligned after the wait; continuing $routeLabel." else "Aligned; starting $routeLabel.")
-            midRouteAlign = false
+            modMessage("Aligned; starting $routeLabel.")
             return true
         }
         if (startController.finished && !ready) {
@@ -574,21 +557,6 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
         if (distance>16 || kotlin.math.abs(player.y-f.y)>0.75 || alignTicks-lastAlignProgress>60) finish("cannot align to start; path obstructed or wrong height")
         return false
-    }
-
-    private fun beginRealign(target: BossFrame) {
-        logger.info("[BossRecorder] realign tick=$index error=${BossReplayChecks.distance(target, player.x, player.y, player.z)}")
-        aligning = true
-        midRouteAlign = true
-        alignTarget = target
-        alignment = RotationAnimation(player.yRot.toDouble(), player.xRot.toDouble(), 180)
-        alignTicks = 0
-        alignmentSettled = 0
-        startController = TwoAngleAligner()
-        bestAlignDistance = Double.MAX_VALUE
-        lastAlignProgress = 0
-        frameUsed = false
-        setActions(false, false)
     }
 
     // Levers can't be flipped before their phase starts, so hold at the lever until it does.
@@ -623,7 +591,6 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             mc.player?.input?.keyPresses = net.minecraft.world.entity.player.Input(false, false, false, false, false, false, false)
         } else if (phaseWaiting) {
             phaseWaiting = false
-            realignFrom = index
             modMessage("P$needed started; continuing $routeLabel.")
         }
         return wait
@@ -766,9 +733,6 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         terminalMarkers.clear()
         consumedTerminals.clear()
         aligning = false
-        alignTarget = null
-        midRouteAlign = false
-        realignFrom = null
         alignment = null
         alignTicks = 0
         alignmentSettled = 0
@@ -1064,9 +1028,6 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         terminalWaiting = false
         phaseWaiting = false
         aligning = false
-        alignTarget = null
-        midRouteAlign = false
-        realignFrom = null
         if (wasPlaying) {
             setActions(false, false)
             mc.gameMode?.stopDestroyBlock()
