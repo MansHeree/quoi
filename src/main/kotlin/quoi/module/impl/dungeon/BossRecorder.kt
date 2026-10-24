@@ -298,8 +298,9 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
         on<KeyEvent.Press>(Priority.HIGHEST) {
             if (playback != null && !armed && !sessionPaused && !leapWaiting) {
+                if (key == mc.options.keySprint.key.value) return@on // route controls sprint itself
                 if (key == mc.options.keyChat.key.value || key == mc.options.keyCommand.key.value || key == mc.options.keyInventory.key.value) pauseSession("screen opened")
-                else finish("manual keyboard input")
+                else finish("manual keyboard input: ${com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM.getOrCreate(key).displayName.string} (key $key)")
             }
         }
         on<MouseEvent.Move>(Priority.HIGHEST) { if (playback != null && !armed && !sessionPaused && !leapWaiting && (mx != 0.0 || my != 0.0)) finish("manual mouse movement") }
