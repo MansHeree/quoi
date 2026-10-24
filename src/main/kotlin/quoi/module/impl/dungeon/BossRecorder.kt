@@ -55,6 +55,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private val ringsFile = File(configPath, "boss_recording_rings.json")
     private val rings = ConfigSystem.load(ringsFile) { mutableListOf<BossStartRing>() }
     private val entries = mutableMapOf<String, BossRingEntry>()
+    private var lastRingPosition: Vec3? = null
     private val enteringInputs = BossRingInputs()
     private var entryCamera: Pair<Float, Float>? = null
     private var recording: MutableList<BossFrame>? = null
@@ -429,7 +430,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             val frames = recording
             if (frames != null && !sessionPaused && packet.movement.y >= 1.5 && knockbackMarks.lastOrNull() != frames.size) knockbackMarks.add(frames.size)
         }
-        on<WorldEvent.Change> { if (busy) finish("world changed"); entries.clear() }
+        on<WorldEvent.Change> { if (busy) finish("world changed"); entries.clear(); lastRingPosition = null }
         on<RenderEvent.World> {
             if (!startRings || !Dungeon.inBoss) return@on
             rings.filter { ringContext(it) }.forEach { ring ->
@@ -623,6 +624,11 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private fun tickRings() {
         if (!LegitRoutes.allowRecorderRings) return
         if (!startRings || mc.player == null || !Dungeon.inBoss || Dungeon.isDead || mc.screen != null) return
+        // A leap or other teleport skips the walk in, and rings aren't checked while menus (like the leap menu) are open,
+        // so a big jump in position resets every ring: landing on one by leap counts as entering it.
+        val position = player.position()
+        if ((lastRingPosition?.distanceTo(position) ?: 0.0) > 3.0) entries.values.forEach { it.reset() }
+        lastRingPosition = position
         var entered: BossStartRing? = null
         rings.forEach { ring ->
             val inside = ringContext(ring) && kotlin.math.abs(player.y-ring.y) <= 0.75 &&

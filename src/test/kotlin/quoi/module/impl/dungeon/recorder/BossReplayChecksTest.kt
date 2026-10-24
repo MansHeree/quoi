@@ -152,4 +152,11 @@ class BossReplayChecksTest {
         assertTrue(BossReplayChecks.validate(Gson().fromJson(Gson().toJson(route), BossRecording::class.java)))
         assertFalse(BossReplayChecks.validate(route.copy(knockbacks = listOf(3))))
     }
+
+    @Test fun ringResetLetsATeleportOntoTheRingCountAsEntering() {
+        val entry = BossRingEntry()
+        assertFalse(entry.update(true))
+        entry.reset()
+        assertTrue(entry.update(true))
+    }
 }

@@ -103,6 +103,7 @@ internal class BossRingEntry {
         inside = nowInside
         return entered
     }
+    fun reset() { inside = false }
 }
 
 internal class BossRingInputs {
