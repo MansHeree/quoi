@@ -45,6 +45,11 @@ object SecretTriggerbot : ToggleableGroup(
 
         on<TickEvent.End> {
             if (mc.screen != null) return@on
+            // boss routes click their own levers; a stray triggerbot click would desync them
+            if (quoi.module.impl.dungeon.BossRecorder.routeBusy) {
+                tBotTicker = null
+                return@on
+            }
             if (Dungeon.currentRoom?.name.equalsOneOf("Water Board", "Three Weirdos")) {
                 tBotTicker = null
                 return@on
