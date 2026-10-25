@@ -168,12 +168,14 @@ object AutoLeap : Module(
         on<WorldEvent.Change> { reset() }
 
         on<DungeonEvent.StageComplete> {
+            logSection("objectives done", stage)
             if (!p3Leap || !p3Auto || !Floor7.inPhaseAt(Phase.P3) || i4Handles()) return@on
             if (whenBlown) return@on
             handleP3Leap(completedStage = stage)
         }
 
         on<DungeonEvent.StageComplete.Full> {
+            logSection("objectives done + gate blown", stage)
             if (!p3Leap || !p3Auto || !Floor7.inPhaseAt(Phase.P3) || i4Handles()) return@on
             if (!whenBlown) return@on
             handleP3Leap(completedStage = stage)
@@ -383,6 +385,10 @@ object AutoLeap : Module(
     private fun isInP2() = Floor7.inPhaseAt(Phase.P2) && !isInPurplePad() && !isInGreenPad() && !isInYellowPad()
     private fun isInMiddle() = isIn(middleBox)
     private fun isAtPre4() = isIn(pre4Box)
+    private fun logSection(what: String, stage: Stage) = QuoiMod.logger.info(
+        "[AutoLeap] $stage $what: p3Leap=$p3Leap auto=$p3Auto onlyWhenGateBlown=$whenBlown phaseAt=${Floor7.getPhaseAt()} " +
+            "stageAt=${Floor7.getStageAt()} atPre4=${isAtPre4()} pos=${mc.player?.blockPosition()}"
+    )
     // at Pre4 the i4 leap takes over from section leaps, but only if it's actually turned on
     private fun i4Handles() = (i4Leap && i4Auto && isAtPre4()).also {
         if (it) QuoiMod.logger.info("[AutoLeap] section leap skipped: at Pre4, i4 leap handles it")
