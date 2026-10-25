@@ -16,6 +16,7 @@ import quoi.api.skyblock.dungeon.enums.Stage
 import quoi.api.skyblock.location.Island
 import quoi.config.configMap
 import quoi.mixins.accessors.ClientboundMoveEntityPacketAccessor
+import quoi.QuoiMod
 import quoi.module.Module
 import quoi.module.settings.Saving
 import quoi.module.settings.Setting.Companion.json
@@ -167,13 +168,13 @@ object AutoLeap : Module(
         on<WorldEvent.Change> { reset() }
 
         on<DungeonEvent.StageComplete> {
-            if (!p3Leap || !p3Auto || !Floor7.inPhaseAt(Phase.P3) || isAtPre4()) return@on
+            if (!p3Leap || !p3Auto || !Floor7.inPhaseAt(Phase.P3) || i4Handles()) return@on
             if (whenBlown) return@on
             handleP3Leap(completedStage = stage)
         }
 
         on<DungeonEvent.StageComplete.Full> {
-            if (!p3Leap || !p3Auto || !Floor7.inPhaseAt(Phase.P3) || isAtPre4()) return@on
+            if (!p3Leap || !p3Auto || !Floor7.inPhaseAt(Phase.P3) || i4Handles()) return@on
             if (!whenBlown) return@on
             handleP3Leap(completedStage = stage)
         }
@@ -382,6 +383,10 @@ object AutoLeap : Module(
     private fun isInP2() = Floor7.inPhaseAt(Phase.P2) && !isInPurplePad() && !isInGreenPad() && !isInYellowPad()
     private fun isInMiddle() = isIn(middleBox)
     private fun isAtPre4() = isIn(pre4Box)
+    // at Pre4 the i4 leap takes over from section leaps, but only if it's actually turned on
+    private fun i4Handles() = (i4Leap && i4Auto && isAtPre4()).also {
+        if (it) QuoiMod.logger.info("[AutoLeap] section leap skipped: at Pre4, i4 leap handles it")
+    }
     private fun isOutsideMiddle() = Floor7.inPhaseAt(Phase.P4) && !isInMiddle()
 
     private fun attemptFastLeap(): Boolean {
@@ -416,7 +421,10 @@ object AutoLeap : Module(
     private fun handleP3Leap(completedStage: Stage) {
         val currentStage = Floor7.getStageAt()
 
-        if (currentStage == Stage.Unknown || currentStage.number > completedStage.number) return // don't leap if the player is already in a later stage.
+        if (currentStage == Stage.Unknown || currentStage.number > completedStage.number) { // don't leap if the player is already in a later stage.
+            QuoiMod.logger.info("[AutoLeap] $completedStage leap skipped: you are in ${currentStage} at ${player.blockPosition()}")
+            return
+        }
 
         val (name, clazz) = when (completedStage) {
             Stage.S1 -> s1Name to s1Class.selected
