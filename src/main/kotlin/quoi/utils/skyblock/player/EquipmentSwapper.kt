@@ -47,9 +47,8 @@ object EquipmentSwapper {
             openContainer("stats", "Stats & Equipment", timeout = timeout)
 
             quickMove(item(matches).inv, timeout = timeout, failureMessage = "Could not find $name in your inventory.")
+            catchContainer("Stats & Equipment")
             closeContainer()
-
-            awaitContainer("Stats & Equipment", timeout = timeout)
 
             onFinished { result ->
                 if (result is ContainerTaskResult.Failure) modMessage("&c${result.message}.")
