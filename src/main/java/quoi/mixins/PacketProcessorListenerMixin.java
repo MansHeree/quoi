@@ -11,7 +11,10 @@ import quoi.api.events.PacketEvent;
 import quoi.api.events.core.EventDispatcher;
 
 // based on https://github.com/Noamm9/NoammAddons/blob/1.1.9/src/main/java/com/github/noamm9/mixin/MixinPacketProcessorListener.java
-@Mixin(targets = "net.minecraft.network.PacketProcessor$ListenerAndPacket")
+// Priority above the default so this wrapper sits outside other mods' wrappers of the same call (e.g. NoammAddons'
+// MixinPacketProcessorListener, which drops chat packets its features cancel): quoi must see every packet first,
+// as it did when packet events were dispatched from the network thread.
+@Mixin(targets = "net.minecraft.network.PacketProcessor$ListenerAndPacket", priority = 1500)
 public abstract class PacketProcessorListenerMixin {
     @WrapOperation(
             method = "handle",
