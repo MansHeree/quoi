@@ -220,7 +220,7 @@ object AutoLeap : Module(
                 leapToConfigured(crystalName, crystalClass.selected)
             }
 
-            if (i4Leap && i4Auto && isAtPre4() && Floor7.inStage(Stage.S1, Stage.S2) && unformatted.startsWith("${player.name.string} completed a device!")) {
+            if (i4Leap && i4Auto && isAtPre4() && Floor7.inStage(Stage.S1, Stage.S2) && Regex("^${Regex.escape(player.name.string)} completed (?:a )?device!").containsMatchIn(unformatted)) {
                 leapToPre4Target()
             }
         }

@@ -76,7 +76,7 @@ enum class Stage(val number: Int, val reqTerminals: Int) {
             }
         }
 
-        if (message == "The gate has been destroyed!") {
+        if (message.startsWith("The gate has been destroyed!")) {
             _gate = true
         }
 
@@ -138,7 +138,8 @@ enum class Stage(val number: Int, val reqTerminals: Int) {
     }
 
     companion object {
-        private val REGEX_TERM_COMPLETED = Regex("^(.{1,16}) (activated|completed) a (terminal|lever|device)! \\((\\d)/(\\d)\\)$")
+        // also matches Chat Replacements' rewritten form ("163P activated terminal! (7/8) (7.3s | 15.2s)")
+        private val REGEX_TERM_COMPLETED = Regex("^(.{1,16}) (activated|completed) (?:a )?(terminal|lever|device)! \\((\\d)/(\\d)\\)(?: .*)?$")
 
         fun resetAll() {
             entries.forEach(Stage::reset)
