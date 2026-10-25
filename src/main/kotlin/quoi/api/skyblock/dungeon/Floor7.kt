@@ -12,6 +12,7 @@ import quoi.api.skyblock.dungeon.enums.Floor
 import quoi.api.skyblock.dungeon.enums.Phase
 import quoi.api.skyblock.dungeon.enums.Stage
 import quoi.utils.Shortcuts
+import quoi.QuoiMod.logger
 
 @Init
 object Floor7 : EventListener, Shortcuts {
@@ -117,6 +118,7 @@ object Floor7 : EventListener, Shortcuts {
 
         phase = newPhase ?: phase
         stage = newStage ?: stage
+        logger.info("[Floor7] phase $oldPhase -> $phase, stage $oldStage -> $stage")
 
         // explicitly setting the same phase/stage should still complete it, while
         // updating only one part of the state must not complete the other one

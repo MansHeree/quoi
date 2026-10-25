@@ -1,5 +1,6 @@
 package quoi.api.skyblock.dungeon.enums
 
+import quoi.QuoiMod.logger
 import quoi.api.events.DungeonEvent
 import quoi.api.events.core.EventDispatcher
 import quoi.api.skyblock.dungeon.Dungeon
@@ -48,6 +49,7 @@ enum class Stage(val number: Int, val reqTerminals: Int) {
         REGEX_TERM_COMPLETED.find(message)?.destructured?.let { (playerName, _, type, currentStr, totalStr) ->
             current = currentStr.toIntOrNull() ?: 0
             total = totalStr.toIntOrNull() ?: 0
+            logger.info("[Floor7] $this progress $current/$total ($type by $playerName) gate=$gate")
 
             val dungeonPlayer = Dungeon.dungeonTeammates.find {
                 it.name.equals(playerName, ignoreCase = true)
@@ -77,6 +79,7 @@ enum class Stage(val number: Int, val reqTerminals: Int) {
         }
 
         if (message.startsWith("The gate has been destroyed!")) {
+            logger.info("[Floor7] $this gate destroyed (objectives done=$objectivesReached)")
             _gate = true
         }
 

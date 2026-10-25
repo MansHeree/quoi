@@ -110,6 +110,25 @@ object EventDispatcher {
         }
     }
 
+    // System chat is dispatched exactly once: from the normal packet path, or from the network-thread copy when another
+    // mod cancelled the packet before it was queued. Records are compared by identity (the packet is a value record).
+    private val dispatchedChat = ArrayDeque<Pair<ClientboundSystemChatPacket, Boolean>>()
+
+    @JvmStatic
+    fun onNetworkChat(packet: ClientboundSystemChatPacket) {
+        mc.execute { dispatchChatOnce(packet) }
+    }
+
+    private fun dispatchChatOnce(packet: ClientboundSystemChatPacket): Boolean {
+        dispatchedChat.firstOrNull { it.first === packet }?.let { return it.second }
+        val text = packet.content
+        val string = text.string
+        val cancelled = if (packet.overlay) ChatEvent.ActionBar(string, text).post() else ChatEvent.Packet(string, string.noControlCodes, text).post()
+        dispatchedChat.addLast(packet to cancelled)
+        if (dispatchedChat.size > 128) dispatchedChat.removeFirst()
+        return cancelled
+    }
+
     @JvmStatic
     fun onPacketReceived(packet: Packet<*>): Boolean {
         check(mc.isSameThread) { "Packet events must run on the client thread" }
@@ -121,11 +140,7 @@ object EventDispatcher {
                 totalTicks++
                 TickEvent.Server(totalTicks).post()
             }
-            is ClientboundSystemChatPacket -> {
-                val text = packet.content
-                val string = text.string
-                if (packet.overlay) ChatEvent.ActionBar(string, text).post() else ChatEvent.Packet(string, string.noControlCodes, text).post()
-            }
+            is ClientboundSystemChatPacket -> dispatchChatOnce(packet)
             is ClientboundTakeItemEntityPacket -> {
                 val player = mc.player ?: return false
                 if (!Dungeon.inClear || packet.playerId != player.id) return false
