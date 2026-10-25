@@ -1,11 +1,6 @@
 package quoi.utils.skyblock.player
 
-import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
-import net.minecraft.network.protocol.game.ServerboundContainerClosePacket
 import net.minecraft.world.item.ItemStack
-import quoi.api.events.PacketEvent
-import quoi.api.events.core.EventListener
-import quoi.api.events.core.on
 import quoi.QuoiMod.mc
 import quoi.annotations.Init
 import quoi.api.commands.QuoiCommand
@@ -19,21 +14,10 @@ import quoi.utils.skyblock.player.container.task.menu
 import quoi.utils.skyblock.player.container.task.containerTask
 
 @Init
-object LoadoutSwapper : EventListener {
+object LoadoutSwapper {
     private val loadoutSlots = listOf(14, 15, 16, 23, 24, 25, 32, 33, 34, 41, 42, 43)
-    private val loadoutMenu = Regex("""^\(\d+/\d+\) Loadouts$""")
-
-    // quick swaps (boss routes) don't wait for Hypixel to reopen the menu: like Noamm's loadout hotkeys they close
-    // straight away and silently close the reopened menu
-    private var autoCloseUntil = 0L
 
     init {
-        on<PacketEvent.Received, ClientboundOpenScreenPacket> {
-            if (System.currentTimeMillis() > autoCloseUntil || !loadoutMenu.matches(packet.title.string.noControlCodes)) return@on
-            cancel()
-            mc.connection?.send(ServerboundContainerClosePacket(packet.containerId))
-        }
-
         QuoiCommand.command.sub("loadout") { slot: Int ->
             if (!equip(slot)) modMessage("&cA container action is already in progress.")
         }.description("Equips a loadout slot from 1 to ${loadoutSlots.size}.")
@@ -45,7 +29,6 @@ object LoadoutSwapper : EventListener {
         preventMove: Boolean = true,
         blockInput: Boolean = false,
         fastMode: Boolean = false,
-        quick: Boolean = false,
     ): Boolean {
         if (slot !in 1..loadoutSlots.size) {
             modMessage("&cInvalid loadout slot. Use &e/quoi loadout <1-${loadoutSlots.size}>&c.")
@@ -63,15 +46,12 @@ object LoadoutSwapper : EventListener {
                 mc.player?.containerMenu?.items?.getOrNull(targetSlot)?.isLoadoutButton() == true
             }
             pickup(targetSlot.menu)
+            catchContainer("(1/3) Loadouts")
             closeContainer()
-            if (!quick) awaitContainer("(1/3) Loadouts")
 
             onFinished { result ->
                 when (result) {
-                    ContainerTaskResult.Success -> {
-                        if (quick) autoCloseUntil = System.currentTimeMillis() + 3000
-                        modMessage("&aEquipped loadout &f$slot")
-                    }
+                    ContainerTaskResult.Success -> modMessage("&aEquipped loadout &f$slot")
                     ContainerTaskResult.Busy,
                     ContainerTaskResult.Cancelled -> Unit
                     is ContainerTaskResult.Failure -> modMessage("&c${result.message}.")
