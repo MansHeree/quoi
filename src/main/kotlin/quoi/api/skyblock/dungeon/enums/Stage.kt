@@ -37,6 +37,9 @@ enum class Stage(val number: Int, val reqTerminals: Int) {
 
     private var current = 0
     private var total = 0
+    // Latched once all objectives are done: Hypixel often sends this section's gate message after the next section's
+    // progress messages (e.g. 7/7, 1/8, 3/8, gate), which would otherwise make the section look unfinished forever.
+    private var objectivesReached = false
 
     val objectivesCompleted: Boolean
         get() = total > 0 && current == total
@@ -67,7 +70,8 @@ enum class Stage(val number: Int, val reqTerminals: Int) {
                 }
             }
 
-            if (objectivesCompleted) {
+            if (objectivesCompleted && !objectivesReached) {
+                objectivesReached = true
                 DungeonEvent.StageComplete(this).post()
             }
         }
@@ -76,7 +80,7 @@ enum class Stage(val number: Int, val reqTerminals: Int) {
             _gate = true
         }
 
-        if (!objectivesCompleted || !gate || endTime != 0L) {
+        if (!objectivesReached || !gate || endTime != 0L) {
             return this
         }
 
@@ -119,6 +123,7 @@ enum class Stage(val number: Int, val reqTerminals: Int) {
     fun reset() {
         current = 0
         total = 0
+        objectivesReached = false
 
         terminals = 0
         levers = 0
