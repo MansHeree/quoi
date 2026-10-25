@@ -42,9 +42,7 @@ object Floor7 : EventListener, Shortcuts {
                 "[BOSS] Necron: You went further than any human before, congratulations." -> {
                     updateState(newPhase = Phase.P4, newStage = Stage.Unknown)
                 }
-                "The Core entrance is opening!" -> {
-                    updateState(newStage = Stage.S5)
-                }
+                else -> if (unformatted.startsWith("The Core entrance is opening!")) updateState(newStage = Stage.S5) // may carry a split time
             }
 
             if (phase == Phase.P3 && stage.number in 1..4) {
