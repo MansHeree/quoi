@@ -444,7 +444,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
         on<WorldEvent.Change> { if (busy) finish("world changed"); entries.clear(); lastRingPosition = null }
         on<RenderEvent.World> {
-            if (!startRings || !Dungeon.inBoss) return@on
+            if (!enabled || !startRings || !Dungeon.inBoss) return@on
             rings.filter { ringContext(it) }.forEach { ring ->
                 val center = Vec3(ring.x, ring.y + 0.03, ring.z)
                 if (player.position().distanceToSqr(center) > 4096) return@forEach
@@ -712,6 +712,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private fun ringContext(ring: BossStartRing) = sameBossFloor(ring.floor)
 
     private fun tickRings() {
+        // @AlwaysActive only keeps the /br commands available; rings and routes need the module turned on
+        if (!enabled) return
         if (!LegitRoutes.allowRecorderRings) return
         if (!startRings || mc.player == null || !Dungeon.inBoss || Dungeon.isDead || mc.screen != null) return
         // A leap or other teleport skips the walk in, and rings aren't checked while menus (like the leap menu) are open,
@@ -782,6 +784,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         BossReplayChecks.yawError(player.yRot, f.yaw) <= 5f && kotlin.math.abs(player.xRot-f.pitch) <= 5f
 
     private fun prepare(routeName: String): Boolean {
+        if (!enabled) { modMessage("Turn on the Boss Recorder module first."); return false }
         if (busy) { modMessage("Stop the current recording/playback first."); return false }
         LegitRoutes.releaseForRecorder()
         extensionOriginal = null
