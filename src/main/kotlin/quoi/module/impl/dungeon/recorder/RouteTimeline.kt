@@ -25,7 +25,8 @@ internal object RouteTimeline {
      */
     fun draw(
         ctx: GuiGraphicsExtractor, x: Int, y: Int, width: Int,
-        total: Int, events: List<TimelineEvent>, tick: Int, selection: IntRange? = null, background: Boolean = true,
+        total: Int, events: List<RouteAction>, tick: Int, selection: IntRange? = null, background: Boolean = true,
+        selected: RouteAction? = null,
     ): IntRange {
         val left = x + 10f
         val barWidth = (width - 20f).coerceAtLeast(1f)
@@ -70,6 +71,10 @@ internal object RouteTimeline {
                 }
             }
 
+            selected?.let { a ->
+                val mx = at(a.tick)
+                NVGRenderer.hollowRect(mx - 3.5f, barY - 8.5f, 7f, 17f, 1.5f, 0xFFFFFFFF.toInt(), 3f)
+            }
             val px = at(tick)
             NVGRenderer.rect(px - 1f, barY - 7f, 2f, 14f, 0xFFFFFFFF.toInt(), 1f)
             NVGRenderer.circle(px, barY, 3f, 0xFFFFFFFF.toInt())
