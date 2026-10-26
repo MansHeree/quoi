@@ -40,7 +40,12 @@ class BossReplayChecksTest {
         assertFalse(BossReplayChecks.validate(old.copy(version=2, camera=listOf(sample, sample))))
     }
 
-    @Test fun ringTriggersOnlyOnReentry() {
+    @Test fun roomRecordingsAreValidOnlyWithARoomName() {
+        assertTrue(BossReplayChecks.validate(BossRecording(floor=RoomFrames.ROOM, phase="Cathedral", frames=listOf(frame()))))
+        assertFalse(BossReplayChecks.validate(BossRecording(floor=RoomFrames.ROOM, phase="", frames=listOf(frame()))))
+        assertFalse(BossReplayChecks.validate(BossRecording(floor="F7", phase="Cathedral", frames=listOf(frame()))))
+    }
+        @Test fun ringTriggersOnlyOnReentry() {
         val ring = BossRingEntry()
         assertFalse(ring.update(true))
         assertFalse(ring.update(false))

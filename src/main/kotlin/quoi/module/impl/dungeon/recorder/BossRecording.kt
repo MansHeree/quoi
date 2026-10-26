@@ -100,8 +100,10 @@ internal object BossReplayChecks {
     }
 
     fun validName(name: String) = name.matches(Regex("[A-Za-z0-9_-]{1,64}"))
-    fun validate(route: BossRecording): Boolean = route.version in 1..6 && route.floor in listOf("F7", "M7") &&
-        route.phase in listOf("P1", "P2", "P3", "P4", "P5") && route.frames.isNotEmpty() && route.frames.size <= 12000 &&
+    fun validate(route: BossRecording): Boolean = route.version in 1..6 &&
+        ((route.floor in listOf("F7", "M7") && route.phase in listOf("P1", "P2", "P3", "P4", "P5")) ||
+            (route.floor == RoomFrames.ROOM && route.phase.length in 1..64)) &&
+        route.frames.isNotEmpty() && route.frames.size <= 12000 &&
         (route.terminalWaits == null || route.terminalWaits.all { it in 0..route.frames.size }) &&
         (route.loadoutSwaps == null || route.loadoutSwaps.all { it in 0..route.frames.size }) &&
         (route.knockbacks == null || route.knockbacks.all { it in 0..route.frames.size }) &&
