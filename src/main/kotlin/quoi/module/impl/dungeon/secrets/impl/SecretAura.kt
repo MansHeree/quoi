@@ -80,7 +80,7 @@ object SecretAura : ToggleableGroup(
 
         on<TickEvent.End> {
             if (ClearExecutor.active) return@on
-            if (quoi.module.impl.dungeon.BossRecorder.routeBusy) return@on // boss routes click their own levers
+            if (quoi.module.impl.dungeon.recorder.Recorders.busy) return@on // boss routes click their own levers
             if (!inSkyblock ||
                 (mc.screen != null && !inContainer) ||
                 (dungeonsOnly && !inDungeons) ||

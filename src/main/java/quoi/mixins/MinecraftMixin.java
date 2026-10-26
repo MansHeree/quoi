@@ -21,7 +21,7 @@ import quoi.utils.skyblock.player.container.task.ContainerManager;
 public class MinecraftMixin {
     @Inject(method = "continueAttack", at = @At("HEAD"), cancellable = true)
     private void quoi$replayMining(boolean attacking, CallbackInfo ci) {
-        if (quoi.module.impl.dungeon.BossRecorder.replayMining()) ci.cancel();
+        if (quoi.module.impl.dungeon.recorder.Recorders.replayMining()) ci.cancel();
     }
 
     @Inject(method = "handleKeybinds", at = @At("HEAD"))

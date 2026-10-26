@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import quoi.module.impl.dungeon.BossRecorder;
+import quoi.module.impl.dungeon.recorder.Recorders;
 
 import static quoi.module.impl.render.RenderOptimiser.should;
 
@@ -25,7 +25,7 @@ public abstract class CameraMixin {
     @Inject(method = "alignWithEntity", at = @At("TAIL"))
     private void recorderCamera(float partialTick, CallbackInfo ci) {
         Camera camera = (Camera) (Object) this;
-        float[] rotation = BossRecorder.cameraFrame(partialTick, camera.yRot(), camera.xRot());
+        float[] rotation = Recorders.cameraFrame(partialTick, camera.yRot(), camera.xRot());
         if (rotation != null) setRotation(rotation[0], rotation[1]);
     }
 
