@@ -68,6 +68,7 @@ abstract class MovementRecorder(
     private val leverHotbar by textInput("Lever hotbar", "", 32, "Auto Hotbar preset to equip right after the loadout swap (lever or loadout mark). Empty = off.", "preset name")
     private val debugLoadoutCommand by switch("Debug: run marked command", false, "At a loadout mark, send the command typed there while recording (e.g. /dsc speed 600) instead of equipping the loadout. For practice servers.")
     private val driftLimit by slider("Drift limit", 1.0, 0.25, 3.0, 0.25, "Stop playback when this far from the recorded position.", unit = "blocks")
+    private val resyncItem by switch("Resync held item", false, "Before recording or playing, swap to hotbar slot 9 and back so the server knows what you hold. Only needed on practice servers that lose track of it.").visibleIf { rooms }
     private val skipCleared by selector("Skip cleared rooms", "White or green check", listOf("White or green check", "Green check only", "Off"),
         desc = "Don't play a room's route once the room is checked off on the map.").visibleIf { rooms }
     private val folder = File(configPath, folderName).apply { mkdirs() }
@@ -145,6 +146,12 @@ abstract class MovementRecorder(
     private val consumedKnockbacks = mutableSetOf<Int>()
     private var knockbackWaiting = false
     private var knockbackWaitTicks = 0
+    // Teleports (etherwarp, AOTV) land when the server answers, which shifts with ping: playback lines up with the landing.
+    private var teleportTicks: List<Int> = emptyList()
+    private var teleportWaiting = false
+    private var itemResync = 0
+    private var resyncBack = 0
+    private var teleportWaitTicks = 0
     private var miningTarget: net.minecraft.core.BlockPos? = null
     private var attackHeld = false
     // Clicks pressed and released between two ticks never show as held; remember them for the next frame.
@@ -245,6 +252,13 @@ abstract class MovementRecorder(
                     if (++armedWaitTicks == 1) modMessage("Playback waiting for the equipment swap to finish.")
                     return@on
                 }
+                // Slot 9 then back, a tick apart, before anything moves: the server then agrees on the held item.
+                if (rooms && resyncItem && !resumeArmed && itemResync < 2) {
+                    // the slot to come back to is fixed before the first swap moves us off it
+                    if (itemResync == 0) resyncBack = playback?.frames?.first()?.slot ?: player.inventory.selectedSlot
+                    if (SwapManager.swapToSlot(if (itemResync == 0) (if (resyncBack == 8) 7 else 8) else resyncBack).success) itemResync++
+                    return@on
+                }
                 enteringInputs.arm(0)
                 if (aligning) alignment = RotationAnimation(player.yRot.toDouble(),player.xRot.toDouble(),180)
                 armed = false
@@ -306,6 +320,7 @@ abstract class MovementRecorder(
                     return@on
                 }
             }
+            if (syncTeleport(route)) return@on
             if (index >= route.frames.size) {
                 if (extendAfterPlayback) beginContinuation(route) else finish("playback complete")
                 return@on
@@ -379,6 +394,11 @@ abstract class MovementRecorder(
                             player.yRot = yaw
                         }
                     }
+                    return@on
+                }
+                if (teleportWaiting) {
+                    // standing still (sneak kept) while the teleport is on its way
+                    input = MutableInput(false, false, false, false, false, route.frames.getOrNull(index - 1)?.sneak ?: false, false)
                     return@on
                 }
                 if (knockbackWaiting) {
@@ -734,6 +754,36 @@ abstract class MovementRecorder(
     // Rings show and trigger for the whole boss; the recorded phase is only a label.
     private fun ringContext(ring: BossStartRing) = sameBossFloor(ring.floor)
 
+    /**
+     * A recorded teleport lands on its own ping: if ours lands early, skip ahead to the landing; if the recording
+     * gets there first, hold (sneak kept, no movement) until the server teleports us. True while holding.
+     */
+    private fun syncTeleport(route: BossRecording): Boolean {
+        val frames = route.frames
+        val next = teleportTicks.firstOrNull { it >= index && it - index <= 20 }
+        if (next == null) { teleportWaiting = false; teleportWaitTicks = 0; return false }
+        val landing = frames[next]
+        val landed = BossReplayChecks.distance(landing, player.x, player.y, player.z) <= maxOf(driftLimit, 1.0)
+        if (index < next && landed) {
+            logger.info("[$name] teleport landed early: tick $index -> $next")
+            cameraLag = cameraOffset() + (index - next)
+            cameraLagNanos = System.nanoTime()
+            index = next
+        }
+        if (index == next && !landed) {
+            if (++teleportWaitTicks > 20) { finish("teleport at tick $index never arrived"); return true }
+            if (!teleportWaiting) logger.info("[$name] waiting for teleport at tick $index")
+            teleportWaiting = true
+            frameUsed = false
+            setActions(false, false)
+            return true
+        }
+        if (teleportWaiting) logger.info("[$name] teleport arrived after $teleportWaitTicks ticks")
+        teleportWaiting = false
+        teleportWaitTicks = 0
+        return false
+    }
+
     /** Checked off on the map, by the Skip cleared rooms setting. */
     private fun alreadyCleared(room: OdonRoom) = when (skipCleared.selected) {
         "White or green check" -> room.data.state == RoomState.CLEARED || room.data.state == RoomState.GREEN
@@ -847,6 +897,7 @@ abstract class MovementRecorder(
             roomRef = room
         }
         index = 0
+        itemResync = 0
         lastServerTeleport = -100
         cameraLag = 0.0
         resyncBudget = 200
@@ -944,6 +995,9 @@ abstract class MovementRecorder(
         }
         extendAfterPlayback = extend
         playback = playRoute
+        teleportTicks = BossReplayChecks.teleportTicks(playRoute.frames)
+        teleportWaiting = false
+        teleportWaitTicks = 0
         // Routes with their own loadout marks don't also swap at the lever.
         leverLoadoutDone = !route.loadoutSwaps.isNullOrEmpty()
         modMessage(when {
@@ -1193,6 +1247,7 @@ abstract class MovementRecorder(
         resumeOnInput = false
         hotbarPending = false
         knockbackWaiting = false
+        teleportWaiting = false
         leverHold = null
         logger.info("[$name] name=$routeLabel tick=$index reason=$reason recorded=${frames?.size ?: 0}")
     }

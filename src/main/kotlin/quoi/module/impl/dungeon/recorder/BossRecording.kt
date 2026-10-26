@@ -99,6 +99,10 @@ internal object BossReplayChecks {
         (sx - rest.x) * (sx - rest.x) + (sz - rest.z) * (sz - rest.z)
     }
 
+    /** Ticks a recording lands from a teleport (etherwarp, AOTV): its position jumps more than 3 blocks in one tick. */
+    fun teleportTicks(frames: List<BossFrame>): List<Int> =
+        (1 until frames.size).filter { distance(frames[it], frames[it - 1].x, frames[it - 1].y, frames[it - 1].z) > 3.0 }
+
     fun validName(name: String) = name.matches(Regex("[A-Za-z0-9_-]{1,64}"))
     fun validate(route: BossRecording): Boolean = route.version in 1..6 &&
         ((route.floor in listOf("F7", "M7") && route.phase in listOf("P1", "P2", "P3", "P4", "P5")) ||
