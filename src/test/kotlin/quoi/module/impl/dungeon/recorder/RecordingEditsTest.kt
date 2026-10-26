@@ -42,9 +42,32 @@ class RecordingEditsTest {
         assertEquals(8, RecordingEdits.removeIdle(marked).second)
     }
 
-    @Test fun eventsLabelEtherwarpsAndSuperbooms() {
-        val frames = listOf(at(0.0), at(0.5, sneak = true), at(10.0), at(10.5, item = "SUPERBOOM_TNT", use = true), at(10.5, item = "SUPERBOOM_TNT", use = true))
-        val events = RecordingEdits.events(BossRecording(floor = RoomFrames.ROOM, phase = "x", frames = frames))
-        assertEquals(listOf("E" to 2, "Superboom" to 3), events.map { it.label to it.tick })
+    @Test fun actionsNameEveryInput() {
+        val frames = listOf(at(0.0), at(0.5, sneak = true, use = true), at(10.0), at(10.5, item = "SUPERBOOM_TNT", use = true), at(10.5),
+            at(10.5, item = "SPIRIT_SCEPTRE", use = true), at(10.5), at(10.5, item = null, use = true))
+        val r = BossRecording(floor = RoomFrames.ROOM, phase = "x", frames = frames, secrets = listOf(BossSecret(8, "chest")))
+        assertEquals(listOf("E" to 1, "Superboom" to 3, "Spirit" to 5, "Secret" to 7), RecordingEdits.actions(r).map { it.name to it.tick })
+    }
+
+    @Test fun deleteAndMoveClicksButNotTeleports() {
+        val frames = listOf(at(0.0), at(0.5, sneak = true, use = true), at(10.0), at(10.5, item = null), at(10.5, item = null, use = true), at(10.5, item = null))
+        val r = BossRecording(floor = RoomFrames.ROOM, phase = "x", frames = frames)
+        val acts = RecordingEdits.actions(r)
+        assertTrue(RecordingEdits.delete(r, acts.first { it.kind == ActionKind.ETHERWARP }).isFailure)
+        val click = acts.first { it.kind == ActionKind.INTERACT }
+        assertFalse(RecordingEdits.delete(r, click).getOrThrow().frames[4].use)
+        val moved = RecordingEdits.move(r, click, -1).getOrThrow()
+        assertEquals(listOf(false, true, false), moved.frames.subList(2, 5).map { it.use })
+        val added = RecordingEdits.add(r, 2, AddKind.CLICK).getOrThrow()
+        assertTrue(added.frames[2].attack)
+        val swapped = RecordingEdits.add(r, 3, AddKind.SLOT3).getOrThrow()
+        assertEquals(listOf(0, 2, 2, 2), swapped.frames.drop(2).map { it.slot })
+    }
+
+    @Test fun deleteRangeTrimsEndsButRefusesJumps() {
+        val r = route((0 until 10).map { at(it.toDouble()) })
+        assertEquals(7, RecordingEdits.deleteRange(r, 7, 9).getOrThrow().frames.size)
+        assertEquals(7, RecordingEdits.deleteRange(r, 0, 2).getOrThrow().frames.size)
+        assertTrue(RecordingEdits.deleteRange(r, 3, 5).isFailure)
     }
 }

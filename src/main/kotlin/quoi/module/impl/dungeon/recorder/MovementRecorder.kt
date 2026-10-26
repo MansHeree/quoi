@@ -84,6 +84,8 @@ abstract class MovementRecorder(
     private var recording: MutableList<BossFrame>? = null
     private var playback: BossRecording? = null
     private var extendAfterPlayback = false
+    /** For re-recording from a tick: the route up to there, which the new recording continues. */
+    private var continuationBase: BossRecording? = null
     private var routeLabel = ""
     private var floor = ""
     private var phase = ""
@@ -327,7 +329,7 @@ abstract class MovementRecorder(
             }
             if (syncTeleport(route)) return@on
             if (index >= route.frames.size) {
-                if (extendAfterPlayback) beginContinuation(route) else finish("playback complete")
+                if (extendAfterPlayback) beginContinuation(continuationBase ?: route) else finish("playback complete")
                 return@on
             }
             var frame = route.frames[index]
@@ -522,12 +524,12 @@ abstract class MovementRecorder(
         }
     }
 
-    private var playbackEvents: List<TimelineEvent> = emptyList()
-    private var recordedEvents: Pair<Int, List<TimelineEvent>> = -1 to emptyList()
+    private var playbackEvents: List<RouteAction> = emptyList()
+    private var recordedEvents: Pair<Int, List<RouteAction>> = -1 to emptyList()
 
-    private fun recordingEvents(frames: List<BossFrame>): List<TimelineEvent> {
+    private fun recordingEvents(frames: List<BossFrame>): List<RouteAction> {
         // Recomputed once per recorded tick, not per rendered frame.
-        if (recordedEvents.first != frames.size) recordedEvents = frames.size to RecordingEdits.events(
+        if (recordedEvents.first != frames.size) recordedEvents = frames.size to RecordingEdits.actions(
             BossRecording(floor = floor, phase = phase, frames = frames.toList(), terminalWaits = terminalMarkers.toList(), leaps = leapMarkers.toList(),
                 loadoutSwaps = loadoutMarkers.toList(), secrets = secretMarks.toList()))
         return recordedEvents.second
@@ -612,6 +614,10 @@ abstract class MovementRecorder(
     }
 
     /** The recording in world coordinates, for drawing it: room routes only while you're in a copy of that room. */
+    /** From the editor: play [route] from [tick], or keep it up to [tick] and record a new ending from there. */
+    internal fun editorPlay(name: String, route: BossRecording, tick: Int, rerecord: Boolean) =
+        beginPlay(name, source = route, startAt = tick, rerecord = rerecord)
+
     internal fun editorWorld(route: BossRecording): BossRecording? =
         if (route.floor == RoomFrames.ROOM) currentRoom()?.takeIf { it.name == route.phase }?.let { RoomFrames.toWorld(route, it) } else route
 
@@ -1040,16 +1046,30 @@ abstract class MovementRecorder(
         }
     }
 
-    private fun beginPlay(routeName: String, fromRing: Boolean = false, extend: Boolean = false) {
+    /**
+     * @param source an edited recording to play instead of the saved file
+     * @param startAt play from this tick: you walk to where you were then
+     * @param rerecord with [startAt]: keep the route up to there, then record a new ending from that spot
+     */
+    private fun beginPlay(routeName: String, fromRing: Boolean = false, extend: Boolean = false,
+                          source: BossRecording? = null, startAt: Int = 0, rerecord: Boolean = false) {
         if (!prepare(routeName)) return
         val file = File(folder, "$routeName.json")
-        val route = runCatching { file.reader().use { ConfigSystem.gson.fromJson(it, BossRecording::class.java) } }.getOrNull()
+        val route = source ?: runCatching { file.reader().use { ConfigSystem.gson.fromJson(it, BossRecording::class.java) } }.getOrNull()
         if (route == null || !runCatching { BossReplayChecks.validate(route) }.getOrDefault(false)) { modMessage("Recording is missing or invalid."); return }
         if (route.floor == RoomFrames.ROOM) {
             if (floor != RoomFrames.ROOM || route.phase != phase) { modMessage("This route is for the room ${route.phase}."); return }
             if (roomRef?.let { alreadyCleared(it) } == true) { modMessage("${route.phase} is already cleared; not playing $routeName."); return }
         } else if (!sameBossFloor(route.floor)) { modMessage("This route requires the F7/M7 boss."); return }
-        val playRoute = roomRef?.takeIf { route.floor == RoomFrames.ROOM }?.let { RoomFrames.toWorld(route, it) } ?: route
+        val fullRoute = roomRef?.takeIf { route.floor == RoomFrames.ROOM }?.let { RoomFrames.toWorld(route, it) } ?: route
+        val from = startAt.coerceIn(0, fullRoute.frames.lastIndex)
+        // Re-recording plays just the tick you start from (walking you there), then records on from it.
+        val playRoute = when {
+            rerecord -> RecordingEdits.trim(fullRoute, from, from)
+            from > 0 -> RecordingEdits.cut(fullRoute, 0, from)
+            else -> fullRoute
+        }
+        continuationBase = if (rerecord) RecordingEdits.trim(fullRoute, 0, from) else null
         val f = playRoute.frames.first()
         val alignToStart = fromRing || !atStart(f)
         if (alignToStart && !fromRing && (BossReplayChecks.distance(f, player.x, player.y, player.z) > 4.0 || kotlin.math.abs(player.y-f.y) > 0.5)) {
@@ -1062,14 +1082,14 @@ abstract class MovementRecorder(
             enteringInputs.arm(inputMask(player.input.keyPresses))
             entryCamera = player.yRot to player.xRot
         }
-        if (extend) {
+        if ((extend || rerecord) && file.exists()) {
             val backups = File(folder, "backups").apply { mkdirs() }
             val backup = runCatching { file.copyTo(File(backups, "$routeName-before-extend-${System.nanoTime()}.json")) }
             if (backup.isFailure) return modMessage("Could not back up the recording; extension cancelled.")
         }
-        extendAfterPlayback = extend
+        extendAfterPlayback = extend || rerecord
         playback = playRoute
-        playbackEvents = RecordingEdits.events(playRoute)
+        playbackEvents = RecordingEdits.actions(playRoute)
         teleportTicks = BossReplayChecks.teleportTicks(playRoute.frames)
         teleportWaiting = false
         teleportWaitTicks = 0
@@ -1105,7 +1125,13 @@ abstract class MovementRecorder(
         secretMarks.addAll(route.secrets.orEmpty())
         leapMarkers.clear()
         leapMarkers.addAll(route.leaps.orEmpty())
-        pauseSession("saved part finished; /$alias resume records the new ending, /$alias stop saves")
+        if (continuationBase != null) {
+            // Re-record from the editor: you're standing where the kept part ends; recording starts when you move.
+            continuationBase = null
+            sessionPaused = true
+            resumeOnInput = true
+            modMessage("At the re-record point. Recording the new ending starts when you move the mouse or press a key; /$alias stop saves.")
+        } else pauseSession("saved part finished; /$alias resume records the new ending, /$alias stop saves")
     }
 
     private fun markSecret(type: String) {
@@ -1323,6 +1349,7 @@ abstract class MovementRecorder(
         }
         if (frames.isNullOrEmpty()) modMessage("$name: $reason")
         extensionOriginal = null
+        continuationBase = null
         quickMode = false
         quickChatPause = false
         resumeAfterMarker = false
