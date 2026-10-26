@@ -69,8 +69,8 @@ abstract class MovementRecorder(
     private val debugLoadoutCommand by switch("Debug: run marked command", false, "At a loadout mark, send the command typed there while recording (e.g. /dsc speed 600) instead of equipping the loadout. For practice servers.")
     private val driftLimit by slider("Drift limit", 1.0, 0.25, 3.0, 0.25, "Stop playback when this far from the recorded position.", unit = "blocks")
     private val resyncItem by switch("Resync held item", false, "Before recording or playing, swap to hotbar slot 9 and back so the server knows what you hold. Only needed on practice servers that lose track of it.").visibleIf { rooms }
-    private val skipCleared by selector("Skip cleared rooms", "White or green check", listOf("White or green check", "Green check only", "Off"),
-        desc = "Don't play a room's route once the room is checked off on the map.").visibleIf { rooms }
+    private val skipCleared by selector("Skip finished rooms", "All secrets found", listOf("All secrets found", "Checked off on map", "Off"),
+        desc = "Don't play a room's route once its secrets are all found (the action bar count, or a green check), or once it's checked off at all.").visibleIf { rooms }
     private val timeline by switch("Timeline", true, "Show a timeline of the route (etherwarps, superbooms, secrets) while it records or plays. /$alias edit <name> opens it as an editor.")
     private val timelineY by slider("Timeline height", 18, 0, 100, 1, "Where the timeline sits, from the top of the screen.", unit = "%").visibleIf { timeline }
     private val timelineWidth by slider("Timeline width", 320, 160, 640, 10, "Timeline width in GUI pixels.").visibleIf { timeline }
@@ -864,9 +864,13 @@ abstract class MovementRecorder(
     }
 
     /** Checked off on the map, by the Skip cleared rooms setting. */
+    // Secrets found come from the "x/y Secrets" action bar while you're in the room; a green check means the same.
+    private fun secretsDone(room: OdonRoom) = room.data.state == RoomState.GREEN ||
+        (room.data.secrets > 0 && (room.secretsFound ?: 0) >= room.data.secrets)
+
     private fun alreadyCleared(room: OdonRoom) = when (skipCleared.selected) {
-        "White or green check" -> room.data.state == RoomState.CLEARED || room.data.state == RoomState.GREEN
-        "Green check only" -> room.data.state == RoomState.GREEN
+        "All secrets found" -> secretsDone(room)
+        "Checked off on map" -> secretsDone(room) || room.data.state == RoomState.CLEARED
         else -> false
     }
 
@@ -1059,7 +1063,7 @@ abstract class MovementRecorder(
         if (route == null || !runCatching { BossReplayChecks.validate(route) }.getOrDefault(false)) { modMessage("Recording is missing or invalid."); return }
         if (route.floor == RoomFrames.ROOM) {
             if (floor != RoomFrames.ROOM || route.phase != phase) { modMessage("This route is for the room ${route.phase}."); return }
-            if (roomRef?.let { alreadyCleared(it) } == true) { modMessage("${route.phase} is already cleared; not playing $routeName."); return }
+            if (roomRef?.let { alreadyCleared(it) } == true) { modMessage("${route.phase} ${if (roomRef?.let { secretsDone(it) } == true) "has all its secrets" else "is already cleared"}; not playing $routeName."); return }
         } else if (!sameBossFloor(route.floor)) { modMessage("This route requires the F7/M7 boss."); return }
         val fullRoute = roomRef?.takeIf { route.floor == RoomFrames.ROOM }?.let { RoomFrames.toWorld(route, it) } ?: route
         val from = startAt.coerceIn(0, fullRoute.frames.lastIndex)
