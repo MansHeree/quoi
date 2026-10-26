@@ -2,12 +2,17 @@ package quoi.utils.skyblock.player
 
 import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
+import net.minecraft.network.protocol.game.ServerboundUseItemPacket
+import quoi.QuoiMod.logger
 import quoi.QuoiMod.mc
 import quoi.annotations.Init
 import quoi.annotations.Internal
 import quoi.api.events.ChatEvent
+import quoi.api.events.PacketEvent
 import quoi.api.events.TickEvent
 import quoi.api.events.WorldEvent
+import quoi.api.events.core.EventDispatcher
 import quoi.api.events.core.EventListener
 import quoi.api.events.core.Priority
 import quoi.api.events.core.on
@@ -18,7 +23,9 @@ import quoi.api.skyblock.dungeon.Dungeon.getMageCooldownMultiplier
 import quoi.api.skyblock.dungeon.Dungeon.inDungeons
 import quoi.api.skyblock.dungeon.enums.DungeonClass
 import quoi.api.skyblock.dungeon.enums.DungeonPlayer
+import quoi.module.impl.render.clickgui.ClickGui
 import quoi.utils.ChatUtils.modMessage
+import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.player.container.ContainerUtils
 import quoi.utils.skyblock.player.container.menuSettings
 import quoi.utils.skyblock.player.container.task.*
@@ -59,15 +66,13 @@ object LeapManager : EventListener {
 
     init {
         on<ChatEvent.Packet> {
-            if (unformatted != "You cannot use this in a solo dungeon!" &&
-                unformatted != "There are no other players to teleport to!"
+            if (unformatted == "You cannot use this in a solo dungeon!" ||
+                unformatted == "There are no other players to teleport to!"
             ) return@on
 
-            onClientThread {
-                if (!inProgress) return@onClientThread
-                modMessage("&cFailed to leap! You're in a solo dungeon!")
-                task?.cancel() ?: resetActiveLeap()
-            }
+            if (!inProgress) return@on
+            modMessage("&cFailed to leap! You're in a solo dungeon!")
+            task?.cancel() ?: resetActiveLeap()
         }
 
         on<WorldEvent.Change> {
@@ -84,17 +89,35 @@ object LeapManager : EventListener {
             val pending = pendingLeap ?: return@on
             if (mc.screen != null || ContainerUtils.containerId != 0 || ContainerManager.activeTask != null) return@on
 
-            when (doLeap(pending)) {
+            when (val result = doLeap(pending)) {
                 LeapStartResult.Started,
-                LeapStartResult.Rejected -> if (pendingLeap === pending) pendingLeap = null
+                LeapStartResult.Rejected -> if (pendingLeap === pending) {
+                    if (ClickGui.debug) logger.info("Leap dequeued: target={}, result={}", pending.target.name, result)
+                    pendingLeap = null
+                }
                 LeapStartResult.Retry -> Unit
             }
         }
 
         on<TickEvent.Server> {
-            onClientThread {
-                if (leapCD > 0) leapCD -= 1
-            }
+            if (leapCD > 0) leapCD -= 1
+        }
+
+        on<PacketEvent.Sent, ServerboundUseItemPacket>(Priority.LOWEST - 2, acceptCancelled = true) {
+            val leap = activeLeap ?: return@on
+            if (!ClickGui.debug) return@on
+            logger.info(
+                "Leap use-item event: target={}, hand={}, sequence={}, cancelled={}, item={}",
+                leap.target.name, packet.hand, packet.sequence, cancelled, mc.player?.mainHandItem?.skyblockId
+            )
+        }
+        on<PacketEvent.Received, ClientboundOpenScreenPacket>(Priority.HIGHEST + 2, acceptCancelled = true) {
+            val leap = activeLeap ?: return@on
+            if (!ClickGui.debug) return@on
+            logger.info(
+                "Leap received menu: target={}, id={}, title={}",
+                leap.target.name, packet.containerId, packet.title.string
+            )
         }
     }
 
@@ -104,12 +127,11 @@ object LeapManager : EventListener {
         fastMode: Boolean = false,
         swapBack: Boolean = false,
     ) {
-        onClientThread {
-            if (name == "" || !inDungeons) return@onClientThread
+        check(mc.isSameThread) { "Leap requests must be submitted on the client thread" }
+        if (name == "" || !inDungeons) return
 
-            val teammate = dungeonTeammatesNoSelf.firstOrNull { !it.isDead && it.name == name }
-            startLeap(teammate, formatName(name), blockInput, fastMode, swapBack)
-        }
+        val teammate = dungeonTeammatesNoSelf.firstOrNull { !it.isDead && it.name == name }
+        startLeap(teammate, formatName(name), blockInput, fastMode, swapBack)
     }
 
     fun leap(
@@ -118,19 +140,11 @@ object LeapManager : EventListener {
         fastMode: Boolean = false,
         swapBack: Boolean = false,
     ) {
-        onClientThread {
-            if (clazz == DungeonClass.Unknown || !inDungeons) return@onClientThread
+        check(mc.isSameThread) { "Leap requests must be submitted on the client thread" }
+        if (clazz == DungeonClass.Unknown || !inDungeons) return
 
-            val teammate = dungeonTeammatesNoSelf.firstOrNull { !it.isDead && it.clazz == clazz }
-            startLeap(teammate, "&${clazz.colourCode}${clazz.name}", blockInput, fastMode, swapBack)
-        }
-    }
-
-    private fun onClientThread(block: () -> Unit) {
-        val level = mc.level
-        mc.execute {
-            if (mc.level === level) block()
-        }
+        val teammate = dungeonTeammatesNoSelf.firstOrNull { !it.isDead && it.clazz == clazz }
+        startLeap(teammate, "&${clazz.colourCode}${clazz.name}", blockInput, fastMode, swapBack)
     }
 
     private fun startLeap(
@@ -148,14 +162,33 @@ object LeapManager : EventListener {
         if (!inProgress && pendingLeap == null && openLeapMenu != null && ContainerManager.activeTask == null) {
             doLeap(request, preOpened = true)
         } else if (mc.screen != null || ContainerUtils.containerId != 0 || ContainerManager.activeTask != null) {
-            pendingLeap = request
-            modMessage("&eQueued leap to ${formatName(teammate)}")
-        } else {
-            if (doLeap(request) == LeapStartResult.Retry) {
-                pendingLeap = request
-                modMessage("&eQueued leap to ${formatName(teammate)}")
-            }
+            queueLeap(request)
+        } else if (doLeap(request) == LeapStartResult.Retry) {
+            queueLeap(request)
         }
+    }
+
+    private fun queueLeap(request: LeapRequest) {
+        pendingLeap = request
+        if (ClickGui.debug) {
+            val screen = mc.screen
+            val runningTask = ContainerManager.activeTask
+            val reason = when {
+                screen != null -> "screen open"
+                ContainerUtils.containerId != 0 -> "container open"
+                runningTask != null -> "container task active"
+                inProgress -> "leap active"
+                else -> "hotbar swap used this tick"
+            }
+            logger.info(
+                "Leap queued: target={}, reason={}, screen={}, trackedContainer={}, playerContainer={}, title={}, silent={}, task={}, action={}/{}, activeLeap={}, leapTaskResult={}",
+                request.target.name, reason, screen?.javaClass?.name, ContainerUtils.containerId,
+                mc.player?.containerMenu?.containerId, ContainerUtils.current?.title, ContainerUtils.containerServerSide,
+                runningTask?.name, runningTask?.completedActions, runningTask?.totalActions,
+                activeLeap?.target?.name, task?.result
+            )
+        }
+        modMessage("&eQueued leap to ${formatName(request.target)}")
     }
 
     private fun doLeap(leap: LeapRequest, preOpened: Boolean = false): LeapStartResult {
@@ -181,6 +214,13 @@ object LeapManager : EventListener {
         } else null
 
         activeLeap = leap
+        if (ClickGui.debug) {
+            logger.info(
+                "Leap started: target={}, preOpened={}, slot={}, item={}, serverTick={}",
+                leap.target.name, preOpened, mc.player?.inventory?.selectedSlot,
+                mc.player?.mainHandItem?.skyblockId, EventDispatcher.totalTicks
+            )
+        }
         val newTask = containerTask(
             name = "Leap to ${leap.target.name}",
             settings = menuSettings(blockInput = leap.blockInput, fastMode = leap.fastMode),
@@ -206,6 +246,7 @@ object LeapManager : EventListener {
     private fun finishLeap(leap: LeapRequest, result: ContainerTaskResult, previousSlot: Int?) {
         if (activeLeap !== leap) return
 
+        if (ClickGui.debug) logger.info("Leap finished: target={}, result={}, serverTick={}", leap.target.name, result, EventDispatcher.totalTicks)
         when (result) {
             ContainerTaskResult.Success -> {
                 lastLeap = System.currentTimeMillis()
