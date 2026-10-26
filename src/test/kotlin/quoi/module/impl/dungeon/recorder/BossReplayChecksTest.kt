@@ -40,7 +40,11 @@ class BossReplayChecksTest {
         assertFalse(BossReplayChecks.validate(old.copy(version=2, camera=listOf(sample, sample))))
     }
 
-    @Test fun roomRecordingsAreValidOnlyWithARoomName() {
+    @Test fun teleportsAreTicksThatJumpMoreThanThreeBlocks() {
+        val path = listOf(0.0, 0.3, 0.6, 12.6, 12.9, 13.1, 20.0).map { frame().copy(x = it) }
+        assertEquals(listOf(3, 6), BossReplayChecks.teleportTicks(path))
+    }
+        @Test fun roomRecordingsAreValidOnlyWithARoomName() {
         assertTrue(BossReplayChecks.validate(BossRecording(floor=RoomFrames.ROOM, phase="Cathedral", frames=listOf(frame()))))
         assertFalse(BossReplayChecks.validate(BossRecording(floor=RoomFrames.ROOM, phase="", frames=listOf(frame()))))
         assertFalse(BossReplayChecks.validate(BossRecording(floor="F7", phase="Cathedral", frames=listOf(frame()))))
