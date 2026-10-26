@@ -1,6 +1,7 @@
 package quoi.module.impl.dungeon
 
 import quoi.module.impl.dungeon.legitroutes.BoomTermProgress
+import quoi.module.impl.dungeon.recorder.Recorders
 import quoi.utils.skyblock.player.SwapManager
 import quoi.module.impl.dungeon.legitroutes.RouteMineWalk
 import quoi.module.impl.dungeon.legitroutes.RouteWalkGeometry
@@ -76,7 +77,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
     private val blockKey by keybind("Toggle mining target", Keybinds.KEY_SEMICOLON, "Look at a block to add/remove it from the selected mining group.").onPress { if (mc.screen == null) editorBlock("look") }
     private val selectKey by keybind("Select nearest route node").onPress { if (mc.screen == null) selectNode("nearest") }
     private val continueKey by keybind("Continue waiting route action").onPress { if (mc.screen == null) triggerAction() }
-    private val stopKey by keybind("Pause route").onPress { paused = true; releaseMining(); releaseUse(); BossRecorder.routePause() }
+    private val stopKey by keybind("Pause route").onPress { paused = true; releaseMining(); releaseUse(); Recorders.pause() }
     private val resumeKey by keybind("Resume route").onPress { resume() }
     private val file = File(configPath, "legit_routes.json")
     private val rings = ConfigSystem.load(file) { mutableListOf<RouteRing>() }
@@ -215,9 +216,9 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
         cmd.sub("delete") { slot: Int -> deleteRoomRoute(slot) }.description("Delete route 1 or 2 in this room. Backup kept.")
         cmd.sub("clearroom") { deleteRoomRoute(null) }.description("Delete both routes in this room. Backup kept.")
         cmd.sub("list") { modMessage("${context()?.removePrefix("room:") ?: "No room"} / route ${selectedRoute()}: " + editorNodes().mapIndexed { i, it -> "${i+1}) ${it.name}:${it.action}" }.joinToString().ifEmpty { "No rings here." }) }
-        cmd.sub("pause") { paused = true; releaseMining(); releaseUse(); BossRecorder.routePause(); modMessage("Routes paused. /lr resume") }
+        cmd.sub("pause") { paused = true; releaseMining(); releaseUse(); Recorders.pause(); modMessage("Routes paused. /lr resume") }
         cmd.sub("resume") { resume() }
-        cmd.sub("stop") { stop("command"); paused = true; BossRecorder.routeStop() }
+        cmd.sub("stop") { stop("command"); paused = true; Recorders.stop() }
         cmd.register()
         on<MouseEvent.Click> {
             if (state && button == 1 && mc.screen == null && activeRing?.awaitClick == true && !paused) { clicked = true; cancel() }
@@ -255,7 +256,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
         on<TickEvent.Start>(Priority.LOWEST) {
             ticks++; handoffsThisTick = 0
             if (lastMode != routeMode.selected) {
-                stop("mode changed"); BossRecorder.routeStop(); gates.clear(); lastMode = routeMode.selected
+                stop("mode changed"); Recorders.stop(); gates.clear(); lastMode = routeMode.selected
             }
             if (recorderMode || editing) return@on
             if (gateContext != context()) { gates.clear(); gateContext = context() }
@@ -279,7 +280,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
             if (paused) { releaseMining(); releaseUse(); return@on }
             val current = activeRing
             if (current?.action == "terminal") { tickAction(current); return@on }
-            if (mc.screen != null || BossRecorder.routeBusy) return@on
+            if (mc.screen != null || Recorders.busy) return@on
             val p = local(player.position())
             val children = roomRings().mapNotNull { it.next }.toSet()
             var entered: RouteRing? = null
@@ -336,7 +337,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
             ready = step.finished && capped.caughtUp
         }
         on<KeyEvent.Input>(Priority.LOWEST) {
-            if (activeRing == null || recorderMode || BossRecorder.routeBusy) return@on
+            if (activeRing == null || recorderMode || Recorders.busy) return@on
             if (mc.screen != null || !mc.isWindowActive) { input = MutableInput(); return@on }
             if (paused || resumeArmed) return@on
             val ring = activeRing
@@ -369,7 +370,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
     private fun heldItem() = player.mainHandItem.skyblockId ?: BuiltInRegistries.ITEM.getKey(player.mainHandItem.item).toString()
     private fun add(name: String, action: String, destination: Vec3? = null, crouch: Boolean? = null, edge: Boolean = false, position: Vec3? = null, appendTo: RouteRing? = null, down: Boolean = false) {
         val scope = context() ?: return modMessage("Wait for the dungeon room to be identified, or enter the boss room.")
-        if (activeRing != null || BossRecorder.routeBusy) return modMessage("Stop the active route first.")
+        if (activeRing != null || Recorders.busy) return modMessage("Stop the active route first.")
         if (action == "walk" && destination == null) return modMessage("Use /lr walk <x> <y> <z> or /lr walk crouched-toend.")
         val p = local(position ?: player.position())
         val hit = player.pick(if (action == "etherwarp") 61.0 else player.blockInteractionRange(),1f,false) as? BlockHitResult
@@ -620,7 +621,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
     fun updateMiningInput() {
         var ring = activeRing
         if (!enabled || recorderMode || editing || ring?.action != "mine" || paused || resumeArmed ||
-            BossRecorder.routeBusy || mc.player == null || mc.screen != null || !mc.isWindowActive || context() != activeContext) {
+            Recorders.busy || mc.player == null || mc.screen != null || !mc.isWindowActive || context() != activeContext) {
             releaseMining()
             return
         }
@@ -737,7 +738,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
     }
     private fun addDigDown(position: Vec3) {
         val scope = context() ?: return modMessage("Enter the dungeon room first.")
-        if (activeRing != null || BossRecorder.routeBusy) return modMessage("Stop the active route first.")
+        if (activeRing != null || Recorders.busy) return modMessage("Stop the active route first.")
         if (listOf(position.x,position.y,position.z).any { !it.isFinite() }) return modMessage("Invalid coordinates.")
         val block = BlockPos.containing(position)
         // Accept either the solid starting block or standing coordinates immediately above it.
@@ -782,7 +783,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
     fun editorSelect(id: String) { selectNode(id) }
     fun openEditor() {
         if (mc.player == null || context() == null) return modMessage("Enter a known dungeon room first.")
-        if (BossRecorder.routeBusy) return modMessage("Stop the movement recorder first.")
+        if (Recorders.busy) return modMessage("Stop the movement recorder first.")
         stop("editing"); editing = true; paused = false
         routeMode.selected = Mode.ActionRings; lastMode = Mode.ActionRings; if (!enabled) toggle()
         if (editorSelected() == null) {
@@ -946,7 +947,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
     }
     fun editorPlay() {
         if (context() == null) return modMessage("Enter a known dungeon room first.")
-        if (BossRecorder.routeBusy) return modMessage("Stop the movement recorder first.")
+        if (Recorders.busy) return modMessage("Stop the movement recorder first.")
         stop("playback armed"); editing = false; paused = false; gates.clear(); gateContext = context()
         routeMode.selected = Mode.ActionRings; lastMode = Mode.ActionRings; if (!enabled) toggle()
         roomRings().forEach { gates[it.name] = RouteRingGate(false) }
@@ -954,7 +955,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
     }
     fun editorTest() {
         val node = editorSelected() ?: nearest() ?: return
-        if (BossRecorder.routeBusy) return modMessage("Stop the movement recorder first.")
+        if (Recorders.busy) return modMessage("Stop the movement recorder first.")
         stop("selected sequence test"); editing = false; paused = false
         routeMode.selected = Mode.ActionRings; lastMode = Mode.ActionRings; if (!enabled) toggle()
         gates.clear(); roomRings().forEach { gates[it.name] = RouteRingGate() }
@@ -1011,7 +1012,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
         if (activeRing != null && (mc.player == null || context() != activeContext)) return modMessage("Return to the same room/phase first.")
         releaseUse(); resumeArmed = true; motion = null; limiter = null; ready = false; progressAt = ticks
         if (recorderMode) { paused = false; resumeArmed = false }
-        if (recorderMode) BossRecorder.routeResume()
+        if (recorderMode) Recorders.resume()
         modMessage("Close chat and release movement keys to resume.")
     }
     private fun stop(reason: String) {
