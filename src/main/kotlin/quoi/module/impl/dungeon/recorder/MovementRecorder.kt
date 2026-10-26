@@ -14,6 +14,8 @@ import quoi.api.skyblock.dungeon.Dungeon
 import quoi.api.skyblock.dungeon.Floor7
 import quoi.api.skyblock.dungeon.odonscanning.tiles.OdonRoom
 import quoi.api.skyblock.dungeon.odonscanning.tiles.Rotations
+import quoi.api.skyblock.dungeon.odonscanning.tiles.RoomState
+import quoi.module.settings.UIComponent.Companion.visibleIf
 import quoi.config.ConfigSystem
 import quoi.config.configPath
 import quoi.module.Module
@@ -66,6 +68,8 @@ abstract class MovementRecorder(
     private val leverHotbar by textInput("Lever hotbar", "", 32, "Auto Hotbar preset to equip right after the loadout swap (lever or loadout mark). Empty = off.", "preset name")
     private val debugLoadoutCommand by switch("Debug: run marked command", false, "At a loadout mark, send the command typed there while recording (e.g. /dsc speed 600) instead of equipping the loadout. For practice servers.")
     private val driftLimit by slider("Drift limit", 1.0, 0.25, 3.0, 0.25, "Stop playback when this far from the recorded position.", unit = "blocks")
+    private val skipCleared by selector("Skip cleared rooms", "White or green check", listOf("White or green check", "Green check only", "Off"),
+        desc = "Don't play a room's route once the room is checked off on the map.").visibleIf { rooms }
     private val folder = File(configPath, folderName).apply { mkdirs() }
     private val ringsFile = File(configPath, ringsName)
     private val rings = ConfigSystem.load(ringsFile) { mutableListOf<BossStartRing>() }
@@ -730,6 +734,13 @@ abstract class MovementRecorder(
     // Rings show and trigger for the whole boss; the recorded phase is only a label.
     private fun ringContext(ring: BossStartRing) = sameBossFloor(ring.floor)
 
+    /** Checked off on the map, by the Skip cleared rooms setting. */
+    private fun alreadyCleared(room: OdonRoom) = when (skipCleared.selected) {
+        "White or green check" -> room.data.state == RoomState.CLEARED || room.data.state == RoomState.GREEN
+        "Green check only" -> room.data.state == RoomState.GREEN
+        else -> false
+    }
+
     /** A scanned dungeon room (not the boss), the context room recordings use. */
     private fun currentRoom(): OdonRoom? =
         Dungeon.currentRoom?.takeIf { Dungeon.inDungeons && !Dungeon.inBoss && it.rotation != Rotations.NONE }
@@ -911,6 +922,7 @@ abstract class MovementRecorder(
         if (route == null || !runCatching { BossReplayChecks.validate(route) }.getOrDefault(false)) { modMessage("Recording is missing or invalid."); return }
         if (route.floor == RoomFrames.ROOM) {
             if (floor != RoomFrames.ROOM || route.phase != phase) { modMessage("This route is for the room ${route.phase}."); return }
+            if (roomRef?.let { alreadyCleared(it) } == true) { modMessage("${route.phase} is already cleared; not playing $routeName."); return }
         } else if (!sameBossFloor(route.floor)) { modMessage("This route requires the F7/M7 boss."); return }
         val playRoute = roomRef?.takeIf { route.floor == RoomFrames.ROOM }?.let { RoomFrames.toWorld(route, it) } ?: route
         val f = playRoute.frames.first()
