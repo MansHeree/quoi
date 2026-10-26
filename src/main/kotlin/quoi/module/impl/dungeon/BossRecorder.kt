@@ -12,6 +12,8 @@ import quoi.api.events.core.on
 import quoi.api.input.MutableInput
 import quoi.api.skyblock.dungeon.Dungeon
 import quoi.api.skyblock.dungeon.Floor7
+import quoi.api.skyblock.dungeon.odonscanning.tiles.OdonRoom
+import quoi.api.skyblock.dungeon.odonscanning.tiles.Rotations
 import quoi.config.ConfigSystem
 import quoi.config.configPath
 import quoi.module.Module
@@ -38,7 +40,7 @@ import quoi.utils.skyblock.player.RotationAnimation
 
 
 @AlwaysActive
-object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own F7/M7 boss movement with /bossroute.") {
+object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own movement in the F7/M7 boss or any dungeon room with /bossroute.") {
     private val mineTargets by switch("Mine selected blocks", true, "Mine listed blocks under your crosshair while recording or replaying, using your held tool.")
     private val copyBlockKey by keybind("Copy + add mining block", desc = "Copy the looked-at block coordinates and add it to this boss phase's mining targets.").onPress {
         if (mc.screen == null) RecorderMineTargets.copyAndAdd()
@@ -65,6 +67,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     private var routeLabel = ""
     private var floor = ""
     private var phase = ""
+    /** For room recordings: the room whose position and rotation the session's coordinates are relative to. */
+    private var roomRef: OdonRoom? = null
     private var armed = false
     private var armedWaitTicks = 0
     private var quickMode = false
@@ -153,7 +157,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         cmd.sub("mineclear") { RecorderMineTargets.clear() }
         cmd.sub("minelist") { RecorderMineTargets.list() }
         cmd.sub("leap") { role: String -> recordLeap(role) }.description("Record a leap to healer, mage, berserk, archer, or tank, then continue.")
-        cmd.sub("record") { routeName: String -> beginRecord(routeName) }.description("Record a new boss route; existing names are protected.")
+        cmd.sub("record") { routeName: String -> beginRecord(routeName) }.description("Record a new boss or room route (in a dungeon room it plays in every copy of that room); existing names are protected.")
         cmd.sub("play") { routeName: String -> beginPlay(routeName) }.description("Replay a saved boss route from its starting point.")
         cmd.sub("extend") { routeName: String -> beginPlay(routeName, extend = true) }.description("Replay a saved route, pause at its end, then /br resume to record a new ending.")
         cmd.sub("stop") { finish("stopped") }.description("Stop playback or save the current recording.")
@@ -173,7 +177,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             ConfigSystem.save(ringsFile, rings)
             modMessage("Removed start ring for $routeName; recording kept.")
         }.description("Remove a playback ring without deleting the recording.")
-        cmd.sub("list") { modMessage("Boss recordings: " + folder.listFiles().orEmpty().filter { it.extension == "json" }.joinToString { it.nameWithoutExtension }) }
+        cmd.sub("list") { modMessage("Recordings: " + folder.listFiles().orEmpty().filter { it.extension == "json" }.joinToString { it.nameWithoutExtension }) }
         cmd.register()
 
         on<TickEvent.Server> { serverTick = ticks }
@@ -444,8 +448,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         }
         on<WorldEvent.Change> { if (busy) finish("world changed"); entries.clear(); lastRingPosition = null }
         on<RenderEvent.World> {
-            if (!enabled || !startRings || !Dungeon.inBoss) return@on
-            rings.filter { ringContext(it) }.forEach { ring ->
+            if (!enabled || !startRings || !Dungeon.inDungeons) return@on
+            rings.mapNotNull { worldRing(it) }.forEach { ring ->
                 val center = Vec3(ring.x, ring.y + 0.03, ring.z)
                 if (player.position().distanceToSqr(center) > 4096) return@forEach
                 val points = (0..48).map { i ->
@@ -519,6 +523,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
 
     private fun addRing(name: String) {
         val route = readRoute(name) ?: return modMessage("Recording missing or invalid: $name")
+        // Room rings stay in room coordinates, like the recording's frames.
         val f = route.frames.first()
         rings.removeAll { it.name == name }
         rings.add(BossStartRing(name,route.floor,route.phase,f.x,f.y,f.z,f.yaw))
@@ -538,13 +543,16 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     }
 
     private fun placeRing(name: String, x: Double, y: Double, z: Double) {
-        val route = readRoute(name) ?: return modMessage("Recording missing or invalid.")
+        val stored = readRoute(name) ?: return modMessage("Recording missing or invalid.")
+        val room = if (stored.floor == RoomFrames.ROOM) currentRoom()?.takeIf { it.name == stored.phase } ?: return modMessage("Stand in ${stored.phase} to place its trigger.") else null
+        val route = room?.let { RoomFrames.toWorld(stored, it) } ?: stored
         val f = route.frames.first()
         if (!x.isFinite() || !y.isFinite() || !z.isFinite() || BossReplayChecks.distance(f,x,y,z)>4.0 || kotlin.math.abs(y-f.y)>0.5)
             return modMessage("Place the trigger within 4 blocks of the recorded start, on the same level.")
         val old = rings.firstOrNull { it.name == name }
         rings.removeAll { it.name == name }
-        rings.add(BossStartRing(name,route.floor,route.phase,x,y,z,f.yaw,old?.radius))
+        val ring = BossStartRing(name,route.floor,route.phase,x,y,z,f.yaw,old?.radius)
+        rings.add(room?.let { RoomFrames.toRoom(ring, it) } ?: ring)
         entries[name] = BossRingEntry()
         ConfigSystem.save(ringsFile,rings)
         modMessage("$name trigger placed at $x, $y, $z. Playback still aligns to the recorded start.")
@@ -711,21 +719,32 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
     // Rings show and trigger for the whole boss; the recorded phase is only a label.
     private fun ringContext(ring: BossStartRing) = sameBossFloor(ring.floor)
 
+    /** A scanned dungeon room (not the boss), the context room recordings use. */
+    private fun currentRoom(): OdonRoom? =
+        Dungeon.currentRoom?.takeIf { Dungeon.inDungeons && !Dungeon.inBoss && it.rotation != Rotations.NONE }
+
+    /** The ring in world coordinates if it belongs where we are: the boss, or the room a room recording was made in. */
+    private fun worldRing(ring: BossStartRing): BossStartRing? = when (ring.floor) {
+        RoomFrames.ROOM -> currentRoom()?.takeIf { it.name == ring.phase }?.let { RoomFrames.toWorld(ring, it) }
+        else -> ring.takeIf { Dungeon.inBoss && ringContext(it) }
+    }
+
     private fun tickRings() {
         // @AlwaysActive only keeps the /br commands available; rings and routes need the module turned on
         if (!enabled) return
         if (!LegitRoutes.allowRecorderRings) return
-        if (!startRings || mc.player == null || !Dungeon.inBoss || Dungeon.isDead || mc.screen != null) return
+        if (!startRings || mc.player == null || !Dungeon.inDungeons || Dungeon.isDead || mc.screen != null) return
         // A leap or other teleport skips the walk in, and rings aren't checked while menus (like the leap menu) are open,
         // so a big jump in position resets every ring: landing on one by leap counts as entering it.
         val position = player.position()
         if ((lastRingPosition?.distanceTo(position) ?: 0.0) > 3.0) entries.values.forEach { it.reset() }
         lastRingPosition = position
         var entered: BossStartRing? = null
-        rings.forEach { ring ->
-            val inside = ringContext(ring) && kotlin.math.abs(player.y-ring.y) <= 0.75 &&
+        rings.forEach { stored ->
+            val ring = worldRing(stored)
+            val inside = ring != null && kotlin.math.abs(player.y-ring.y) <= 0.75 &&
                 kotlin.math.hypot(player.x-ring.x,player.z-ring.z) <= (ring.radius ?: 1.0)
-            if (entries.getOrPut(ring.name) { BossRingEntry() }.update(inside) && entered == null) entered = ring
+            if (entries.getOrPut(stored.name) { BossRingEntry() }.update(inside) && entered == null) entered = stored
         }
         entered?.let { beginPlay(it.name, true) }
     }
@@ -779,7 +798,8 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
 
     private fun itemId(stack: ItemStack) = stack.skyblockId ?: BuiltInRegistries.ITEM.getKey(stack.item).toString()
 
-    private fun sameContext() = Dungeon.inBoss && sameBossFloor(floor)
+    // A room route keeps going if it crosses into the next room: its coordinates stay anchored to where it started.
+    private fun sameContext() = if (floor == RoomFrames.ROOM) Dungeon.inDungeons && !Dungeon.inBoss && roomRef != null else Dungeon.inBoss && sameBossFloor(floor)
     private fun atStart(f: BossFrame) = BossReplayChecks.distance(f, player.x, player.y, player.z) <= 0.35 &&
         BossReplayChecks.yawError(player.yRot, f.yaw) <= 5f && kotlin.math.abs(player.xRot-f.pitch) <= 5f
 
@@ -790,10 +810,20 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         extensionOriginal = null
         extendAfterPlayback = false
         if (!BossReplayChecks.validName(routeName)) { modMessage("Use letters, numbers, underscores or hyphens for the name."); return false }
-        if (!Dungeon.inBoss || Dungeon.floor?.floorNumber != 7 || mc.player == null) { modMessage("Start inside the F7/M7 boss room."); return false }
+        val room = currentRoom()
+        if (mc.player == null || (!(Dungeon.inBoss && Dungeon.floor?.floorNumber == 7) && room == null)) {
+            modMessage("Start inside the F7/M7 boss room or a scanned dungeon room."); return false
+        }
         routeLabel = routeName
-        floor = Dungeon.floor!!.name
-        phase = Floor7.getPhase().takeIf { it.name != "Unknown" }?.name ?: Floor7.getPhaseAt().name
+        if (Dungeon.inBoss) {
+            floor = Dungeon.floor!!.name
+            phase = Floor7.getPhase().takeIf { it.name != "Unknown" }?.name ?: Floor7.getPhaseAt().name
+            roomRef = null
+        } else {
+            floor = RoomFrames.ROOM
+            phase = room!!.name
+            roomRef = room
+        }
         index = 0
         lastServerTeleport = -100
         cameraLag = 0.0
@@ -868,8 +898,11 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         val file = File(folder, "$routeName.json")
         val route = runCatching { file.reader().use { ConfigSystem.gson.fromJson(it, BossRecording::class.java) } }.getOrNull()
         if (route == null || !runCatching { BossReplayChecks.validate(route) }.getOrDefault(false)) { modMessage("Recording is missing or invalid."); return }
-        if (!sameBossFloor(route.floor)) { modMessage("This route requires the F7/M7 boss."); return }
-        val f = route.frames.first()
+        if (route.floor == RoomFrames.ROOM) {
+            if (floor != RoomFrames.ROOM || route.phase != phase) { modMessage("This route is for the room ${route.phase}."); return }
+        } else if (!sameBossFloor(route.floor)) { modMessage("This route requires the F7/M7 boss."); return }
+        val playRoute = roomRef?.takeIf { route.floor == RoomFrames.ROOM }?.let { RoomFrames.toWorld(route, it) } ?: route
+        val f = playRoute.frames.first()
         val alignToStart = fromRing || !atStart(f)
         if (alignToStart && !fromRing && (BossReplayChecks.distance(f, player.x, player.y, player.z) > 4.0 || kotlin.math.abs(player.y-f.y) > 0.5)) {
             modMessage("Stand within 4 blocks of the start on the same level: ${f.x}, ${f.y}, ${f.z}.")
@@ -887,7 +920,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
             if (backup.isFailure) return modMessage("Could not back up the recording; extension cancelled.")
         }
         extendAfterPlayback = extend
-        playback = route
+        playback = playRoute
         // Routes with their own loadout marks don't also swap at the lever.
         leverLoadoutDone = !route.loadoutSwaps.isNullOrEmpty()
         modMessage(when {
@@ -1091,8 +1124,10 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
         if (!busy) return
         val captured = recording
         if (!captured.isNullOrEmpty()) {
-            val route = BossRecording(version = 6, floor = floor, phase = phase, frames = captured.toList(), camera = cameraSamples.toList(), terminalWaits = terminalMarkers.toList(), leaps = leapMarkers.toList(), loadoutSwaps = loadoutMarkers.toList(), loadoutCommands = loadoutCommands.toList(), knockbacks = knockbackMarks.toList())
+            val recorded = BossRecording(version = 6, floor = floor, phase = phase, frames = captured.toList(), camera = cameraSamples.toList(), terminalWaits = terminalMarkers.toList(), leaps = leapMarkers.toList(), loadoutSwaps = loadoutMarkers.toList(), loadoutCommands = loadoutCommands.toList(), knockbacks = knockbackMarks.toList())
+            val route = roomRef?.takeIf { floor == RoomFrames.ROOM }?.let { RoomFrames.toRoom(recorded, it) } ?: recorded
             val original = extensionOriginal
+            // Extensions hold the played (world) frames, so compare in the same coordinates.
             val changed = hasRecordedChanges(original, captured, terminalMarkers, leapMarkers, loadoutMarkers)
             if (changed) {
                 val destination = File(folder, "$routeLabel.json")
@@ -1107,7 +1142,7 @@ object BossRecorder : Module("Boss Recorder", desc = "Record and replay your own
                     return
                 }
                 if (rings.none { it.name == routeLabel }) addRing(routeLabel)
-                modMessage("Saved $routeLabel: ${captured.size} ticks ($floor $phase). $reason")
+                modMessage("Saved $routeLabel: ${captured.size} ticks (${if (floor == RoomFrames.ROOM) "room $phase" else "$floor $phase"}). $reason")
             } else modMessage("No new ending recorded; saved route unchanged.")
         }
         if (leapSent && leapWaiting) LeapManager.cancelPendingLeap()
