@@ -2,8 +2,6 @@ package quoi.module.impl.dungeon.recorder
 
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.client.gui.components.Button
-import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
@@ -15,6 +13,9 @@ import quoi.api.colour.Colour
 import quoi.utils.ChatUtils.modMessage
 import quoi.utils.render.drawLine
 import quoi.utils.render.drawWireFrameBox
+import quoi.utils.ui.data.Radii
+import quoi.utils.ui.rendering.NVGRenderer
+import quoi.utils.ui.rendering.NVGSpecialRenderer
 import java.util.Locale
 
 /**
@@ -41,8 +42,6 @@ internal class RecordingEditorScreen(
     private var worldOf: BossRecording? = null
     private var saved = false
 
-    private val panelHeight = RouteTimeline.HEIGHT + 60
-    private val panelTop get() = height - panelHeight
     private val selection: IntRange?
         get() {
             val a = markA ?: return null
@@ -103,40 +102,80 @@ internal class RecordingEditorScreen(
         if (recorder.editorSave(routeName, original, route)) { saved = true; onClose() }
     }
 
-    override fun init() {
-        val labels = listOf("Set A", "Set B", "Trim", "Cut", "Idle", "Undo", "Save", "Close")
-        val tips = listOf(
-            "Mark A at the cursor ([ key).", "Mark B at the cursor (] key).", "Keep only A to B; the ring moves to the new start on save.",
-            "Remove A to B. Only where you're back at the same spot, or playback would jump.",
-            "Shorten every stretch of standing still (0.5 s or more) to 0.1 s.", "Undo the last edit (Ctrl+Z).",
-            "Write the recording (a backup is kept). Ctrl+S.", "Close; unsaved changes are discarded.",
-        )
-        val actions = listOf<() -> Unit>(
-            { markA = cursor }, { markB = cursor }, ::trimToSelection, ::cutSelection, ::removeIdle, ::undo, ::save, ::onClose,
-        )
-        val gap = 4
-        val w = ((width - 16 - gap * (labels.size - 1)) / labels.size).coerceAtLeast(40)
-        labels.forEachIndexed { i, label ->
-            addRenderableWidget(Button.builder(Component.literal(label)) { actions[i]() }.tooltip(Tooltip.create(Component.literal(tips[i])))
-                .bounds(8 + i * (w + gap), height - 22, w, 18).build())
-        }
+    private class EditorButton(val label: String, val tip: String, val primary: Boolean = false, val action: () -> Unit)
+
+    private val buttons = listOf(
+        EditorButton("Set A", "Mark A at the cursor ([ key, or right-click the bar).") { markA = cursor },
+        EditorButton("Set B", "Mark B at the cursor (] key, or right-click the bar again).") { markB = cursor },
+        EditorButton("Trim", "Keep only A to B; the start ring moves to the new start on save.", action = ::trimToSelection),
+        EditorButton("Cut", "Remove A to B. Only where you're back at the same spot, or playback would jump.", action = ::cutSelection),
+        EditorButton("Remove idle", "Shorten every stretch of standing still (0.5 s or more) to 0.1 s.", action = ::removeIdle),
+        EditorButton("Undo", "Undo the last edit (Ctrl+Z).", action = ::undo),
+        EditorButton("Save", "Write the recording; a backup is kept (Ctrl+S).", primary = true, action = ::save),
+        EditorButton("Close", "Close; unsaved changes are discarded (Esc).", action = ::onClose),
+    )
+
+    private val cardHeight = 18 + RouteTimeline.HEIGHT + 26 + 24
+    private val cardTop get() = height - 8 - cardHeight
+    private val barTop get() = cardTop + 16
+
+    /** Button rectangles (x, y, w, h) in GUI pixels, laid out in one row at the bottom of the card. */
+    private fun buttonRects(): List<FloatArray> {
+        val gap = 4f
+        val w = (width - 32f - gap * (buttons.size - 1)) / buttons.size
+        return buttons.indices.map { i -> floatArrayOf(16f + i * (w + gap), (cardTop + cardHeight - 24).toFloat(), w, 16f) }
     }
+
+    private fun buttonAt(x: Double, y: Double): Int? = buttonRects().indexOfFirst { r -> x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3] }.takeIf { it >= 0 }
 
     // No blur or dim: you edit while looking at the route in the world.
     override fun extractBackground(ctx: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, deltaTicks: Float) {}
 
     override fun extractRenderState(ctx: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, deltaTicks: Float) {
-        ctx.fill(0, panelTop, width, height, 0xE0101010.toInt())
-        val title = "$routeName  ${if (route.floor == RoomFrames.ROOM) "room ${route.phase}" else "${route.floor} ${route.phase}"}" +
-            (if (route != original) "  (unsaved)" else "")
-        ctx.text(font, title, 8, panelTop + 3, 0xFFFFFFFF.toInt(), false)
-        bar = RouteTimeline.draw(ctx, font, 0, panelTop + 12, width, route.frames.size, events, cursor, selection, background = false)
-        val labelA = markA?.let { "A ${RouteTimeline.seconds(it)}" } ?: "A -"
-        val labelB = markB?.let { "B ${RouteTimeline.seconds(it)}" } ?: "B -"
-        val info = "$labelA  $labelB   ${frameInfo(cursor)}"
-        ctx.text(font, info, 8, panelTop + RouteTimeline.HEIGHT + 14, 0xFFDDDDDD.toInt(), false)
-        ctx.text(font, status, 8, panelTop + RouteTimeline.HEIGHT + 24, statusColour, false)
-        super.extractRenderState(ctx, mouseX, mouseY, deltaTicks)
+        val top = cardTop.toFloat()
+        val unsaved = route != original
+        val where = if (route.floor == RoomFrames.ROOM) route.phase else "${route.floor} ${route.phase}"
+        val labelA = markA?.let { "A ${RouteTimeline.seconds(it)} s" } ?: "A -"
+        val labelB = markB?.let { "B ${RouteTimeline.seconds(it)} s" } ?: "B -"
+        val info = "$labelA    $labelB    ${frameInfo(cursor)}"
+        val hovered = buttonAt(mouseX.toDouble(), mouseY.toDouble())
+        val line = hovered?.let { buttons[it].tip } ?: status
+        val lineColour = if (hovered != null) 0xFF8C8C8C.toInt() else statusColour
+        val rects = buttonRects()
+        val font = NVGRenderer.defaultFont
+        val scale = minecraft.window.guiScale.toFloat()
+        val w = width.toFloat()
+
+        NVGSpecialRenderer.draw(ctx, 0, 0, width, height) {
+            NVGRenderer.push()
+            NVGRenderer.scale(scale, scale)
+            NVGRenderer.dropShadow(8f, top, w - 16f, cardHeight.toFloat(), 12f, 2f, Radii(8f, 8f, 8f, 8f))
+            NVGRenderer.rect(8f, top, w - 16f, cardHeight.toFloat(), 0xFA141414.toInt(), 8f)
+            NVGRenderer.text(routeName, 18f, top + 8f, 10f, 0xFFFFFFFF.toInt(), font)
+            NVGRenderer.text(where, 18f + NVGRenderer.textWidth(routeName, 10f, font) + 8f, top + 9f, 8.5f, 0xFF8C8C8C.toInt(), font)
+            if (unsaved) {
+                val text = "unsaved"
+                NVGRenderer.text(text, w - 18f - NVGRenderer.textWidth(text, 8.5f, font), top + 9f, 8.5f, 0xFFF5923E.toInt(), font)
+            }
+            val infoY = top + 16f + RouteTimeline.HEIGHT + 2f
+            NVGRenderer.text(info, 18f, infoY, 8f, 0xFFCFCFCF.toInt(), font)
+            NVGRenderer.text(line, 18f, infoY + 11f, 8f, lineColour, font)
+            buttons.forEachIndexed { i, b ->
+                val r = rects[i]
+                val colour = when {
+                    b.primary -> if (hovered == i) 0xFF4C8DF0.toInt() else 0xFF3A78D8.toInt()
+                    hovered == i -> 0xFF3A3A3A.toInt()
+                    else -> 0xFF262626.toInt()
+                }
+                NVGRenderer.rect(r[0], r[1], r[2], r[3], colour, 4f)
+                // narrow windows: shrink the label rather than let it touch the edges
+                val size = (8.5f * (r[2] - 12f) / NVGRenderer.textWidth(b.label, 8.5f, font)).coerceIn(6f, 8.5f)
+                val tw = NVGRenderer.textWidth(b.label, size, font)
+                NVGRenderer.text(b.label, r[0] + (r[2] - tw) / 2, r[1] + 8f - size / 2, size, 0xFFFFFFFF.toInt(), font)
+            }
+            NVGRenderer.pop()
+        }
+        bar = RouteTimeline.draw(ctx, 8, barTop, width - 16, route.frames.size, events, cursor, selection, background = false)
     }
 
     private fun frameInfo(tick: Int): String {
@@ -153,11 +192,11 @@ internal class RecordingEditorScreen(
         return (u * route.frames.size).toInt().coerceIn(0, route.frames.lastIndex)
     }
 
-    private fun onBar(y: Double) = y >= panelTop + 12 && y <= panelTop + 12 + RouteTimeline.HEIGHT
+    private fun onBar(y: Double) = y >= barTop && y <= barTop + RouteTimeline.HEIGHT
 
     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
-        if (super.mouseClicked(event, doubleClick)) return true
-        if (!onBar(event.y())) return false
+        buttonAt(event.x(), event.y())?.let { if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) buttons[it].action(); return true }
+        if (!onBar(event.y())) return super.mouseClicked(event, doubleClick)
         val tick = tickAt(event.x())
         when (event.button()) {
             GLFW.GLFW_MOUSE_BUTTON_LEFT -> { cursor = tick; dragging = true }

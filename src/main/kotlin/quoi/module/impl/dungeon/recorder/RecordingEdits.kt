@@ -1,21 +1,23 @@
 package quoi.module.impl.dungeon.recorder
 
-/** A moment worth marking on a recording's timeline. */
-data class TimelineEvent(val tick: Int, val label: String, val colour: Int)
+/** A moment worth marking on a recording's timeline: [colour] for its label, [marker] for its tick on the bar. */
+data class TimelineEvent(val tick: Int, val label: String, val colour: Int, val marker: Int = colour)
 
 /**
  * Reading and editing recordings as a timeline: the events to mark, and cuts that keep every tick-based list
  * (camera, terminal waits, leaps, loadout swaps, knockbacks, secrets) lined up with the frames.
  */
 internal object RecordingEdits {
-    const val ETHERWARP = 0xFFB266FF.toInt()
-    const val TELEPORT = 0xFFFF66CC.toInt()
-    const val BOOM = 0xFFFF9933.toInt()
-    const val SECRET = 0xFF55AAFF.toInt()
-    const val BAT = 0xFF55FF77.toInt()
-    const val ITEM = 0xFFFFDD44.toInt()
-    const val MINE = 0xFFC9A04A.toInt()
-    const val MARK = 0xFF66E0E0.toInt()
+    const val ETHERWARP = 0xFFB46CF5.toInt()
+    const val TELEPORT = 0xFFF07CC8.toInt()
+    const val BOOM = 0xFFF5923E.toInt()
+    const val SECRET = 0xFF5AAEF5.toInt()
+    const val BAT = 0xFF6FD66F.toInt()
+    const val ITEM = 0xFFF2CC3D.toInt()
+    // every secret's tick is yellow on the bar; the label says which kind
+    const val SECRET_MARK = 0xFFF2CC3D.toInt()
+    const val MINE = 0xFFC8A060.toInt()
+    const val MARK = 0xFF66D9D9.toInt()
 
     private val warpItems = setOf("ASPECT_OF_THE_VOID", "ASPECT_OF_THE_END")
     private val boomItems = setOf("SUPERBOOM_TNT", "INFINITE_SUPERBOOM_TNT")
@@ -35,9 +37,9 @@ internal object RecordingEdits {
         }
         route.secrets.orEmpty().forEach {
             out += when (it.type) {
-                "bat" -> TimelineEvent(it.tick, "Bat", BAT)
-                "item" -> TimelineEvent(it.tick, "Item", ITEM)
-                else -> TimelineEvent(it.tick, "Secret", SECRET)
+                "bat" -> TimelineEvent(it.tick, "Bat", BAT, SECRET_MARK)
+                "item" -> TimelineEvent(it.tick, "Item", ITEM, SECRET_MARK)
+                else -> TimelineEvent(it.tick, "Secret", SECRET, SECRET_MARK)
             }
         }
         route.terminalWaits.orEmpty().forEach { out += TimelineEvent(it, "Terminal", MARK) }

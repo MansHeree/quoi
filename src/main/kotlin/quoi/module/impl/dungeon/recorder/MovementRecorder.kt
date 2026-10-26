@@ -502,7 +502,7 @@ abstract class MovementRecorder(
             }
             val width = timelineWidth.coerceAtMost(ctx.guiWidth() - 8)
             val y = ((ctx.guiHeight() - RouteTimeline.HEIGHT) * timelineY / 100)
-            RouteTimeline.draw(ctx, mc.font, (ctx.guiWidth() - width) / 2, y, width, total, events, tick)
+            RouteTimeline.draw(ctx, (ctx.guiWidth() - width) / 2, y, width, total, events, tick)
         }
         on<RenderEvent.World> {
             editor?.let { e -> if (mc.screen === e) e.renderWorld(ctx) }
