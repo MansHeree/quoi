@@ -71,6 +71,9 @@ abstract class MovementRecorder(
     private val resyncItem by switch("Resync held item", false, "Before recording or playing, swap to hotbar slot 9 and back so the server knows what you hold. Only needed on practice servers that lose track of it.").visibleIf { rooms }
     private val skipCleared by selector("Skip cleared rooms", "White or green check", listOf("White or green check", "Green check only", "Off"),
         desc = "Don't play a room's route once the room is checked off on the map.").visibleIf { rooms }
+    private val timeline by switch("Timeline", true, "Show a timeline of the route (etherwarps, superbooms, secrets) while it records or plays. /$alias edit <name> opens it as an editor.")
+    private val timelineY by slider("Timeline height", 18, 0, 100, 1, "Where the timeline sits, from the top of the screen.", unit = "%").visibleIf { timeline }
+    private val timelineWidth by slider("Timeline width", 320, 160, 640, 10, "Timeline width in GUI pixels.").visibleIf { timeline }
     private val folder = File(configPath, folderName).apply { mkdirs() }
     private val ringsFile = File(configPath, ringsName)
     private val rings = ConfigSystem.load(ringsFile) { mutableListOf<BossStartRing>() }
@@ -143,6 +146,7 @@ abstract class MovementRecorder(
     // ticks since playback started; server pushes are timed against this, since resyncs move index around
     private var playTicks = 0
     private val knockbackMarks = mutableListOf<Int>()
+    private val secretMarks = mutableListOf<BossSecret>()
     private val consumedKnockbacks = mutableSetOf<Int>()
     private var knockbackWaiting = false
     private var knockbackWaitTicks = 0
@@ -200,6 +204,7 @@ abstract class MovementRecorder(
             ConfigSystem.save(ringsFile, rings)
             modMessage("Removed start ring for $routeName; recording kept.")
         }.description("Remove a playback ring without deleting the recording.")
+        cmd.sub("edit") { routeName: String -> openEditor(routeName) }.description("Open a saved recording in the timeline editor: scrub, trim, cut and remove standing-still time.")
         cmd.sub("list") { modMessage("$name recordings: " + folder.listFiles().orEmpty().filter { it.extension == "json" }.joinToString { it.nameWithoutExtension }) }
         cmd.register()
 
@@ -482,8 +487,25 @@ abstract class MovementRecorder(
             val frames = recording
             if (frames != null && !sessionPaused && packet.movement.y >= 1.5 && knockbackMarks.lastOrNull() != frames.size) knockbackMarks.add(frames.size)
         }
+        on<DungeonEvent.Secret.Interact> { markSecret("chest") }
+        on<DungeonEvent.Secret.Item> { markSecret("item") }
+        on<DungeonEvent.Secret.Bat> { markSecret("bat") }
         on<WorldEvent.Change> { if (busy) finish("world changed"); entries.clear(); lastRingPosition = null }
+        on<RenderEvent.Overlay> {
+            if (!timeline || mc.screen is RecordingEditorScreen || mc.options.hideGui) return@on
+            val route = playback
+            val frames = recording
+            val (total, tick, events) = when {
+                route != null -> Triple(route.frames.size, index, playbackEvents)
+                frames != null -> Triple(frames.size, frames.size, recordingEvents(frames))
+                else -> return@on
+            }
+            val width = timelineWidth.coerceAtMost(ctx.guiWidth() - 8)
+            val y = ((ctx.guiHeight() - RouteTimeline.HEIGHT) * timelineY / 100)
+            RouteTimeline.draw(ctx, mc.font, (ctx.guiWidth() - width) / 2, y, width, total, events, tick)
+        }
         on<RenderEvent.World> {
+            editor?.let { e -> if (mc.screen === e) e.renderWorld(ctx) }
             if (!enabled || !startRings || !Dungeon.inDungeons) return@on
             rings.mapNotNull { worldRing(it) }.forEach { ring ->
                 val center = Vec3(ring.x, ring.y + 0.03, ring.z)
@@ -498,6 +520,17 @@ abstract class MovementRecorder(
                 ctx.drawLine(listOf(center, center.add(-sin(yaw)*0.7, 0.0, cos(yaw)*0.7)), Colour.YELLOW, false, 3f)
             }
         }
+    }
+
+    private var playbackEvents: List<TimelineEvent> = emptyList()
+    private var recordedEvents: Pair<Int, List<TimelineEvent>> = -1 to emptyList()
+
+    private fun recordingEvents(frames: List<BossFrame>): List<TimelineEvent> {
+        // Recomputed once per recorded tick, not per rendered frame.
+        if (recordedEvents.first != frames.size) recordedEvents = frames.size to RecordingEdits.events(
+            BossRecording(floor = floor, phase = phase, frames = frames.toList(), terminalWaits = terminalMarkers.toList(), leaps = leapMarkers.toList(),
+                loadoutSwaps = loadoutMarkers.toList(), secrets = secretMarks.toList()))
+        return recordedEvents.second
     }
 
     fun cameraFrame(partialTick: Float, yaw: Float, pitch: Float): FloatArray? {
@@ -565,6 +598,46 @@ abstract class MovementRecorder(
         entries[name] = BossRingEntry()
         ConfigSystem.save(ringsFile,rings)
         modMessage("Start ring enabled for $name at ${f.x}, ${f.y}, ${f.z}. Leave and walk into it to play.")
+    }
+
+    internal var editor: RecordingEditorScreen? = null
+
+    private fun openEditor(routeName: String) {
+        if (busy) return modMessage("Stop the current recording/playback first.")
+        val route = readRoute(routeName) ?: return modMessage("Recording missing or invalid: $routeName")
+        // Opened from chat: switch screens once chat has closed.
+        val screen = RecordingEditorScreen(this, routeName, route)
+        editor = screen
+        mc.execute { mc.setScreen(screen) }
+    }
+
+    /** The recording in world coordinates, for drawing it: room routes only while you're in a copy of that room. */
+    internal fun editorWorld(route: BossRecording): BossRecording? =
+        if (route.floor == RoomFrames.ROOM) currentRoom()?.takeIf { it.name == route.phase }?.let { RoomFrames.toWorld(route, it) } else route
+
+    internal fun editorSave(name: String, original: BossRecording, route: BossRecording): Boolean {
+        if (busy && routeLabel == name) { modMessage("Stop the current recording/playback first."); return false }
+        if (!runCatching { BossReplayChecks.validate(route) }.getOrDefault(false)) { modMessage("Edited recording is invalid; not saved."); return false }
+        val destination = File(folder, "$name.json")
+        val result = runCatching {
+            if (destination.exists()) destination.copyTo(File(File(folder, "backups").apply { mkdirs() }, "$name-before-edit-${System.nanoTime()}.json"))
+            ConfigSystem.save(destination, route).getOrThrow()
+        }
+        if (result.isFailure) {
+            logger.error("[$name] Edit save failed", result.exceptionOrNull())
+            modMessage("Save failed: ${result.exceptionOrNull()?.message}")
+            return false
+        }
+        // A trimmed start moves where playback begins, so the ring follows it (keeping its size).
+        val ring = rings.firstOrNull { it.name == name }
+        if (ring != null && original.frames.first() != route.frames.first()) {
+            val f = route.frames.first()
+            rings[rings.indexOf(ring)] = ring.copy(x = f.x, y = f.y, z = f.z, yaw = f.yaw)
+            ConfigSystem.save(ringsFile, rings)
+            modMessage("Moved the start ring for $name to the new start.")
+        }
+        modMessage("Saved $name: ${route.frames.size} ticks (${RouteTimeline.seconds(route.frames.size)} s). Backup kept in ${folder.name}/backups.")
+        return true
     }
 
     private fun resizeRing(name: String, radius: Double) {
@@ -917,6 +990,7 @@ abstract class MovementRecorder(
         lastServerKnockback = -100
         playTicks = 0
         knockbackMarks.clear()
+        secretMarks.clear()
         consumedKnockbacks.clear()
         knockbackWaiting = false
         knockbackWaitTicks = 0
@@ -995,6 +1069,7 @@ abstract class MovementRecorder(
         }
         extendAfterPlayback = extend
         playback = playRoute
+        playbackEvents = RecordingEdits.events(playRoute)
         teleportTicks = BossReplayChecks.teleportTicks(playRoute.frames)
         teleportWaiting = false
         teleportWaitTicks = 0
@@ -1026,9 +1101,16 @@ abstract class MovementRecorder(
         loadoutCommands.addAll(route.loadoutSwaps.orEmpty().indices.map { route.loadoutCommands?.getOrNull(it) })
         knockbackMarks.clear()
         knockbackMarks.addAll(route.knockbacks.orEmpty())
+        secretMarks.clear()
+        secretMarks.addAll(route.secrets.orEmpty())
         leapMarkers.clear()
         leapMarkers.addAll(route.leaps.orEmpty())
         pauseSession("saved part finished; /$alias resume records the new ending, /$alias stop saves")
+    }
+
+    private fun markSecret(type: String) {
+        val frames = recording ?: return
+        if (!sessionPaused && !armed) secretMarks.add(BossSecret(frames.size, type))
     }
 
     private fun markLoadout(command: String? = null) {
@@ -1199,7 +1281,7 @@ abstract class MovementRecorder(
         if (!busy) return
         val captured = recording
         if (!captured.isNullOrEmpty()) {
-            val recorded = BossRecording(version = 6, floor = floor, phase = phase, frames = captured.toList(), camera = cameraSamples.toList(), terminalWaits = terminalMarkers.toList(), leaps = leapMarkers.toList(), loadoutSwaps = loadoutMarkers.toList(), loadoutCommands = loadoutCommands.toList(), knockbacks = knockbackMarks.toList())
+            val recorded = BossRecording(version = 6, floor = floor, phase = phase, frames = captured.toList(), camera = cameraSamples.toList(), terminalWaits = terminalMarkers.toList(), leaps = leapMarkers.toList(), loadoutSwaps = loadoutMarkers.toList(), loadoutCommands = loadoutCommands.toList(), knockbacks = knockbackMarks.toList(), secrets = secretMarks.toList())
             val route = roomRef?.takeIf { floor == RoomFrames.ROOM }?.let { RoomFrames.toRoom(recorded, it) } ?: recorded
             val original = extensionOriginal
             // Extensions hold the played (world) frames, so compare in the same coordinates.
