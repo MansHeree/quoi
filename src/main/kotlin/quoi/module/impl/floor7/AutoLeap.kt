@@ -401,7 +401,10 @@ object AutoLeap : Module(
             else -> return // since there are no S5 or UNKNOW complete events we do not care
         }
 
-        leapToConfigured(name, clazz)
+        if (!leapToConfigured(name, clazz)) {
+            QuoiMod.logger.info("[AutoLeap] $completedStage leap skipped: no target set")
+            modMessage("&c$completedStage leap has no target set in Auto Leap.")
+        }
     }
 
     private enum class LeapMode {
