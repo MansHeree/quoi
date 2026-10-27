@@ -39,6 +39,7 @@ object LeapManager : EventListener {
         val blockInput: Boolean,
         val fastMode: Boolean,
         val swapBack: Boolean,
+        val menuRetries: Int = 0,
     )
 
     private var activeLeap: LeapRequest? = null
@@ -170,7 +171,11 @@ object LeapManager : EventListener {
     }
 
     private fun queueLeap(request: LeapRequest) {
+        val alreadyQueued = pendingLeap?.target?.name == request.target.name
         pendingLeap = request
+        logger.info("[LeapManager] leap to {} queued (screen={}, container={}, task={})",
+            request.target.name, mc.screen?.javaClass?.simpleName, ContainerUtils.containerId, ContainerManager.activeTask?.name)
+        if (alreadyQueued) return
         if (ClickGui.debug) {
             val screen = mc.screen
             val runningTask = ContainerManager.activeTask
@@ -257,7 +262,14 @@ object LeapManager : EventListener {
             ContainerTaskResult.Busy -> modMessage("&cFailed to leap: another container action is active")
             ContainerTaskResult.Cancelled -> Unit
             is ContainerTaskResult.Failure -> {
-                modMessage("&cFailed to leap to ${formatName(leap.target)}&c: ${result.message}")
+                logger.info("[LeapManager] leap to {} failed: {} (retries={})", leap.target.name, result.message, leap.menuRetries)
+                // the leap menu sometimes doesn't open when the click lands right after another menu closed; try once more
+                if (result.message.startsWith("Timed out waiting for container") && leap.menuRetries == 0 && pendingLeap == null) {
+                    pendingLeap = leap.copy(menuRetries = 1)
+                    modMessage("&eLeap menu didn't open, retrying leap to ${formatName(leap.target)}")
+                } else {
+                    modMessage("&cFailed to leap to ${formatName(leap.target)}&c: ${result.message}")
+                }
             }
         }
 
