@@ -66,8 +66,9 @@ object LeapManager : EventListener {
 
     init {
         on<ChatEvent.Packet> {
-            if (unformatted == "You cannot use this in a solo dungeon!" ||
-                unformatted == "There are no other players to teleport to!"
+            // only these two messages mean the leap failed; any other chat during a leap must not cancel it
+            if (unformatted != "You cannot use this in a solo dungeon!" &&
+                unformatted != "There are no other players to teleport to!"
             ) return@on
 
             if (!inProgress) return@on
