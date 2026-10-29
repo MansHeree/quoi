@@ -6,12 +6,12 @@ import net.minecraft.network.chat.HoverEvent
 import net.minecraft.network.chat.MutableComponent
 import net.minecraft.network.chat.Style
 import net.minecraft.world.item.ItemStack
-import quoi.QuoiMod.scope
 import quoi.api.commands.internal.GreedyString
 import quoi.api.events.GuiEvent
+import quoi.api.events.core.EventListener
+import quoi.api.events.core.asyncScope
 import quoi.api.events.core.on
 import quoi.api.input.Keybinds
-import quoi.api.skyblock.Pet as SkyblockPet
 import quoi.config.Config
 import quoi.module.Module
 import quoi.module.settings.UIComponent.Companion.childOf
@@ -24,10 +24,11 @@ import quoi.utils.skyblock.item.ItemUtils.loreString
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.item.ItemUtils.skyblockUuid
 import quoi.utils.skyblock.player.PetUtils.pet
+import quoi.utils.skyblock.player.container.ContainerSettings
 import quoi.utils.skyblock.player.container.ContainerUtils.clickSlot
-import quoi.utils.skyblock.player.container.menuSettings
 import quoi.utils.skyblock.player.container.task.ContainerTaskResult
 import quoi.utils.skyblock.player.container.task.containerTask
+import quoi.api.skyblock.Pet as SkyblockPet
 
 /**
  * modified OdinFabric (BSD 3-Clause)
@@ -38,12 +39,12 @@ object PetKeybinds : Module(
     name = "Pet Keybinds",
     desc = "Keybinds for the pets menu."
 ) {
+    private val containerSettings = ContainerSettings(this)
     private val unequipKeybind by keybind("Unequip", desc = "Unequips the current pet.")
     private val nextPageKeybind by keybind("Next page", desc = "Goes to the next page.")
     private val previousPageKeybind by keybind("Previous page", desc = "Goes to the previous page.")
     private val noUnequip by switch("Disable unequip", desc = "Prevents using a pets keybind to unequip a pet. Does not prevent unequip keybind or normal clicking.")
     private val closeIfAlreadyEquipped by switch("Close if already equipped", desc = "If the pet is already equipped, closes the Pets menu instead.")
-    private val fastMode by switch("Fast mode", desc = "Blocks movement and input only while the Pets menu data is being read.")
 
     private val advanced by text("Keybinds")
     private val petKeys = listOf(
@@ -55,10 +56,7 @@ object PetKeybinds : Module(
         KeybindComponent("Pet $i", key, "Pet $i on the list.").childOf(::advanced).value
     }
 
-    private val petsRegex = Regex(
-        """^(?:\((\d+)/(\d+)\) )?Pets(?: \((\d+)/(\d+)\))?$""",
-        RegexOption.IGNORE_CASE,
-    )
+    private val petsRegex = Regex("""^(?:\((\d+)/(\d+)\) )?Pets(?: \((\d+)/(\d+)\))?$""", RegexOption.IGNORE_CASE)
 
     val petMap by MapSetting("PetKeys map", mutableMapOf<String, String>())
 
@@ -68,6 +66,7 @@ object PetKeybinds : Module(
     const val GET_ID = 69
 
     init {
+        val commandListener = object : EventListener {}
         val petCommand = command.sub("petkeybinds").description("Pet Keybinds module settings.")
 
         petCommand.sub("clear") {
@@ -81,7 +80,7 @@ object PetKeybinds : Module(
         }.description("Shows the pet list.")
 
         petCommand.sub("get") {
-            scope.launch {
+            commandListener.asyncScope.launch {
                 petsCache = getPets()
                 if (petsCache.isEmpty()) return@launch
                 modMessage(petsCache.asPet().toClickable("get"), GET_ID)
@@ -104,11 +103,10 @@ object PetKeybinds : Module(
             if (uuid in petMap) return@sub modMessage("§cThis pet is already in the list!")
 
             petMap[uuid] = name.string
-//            modMessage("&aAdded &r$name&a to the pet list in position ${petMap.keys.indexOf(uuid) + 1}!")
             Config.save()
             when (source) {
                 "list" -> modMessage(petMap.asPet().toClickable("list"), LIST_ID)
-                "get"  -> modMessage(petsCache.asPet().toClickable("get"), GET_ID)
+                "get" -> modMessage(petsCache.asPet().toClickable("get"), GET_ID)
             }
         }
 
@@ -116,11 +114,10 @@ object PetKeybinds : Module(
             if (uuid !in petMap) return@sub modMessage("§cThis pet is not in the list!")
 
             petMap.remove(uuid)
-//            modMessage("&aRemoved &r$name&a pet from the pet list!")
             Config.save()
             when (source) {
                 "list" -> modMessage(petMap.asPet().toClickable("list"), LIST_ID)
-                "get"  -> modMessage(petsCache.asPet().toClickable("get"), GET_ID)
+                "get" -> modMessage(petsCache.asPet().toClickable("get"), GET_ID)
             }
         }
 
@@ -184,13 +181,11 @@ object PetKeybinds : Module(
                 val petIndex = petKeys.indexOfFirst { it.key == keyCode }.takeIf { it != -1 } ?: return false
                 petMap.entries.elementAtOrNull(petIndex)?.let { (uuid, _) ->
                     screen.menu.slots.subList(10, 43).indexOfFirst { it?.item?.skyblockUuid == uuid }
-                }?.takeIf { it != -1 }?.plus(10)
-                    ?: return false//.also { modMessage("§cCouldn't find matching pet or there is no pet in that position.") }
+                }?.takeIf { it != -1 }?.plus(10) ?: return false
             }
         }
 
         if (screen.menu.slots[slot].item.loreString?.contains("Click to despawn!") == true && unequipKeybind.key != keyCode) {
-//            modMessage("§cThat pet is already equipped!")
             if (closeIfAlreadyEquipped) slot = 49
             else if (noUnequip) return false
         }
@@ -203,14 +198,11 @@ object PetKeybinds : Module(
         var pets = emptyList<ItemStack>()
         val task = containerTask(
             name = "Read pets",
-            settings = menuSettings(fastMode = fastMode, showProgress = false),
+            settings = containerSettings,
         ) {
             openContainer(
                 "petsmenu",
-                Regex(
-                    """^(?:\(\d+/\d+\) )?Pets(?: \(\d+/\d+\))?$""",
-                    RegexOption.IGNORE_CASE,
-                ),
+                Regex("""^(?:\(\d+/\d+\) )?Pets(?: \(\d+/\d+\))?$""", RegexOption.IGNORE_CASE),
                 waitForItems = true,
                 timeout = timeout,
             )
@@ -220,11 +212,8 @@ object PetKeybinds : Module(
                     .filterIndexed { index, item -> index % 9 != 0 && index % 9 != 8 && !item.isEmpty }
                     .map(ItemStack::copy)
             }
-            closeContainer()
-
         }
 
-        if (mc.isSameThread) task.run() else mc.execute { task.run() }
         val result = task.await()
 
         if (result != ContainerTaskResult.Success) {

@@ -5,16 +5,16 @@ import quoi.QuoiMod.mc
 import quoi.annotations.Init
 import quoi.api.commands.QuoiCommand
 import quoi.utils.ChatUtils.modMessage
-import quoi.utils.StringUtils.noControlCodes
-import quoi.utils.skyblock.player.container.menuSettings
+import quoi.utils.skyblock.item.ItemUtils.cleanName
+import quoi.utils.skyblock.player.container.CONTAINER_MENU
+import quoi.utils.skyblock.player.container.IContainerSettings
 import quoi.utils.skyblock.player.container.task.ContainerManager
 import quoi.utils.skyblock.player.container.task.ContainerTaskResult
-import quoi.utils.skyblock.player.container.task.menu
 import quoi.utils.skyblock.player.container.task.containerTask
+import quoi.utils.skyblock.player.container.task.menu
 
 @Init
 object WardrobeUtils {
-
     init {
         QuoiCommand.command.sub("wardrobe") { slot: Int ->
             if (!equip(slot)) modMessage("&cA container action is already in progress.")
@@ -24,10 +24,8 @@ object WardrobeUtils {
     @JvmOverloads
     fun equip(
         slot: Int,
-        preventMove: Boolean = true,
-        blockInput: Boolean = false,
+        settings: IContainerSettings = CONTAINER_MENU,
         disableUnequip: Boolean = false,
-        fastMode: Boolean = false,
     ): Boolean {
         if (slot !in 1..9) {
             modMessage("&cInvalid wardrobe slot. Use &e/quoi wardrobe <1-9>&c.")
@@ -38,10 +36,7 @@ object WardrobeUtils {
         val targetSlot = slot + 35
         var state = WardrobeState.UNKNOWN
 
-        val newTask = containerTask(
-            name = "Wardrobe $slot",
-            settings = menuSettings(preventMovement = preventMove, blockInput = blockInput, fastMode = fastMode),
-        ) {
+        val newTask = containerTask(name = "Wardrobe $slot", settings = settings) {
             openContainer("wardrobe", "(1/3) Armor Sets")
 
             action {
@@ -53,7 +48,6 @@ object WardrobeUtils {
 
             pickup(targetSlot.menu).unless { disableUnequip && it.wardrobeState() == WardrobeState.EQUIPPED }
             catchContainer("(1/3) Armor Sets")
-            closeContainer()
 
             onFinished { result ->
                 when (result) {
@@ -73,12 +67,11 @@ object WardrobeUtils {
     }
 
     private fun ItemStack.wardrobeState(): WardrobeState {
-        val name = hoverName.string.noControlCodes
         return when {
-            name.endsWith(": Empty") -> WardrobeState.EMPTY
-            name.endsWith(": Equipped") -> WardrobeState.EQUIPPED
-            name.endsWith(": Ready") -> WardrobeState.READY
-            name.endsWith(": Locked") -> WardrobeState.LOCKED
+            cleanName.endsWith(": Empty") -> WardrobeState.EMPTY
+            cleanName.endsWith(": Equipped") -> WardrobeState.EQUIPPED
+            cleanName.endsWith(": Ready") -> WardrobeState.READY
+            cleanName.endsWith(": Locked") -> WardrobeState.LOCKED
             else -> WardrobeState.UNKNOWN
         }
     }
