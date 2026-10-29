@@ -23,6 +23,8 @@ import quoi.utils.ChatUtils.prefix
 import quoi.utils.StringUtils.noControlCodes
 
 import quoi.utils.skyblock.player.EquipmentSwapper
+import quoi.utils.skyblock.player.container.CONTAINER_MENU
+import quoi.utils.skyblock.player.container.IContainerSettings
 import quoi.utils.skyblock.player.HotbarItem
 import quoi.utils.skyblock.player.HotbarPreset
 import quoi.utils.skyblock.player.HotbarSwapperUtils
@@ -49,6 +51,9 @@ object AutoHotbar : Module(
 ) {
     private val blockInput by switch("Block input", false, desc = "Blocks keyboard and mouse input during hotbar correction passes.")
     private val helmetTimeout by slider("Helmet timeout", 100, 20, 400, 20, desc = "Maximum client ticks to wait for each helmet equipment step when the server is slow.")
+    private val helmetMenu = object : IContainerSettings by CONTAINER_MENU {
+        override val blockInput get() = this@AutoHotbar.blockInput
+    }
     private val swapPassDelay by slider("Swap pass delay", 5, 0, 20, 1, desc = "Base delay in ticks before each hotbar correction pass.")
     private val passDelayRandomness by slider("Pass delay randomness", 3, 0, 20, 1, desc = "Adds 0 to this many random ticks to each correction pass delay.")
     private val clickDelay by slider("Click delay", 2, 0, 10, 1, desc = "Base delay in ticks after each hotbar swap click.")
@@ -274,7 +279,7 @@ object AutoHotbar : Module(
                 if (helmetId != null && helmetName != null) {
                     waitUntilNotInTerminal()
                     if (Dungeon.isDead) return@launch
-                    if (EquipmentSwapper.equip(helmetName, blockInput = blockInput, itemId = helmetId, timeout = helmetTimeout)) {
+                    if (EquipmentSwapper.equip(helmetName, helmetMenu, itemId = helmetId, timeout = helmetTimeout)) {
                         modMessage("&aQueued $helmetName equip.")
                     } else {
                         modMessage("&cCould not queue $helmetName equip. Another equipment swap may be in progress.")

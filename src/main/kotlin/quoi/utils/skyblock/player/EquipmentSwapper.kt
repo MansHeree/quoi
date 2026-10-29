@@ -8,7 +8,8 @@ import quoi.api.commands.internal.GreedyString
 import quoi.utils.ChatUtils.modMessage
 import quoi.utils.StringUtils.noControlCodes
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
-import quoi.utils.skyblock.player.container.menuSettings
+import quoi.utils.skyblock.player.container.CONTAINER_MENU
+import quoi.utils.skyblock.player.container.IContainerSettings
 import quoi.utils.skyblock.player.container.task.ContainerManager
 import quoi.utils.skyblock.player.container.task.ContainerTaskResult
 import quoi.utils.skyblock.player.container.task.containerTask
@@ -25,8 +26,7 @@ object EquipmentSwapper {
 
     fun equip(
         name: String,
-        blockInput: Boolean = false,
-        fastMode: Boolean = false,
+        settings: IContainerSettings = CONTAINER_MENU,
         itemId: String? = null,
         timeout: Int = 20,
     ): Boolean {
@@ -40,15 +40,11 @@ object EquipmentSwapper {
 
         if ((36..39).any { matches(player.inventory.getItem(it)) }) return true
 
-        val newTask = containerTask(
-            name = "Equipment",
-            settings = menuSettings(blockInput = blockInput, fastMode = fastMode),
-        ) {
+        val newTask = containerTask(name = "Equipment", settings = settings) {
             openContainer("stats", "Stats & Equipment", timeout = timeout)
 
             quickMove(item(matches).inv, timeout = timeout, failureMessage = "Could not find $name in your inventory.")
             catchContainer("Stats & Equipment")
-            closeContainer()
 
             onFinished { result ->
                 if (result is ContainerTaskResult.Failure) modMessage("&c${result.message}.")

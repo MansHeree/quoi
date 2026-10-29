@@ -39,6 +39,8 @@ import quoi.utils.render.drawText
 import kotlin.math.cos
 import kotlin.math.sin
 import quoi.utils.skyblock.player.RotationAnimation
+import quoi.utils.skyblock.player.container.CONTAINER_MENU
+import quoi.utils.skyblock.player.container.IContainerSettings
 
 
 /**
@@ -789,7 +791,7 @@ abstract class MovementRecorder(
         }
         if (phasePending && !leverLoadoutDone && leverLoadout > 0 && !ContainerManager.active) {
             leverLoadoutDone = true
-            if (LoadoutSwapper.equip(leverLoadout, preventMove = true, blockInput = false, fastMode = true)) hotbarPending = leverHotbar.isNotBlank()
+            if (LoadoutSwapper.equip(leverLoadout, LEVER_LOADOUT_MENU)) hotbarPending = leverHotbar.isNotBlank()
         }
         // Never move off while the loadout or hotbar swap is still running, even if the phase already started.
         val busy = swapBusy()
@@ -1174,7 +1176,7 @@ abstract class MovementRecorder(
             } else modMessage("Debug: no command recorded at this loadout mark.")
             return false
         }
-        if (leverLoadout <= 0 || !LoadoutSwapper.equip(leverLoadout, preventMove = true, blockInput = false, fastMode = true)) return false
+        if (leverLoadout <= 0 || !LoadoutSwapper.equip(leverLoadout, LEVER_LOADOUT_MENU)) return false
         hotbarPending = leverHotbar.isNotBlank()
         modMessage("Swapping to loadout $leverLoadout; route holds until it's done.")
         return true
@@ -1225,7 +1227,7 @@ abstract class MovementRecorder(
             leapTarget = candidates.single().name
             leapBaseline = LeapManager.lastLeap
             leapSent = true
-            LeapManager.leap(leapTarget!!, blockInput = true, swapBack = true)
+            LeapManager.leap(leapTarget!!, ROUTE_LEAP_MENU, swapBack = true)
             logger.info("[$name] leap-request tick=${marker.tick} role=${marker.role} target=$leapTarget")
             return
         }
@@ -1366,4 +1368,15 @@ abstract class MovementRecorder(
     }
 
     override fun onDisable() { finish("module disabled") }
+}
+
+/** Lever loadout swaps mid-route: no click delay, movement held, input left alone. */
+private val LEVER_LOADOUT_MENU = object : IContainerSettings {
+    override val invWalk = false
+    override val blockInput = false
+}
+
+/** Route leaps: normal menu click delay with keyboard and mouse blocked so the route isn't disturbed. */
+private val ROUTE_LEAP_MENU = object : IContainerSettings by CONTAINER_MENU {
+    override val blockInput = true
 }
