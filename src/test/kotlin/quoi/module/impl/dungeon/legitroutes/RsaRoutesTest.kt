@@ -20,8 +20,8 @@ class RsaRoutesTest {
         val nodes = RsaRoutes.parse(json).getValue("Test")
         assertEquals(listOf("etherwarp", "break", "use"), nodes.map { it.type })
         assertEquals(15.5, nodes[0].pos.x); assertEquals(6.5, nodes[0].pos.z)
-        // the target is pushed just inside the block that was clicked
-        assertTrue(nodes[0].target!!.y < 59.0)
+        // RSA's target point is kept exactly
+        assertEquals(59.0, nodes[0].target!!.y)
         assertEquals(BlockPos(17, 69, 17), nodes[1].blocks.first())
         assertEquals(1, nodes[2].awaitSecrets)
     }
@@ -38,6 +38,8 @@ class RsaRoutesTest {
         assertTrue(ew.pitch > 0f) // looking down at a block 10 below
         val use = c.rings.first { it.action == "use" }
         assertEquals("HYPERION", use.item)
+        assertEquals(true, use.aimAtTarget)
+        assertEquals(use.y - 1.0, use.ty, 1e-9) // one block along the looking-down direction
         assertEquals(90f, use.pitch, 0.01f)
         assertTrue(c.rings.all { it.valid() && it.routeSlot == 2 && it.context == "room:Test" })
     }

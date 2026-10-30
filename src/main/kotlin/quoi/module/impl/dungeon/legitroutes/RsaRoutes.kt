@@ -73,8 +73,9 @@ object RsaRoutes {
                 val base = Node(i, r["type"]?.asString ?: return@mapIndexedNotNull null, pos, r["radius"]?.asDouble ?: 0.5,
                     r["start"]?.asBoolean == true, awaitSecrets = r.getAsJsonObject("awaits")?.get("awaitSecrets")?.asInt ?: 0)
                 when (base.type) {
-                    "etherwarp" -> vec(r["localTarget"])?.let { base.copy(target = into(eye(pos, true), it)) }
-                    "boom" -> vec(r["target"])?.let { base.copy(target = into(eye(pos, false), it)) }
+                    // RSA's own points, unchanged: warps and booms aim straight at them
+                    "etherwarp" -> vec(r["localTarget"])?.let { base.copy(target = it) }
+                    "boom" -> vec(r["target"])?.let { base.copy(target = it) }
                     "break" -> base.copy(blocks = r.getAsJsonArray("blocks")?.map { b ->
                         val o = b.asJsonObject
                         BlockPos(o["x"].asDouble.toInt() + 15, o["y"].asDouble.toInt(), o["z"].asDouble.toInt() + 15)
@@ -90,15 +91,6 @@ object RsaRoutes {
 
     fun eye(pos: Vec3, sneak: Boolean) = Vec3(pos.x, pos.y + if (sneak) 1.27 else 1.62, pos.z)
 
-    /**
-     * A point inside the block that was clicked: just past the surface along the look, then a third of the way to the
-     * block's centre, so aiming at it from a slightly different spot still hits this block and not its neighbour.
-     */
-    private fun into(from: Vec3, surface: Vec3): Vec3 {
-        val inside = surface.add(surface.subtract(from).normalize().scale(0.01))
-        val center = Vec3.atCenterOf(BlockPos.containing(inside))
-        return inside.add(center.subtract(inside).scale(0.3))
-    }
 
     fun look(yaw: Float, pitch: Float): Vec3 {
         val y = Math.toRadians(yaw.toDouble()); val p = Math.toRadians(pitch.toDouble())
@@ -160,9 +152,12 @@ object RsaRoutes {
                         else -> "use"
                     }
                     if (action == "etherwarp") { skipped++; continue } // no target block to check against
-                    out += RouteRing(name(n.index), context, action, p.x, p.y, p.z, yaw, pitch, r,
+                    // The look is kept as a point one block along RSA's direction: it turns with the room like
+                    // every other point, so the in-game aim is RSA's direction rotated for this copy of the room.
+                    val along = p.add(d)
+                    out += RouteRing(name(n.index), context, action, p.x, p.y, p.z, yaw, pitch, r, along.x, along.y, along.z,
                         item = n.item.takeIf { action == "use" }, route = slot,
-                        awaitSecrets = n.awaitSecrets.takeIf { it > 0 })
+                        awaitSecrets = n.awaitSecrets.takeIf { it > 0 }, aimAtTarget = true)
                 }
                 "break" -> {
                     val eye = eye(p, false)
