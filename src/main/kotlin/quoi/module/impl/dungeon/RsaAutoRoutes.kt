@@ -53,7 +53,12 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private val addBlockKey by keybind("Add/remove break block", Keybinds.KEY_SEMICOLON, "Look at a block while in a break ring to add or remove it.")
         .onPress { if (mc.screen == null) addOrRemoveBlock() }
 
+    private val source by selector("Routes", "Ashfall", listOf("Ashfall", "RSA"),
+        desc = "Ashfall: config/quoi!/ashfall_routes.json (Ashfall's Main.json, run in its order with its recorded angles). RSA: config/quoi!/rsa_routes.json (editable with /rsa add).")
+        .onValueChanged { _, _ -> reload() }
     val file = File(configPath, "rsa_routes.json")
+    val ashfallFile = File(configPath, "ashfall_routes.json")
+    private val ashfall get() = source.selected == "Ashfall"
     private var data: MutableMap<String, MutableList<RsaNode>> = load()
     private val redo = mutableMapOf<String, MutableList<RsaNode>>()
 
@@ -95,16 +100,22 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private var boomAt = -100
     private var barSince = 0
     private var clickedAt = -100
+    private var lastBatTick = -1000
+    private var awaitSince = 0
 
     private fun trace(msg: String) = logger.info("[RsaRoutes] t=$tick $msg")
 
     // ---------------- data
 
-    private fun load(): MutableMap<String, MutableList<RsaNode>> =
-        if (!file.isFile) linkedMapOf() else runCatching { RsaNode.readAll(file.readText()) }
-            .onFailure { logger.error("[RsaRoutes] could not read ${file.name}", it) }.getOrDefault(linkedMapOf())
+    private fun load(): MutableMap<String, MutableList<RsaNode>> {
+        val f = if (ashfall) ashfallFile else file
+        if (!f.isFile) return linkedMapOf()
+        return runCatching { if (ashfall) RsaNode.readAshfall(f.readText()) else RsaNode.readAll(f.readText()) }
+            .onFailure { logger.error("[RsaRoutes] could not read ${f.name}", it) }.getOrDefault(linkedMapOf())
+    }
 
     private fun save() {
+        if (ashfall) return modMessage("Editing writes RSA's format: switch Routes to RSA first.")
         runCatching {
             if (file.exists()) file.copyTo(File(File(configPath, "rsa_routes_backups").apply { mkdirs() }, "${System.currentTimeMillis()}.json"))
             file.writeText(RsaNode.writeAll(data))
@@ -121,7 +132,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         if (frameRoom != room.name || frame?.cx != f.cx || frame?.cz != f.cz || frame?.turn != f.turn) {
             frameRoom = room.name; frame = f
             nodes = data[room.name].orEmpty()
-            nodes.forEach { it.calculate(f) }
+            nodes.forEach { it.calculate(f, room) }
             clickedSecrets.clear(); minedBars.clear(); clearedAt.clear(); secretTarget = null; barBlock = null; boomBlock = null
             stopAction("room changed")
         }
@@ -158,7 +169,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         on<WorldEvent.Change> { frameRoom = null; stopAction("world changed") }
         on<DungeonEvent.Secret.Interact> { realNode?.awaits?.let { it.collected++ } }
         on<DungeonEvent.Secret.Item> { realNode?.awaits?.let { it.collected++ } }
-        on<DungeonEvent.Secret.Bat> { realNode?.awaits?.let { it.collected++ } }
+        on<DungeonEvent.Secret.Bat> { realNode?.awaits?.let { it.collected++ }; lastBatTick = tick }
         on<PacketEvent.ReceivedPost, ClientboundPlayerPositionPacket> { if (teleportFrom != null) teleportWait = 0 }
         // RSA's trigger: a click restarts the rings you're in and skips their waits
         on<MouseEvent.Click> {
@@ -186,7 +197,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
 
     // ---------------- running
 
-    private fun wantsSneak(n: RsaNode) = when (n.type) { RsaType.AOTV -> false; RsaType.USE -> n.sneak; else -> true }
+    private fun wantsSneak(n: RsaNode) = when (n.type) { RsaType.AOTV -> false; RsaType.USE -> n.sneak; RsaType.LOOK -> false; else -> true }
 
     private fun onTick() {
         tick++
@@ -204,7 +215,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         }
 
         list.forEach { it.update(pos, tick) }
-        realNode = list.filter { it.inNode(pos) && !it.triggered }.maxByOrNull { it.type.priority }
+        realNode = list.filter { it.inNode(pos) && !it.triggered }.maxByOrNull { it.runPriority }
 
         current?.let { node ->
             // left the ring (and not mining down through it): the action no longer applies
@@ -213,13 +224,22 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             return
         }
 
-        val next = list.filter { it.inNode(pos) && !it.triggered }.maxByOrNull { it.type.priority }
+        val next = list.filter { it.inNode(pos) && !it.triggered }.maxByOrNull { it.runPriority }
         if (next == null) { inNode = null; return }
-        if (inNode !== next) { inNode = next; next.awaits?.onEnter() }
+        if (inNode !== next) { inNode = next; next.awaits?.onEnter(); awaitSince = tick }
         // RSA's secret aura works the whole route: open any secret in reach before moving on
         grabSecret()
-        if (secretTarget != null) return
-        if (next.shouldAwait()) return
+        if (secretTarget != null) { awaitSince = tick; return }
+        if (next.shouldAwait()) {
+            // nothing left to grab here for a second (taken already, or out of reach): don't stand here
+            val a = next.awaits
+            if (a != null && a.secrets > a.collected && tick - awaitSince > 20) {
+                modMessage("RSA Routes: no secret in reach for ${name(next)}; carrying on.")
+                trace("await secrets skipped at ${name(next)} (${a.collected}/${a.secrets})")
+                a.collected = a.secrets
+            }
+            return
+        }
         barBlock = null
         startNode(next)
         runNode(next)
@@ -364,6 +384,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             return
         }
         aim = RsaEther.angles(point.x - e.x, point.y - e.y, point.z - e.z)
+        if (secretTicks % 20 == 19) trace("secret: waiting on ${target.toShortString()} turned=$turned shift=${p.lastSentInput.shift} pose=${p.pose} eye=${fmt(e)} aim=$aim sent=${p.yRotLast}/${p.xRotLast} hit=${(p.pick(p.blockInteractionRange(), 1f, false) as? BlockHitResult)?.blockPos}")
         if (!turned || p.lastSentInput.shift) return
         val (yaw, pitch) = aim!!
         p.rotate(yaw, pitch)
@@ -403,6 +424,14 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         }
         if (resyncStep == 2) resyncStep = 0
 
+        when (n.type) {
+            // Ashfall: wait N ticks (a "waitsecret" is a wait whose secrets are counted as awaits before it starts)
+            RsaType.WAIT -> { if (actionTicks >= n.ticks) done("waited"); return }
+            // Ashfall: wait until the bat dies (the Hyperion before it should get it), at most 3 s
+            RsaType.WAIT_BAT -> { if (lastBatTick >= n.lastTick || actionTicks > 60) done(if (actionTicks > 60) "no bat death" else "bat dead"); return }
+            else -> {}
+        }
+
         // item first, like RSA's reserveSwap
         val item = itemFor(n)
         if (item != null && !holding(item)) {
@@ -440,7 +469,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
 
         // sneak state the server knows about (RSA: lastSentInput; for warps the crouch must have settled)
         val sneak = wantsSneak(n)
-        if (player.lastSentInput.shift != sneak) return
+        if (n.type != RsaType.LOOK && player.lastSentInput.shift != sneak) return
         if (n.type == RsaType.ETHERWARP && crouched < 2) return
 
         val want = angles(n) ?: run { done("no aim"); return }
@@ -476,7 +505,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 trace("boom ${name(n)} target=$target crosshair=${hit?.blockPos}")
                 done("boomed")
             }
-            RsaType.BREAK -> {}
+            RsaType.LOOK -> done("looked")
+            else -> {}
         }
     }
 
@@ -510,9 +540,25 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             trace("mine $next")
         }
         val block = mineBlock!!
-        val point = reachablePoint(block, e) ?: shapeCentre(block)
+        val point = reachablePoint(block, e)
+        if (point == null) {
+            // hidden: mine what's in the way first (grass on top, a block in front), if the breaker can
+            val p = mc.player!!
+            val hit = level.clip(net.minecraft.world.level.ClipContext(e, shapeCentre(block), net.minecraft.world.level.ClipContext.Block.OUTLINE,
+                net.minecraft.world.level.ClipContext.Fluid.NONE, p))
+            val blocker = hit.blockPos.immutable()
+            if (hit.type == HitResult.Type.BLOCK && blocker != block && faceDistance(blocker, e) <= 4.5 && canInstantMine(level.getBlockState(blocker))) {
+                trace("mine ${level.getBlockState(blocker).block.name.string} at ${blocker.toShortString()} first (in front of $block)")
+                mineQueue.add(0, block)
+                mineBlock = blocker; mineTicks = 0; turned = false; motion = null; limiter = null
+                return
+            }
+            trace("mine skip $block (can't be reached from here)")
+            mineBlock = null
+            return
+        }
         aim = RsaEther.angles(point.x - e.x, point.y - e.y, point.z - e.z)
-        if (++mineTicks > 40) { trace("mine skip $block (not reachable)"); mineBlock = null; return }
+        if (++mineTicks > 40) { trace("mine skip $block (didn't break)"); mineBlock = null; return }
     }
 
     /** Called before Minecraft handles the attack key: hold it while the crosshair is on the block being mined. */
@@ -542,12 +588,20 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         val level = mc.level ?: return null
         val p = mc.player ?: return null
         val reach = p.blockInteractionRange()
-        fun hits(pt: Vec3): Boolean {
-            if (eye.distanceTo(pt) > reach) return false
-            val end = eye.add(pt.subtract(eye).normalize().scale(reach))
-            val hit = level.clip(net.minecraft.world.level.ClipContext(eye, end, net.minecraft.world.level.ClipContext.Block.OUTLINE,
+        fun ray(dir: Vec3): Boolean {
+            val hit = level.clip(net.minecraft.world.level.ClipContext(eye, eye.add(dir.scale(reach)), net.minecraft.world.level.ClipContext.Block.OUTLINE,
                 net.minecraft.world.level.ClipContext.Fluid.NONE, p))
             return hit.type == HitResult.Type.BLOCK && hit.blockPos == block
+        }
+        // in view with a margin: looks a little up, down, left and right of it land on the block too, so a line
+        // that just grazes a corner (exact diagonals) doesn't count
+        fun hits(pt: Vec3): Boolean {
+            if (eye.distanceTo(pt) > reach) return false
+            val dir = pt.subtract(eye).normalize()
+            val side = dir.cross(Vec3(0.0, 1.0, 0.0)).let { if (it.lengthSqr() < 1e-6) Vec3(1.0, 0.0, 0.0) else it.normalize() }
+            val up = side.cross(dir).normalize()
+            val m = 0.004
+            return ray(dir) && listOf(up, up.scale(-1.0), side, side.scale(-1.0)).all { ray(dir.add(it.scale(m)).normalize()) }
         }
         val centre = shapeCentre(block)
         if (hits(centre)) return centre
@@ -568,6 +622,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
 
     private fun angles(n: RsaNode): Pair<Float, Float>? {
         val p = mc.player ?: return null
+        n.realYaw?.let { yaw -> return yaw to n.fixedPitch!! }
         return when (n.type) {
             // EtherwarpNode: from your feet + the crouched eye straight at the target point
             RsaType.ETHERWARP -> n.realTarget?.let { t -> RsaEther.angles(t.x - p.x, t.y - (p.y + RsaEther.SNEAK_EYE_HEIGHT), t.z - p.z) }
@@ -580,6 +635,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 val c = shapeCentre(BlockPos.containing(t)); RsaEther.angles(c.x - p.x, c.y - (p.y + RsaEther.SNEAK_EYE_HEIGHT), c.z - p.z)
             }
             RsaType.BREAK -> aim
+            else -> null
         }
     }
 
@@ -610,7 +666,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         RsaType.BOOM -> listOf("INFINITE_SUPERBOOM_TNT", "SUPERBOOM_TNT")
         RsaType.BREAK -> listOf("DUNGEONBREAKER")
         RsaType.BAT -> listOf("HYPERION", "ASTRAEA", "SCYLLA", "VALKYRIE", "NECRON_BLADE", "minecraft:allium")
-        RsaType.USE -> n.itemID?.let { listOf(it) }
+        RsaType.USE -> n.itemID?.let { if (it == "ENDER_PEARL") listOf(it, "minecraft:ender_pearl") else listOf(it) }
+        else -> null
     }
 
     private fun matches(item: List<String>, id: String?) = id != null && item.any { it.equals(id, true) }
@@ -631,6 +688,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private fun roomName() = Dungeon.currentRoom?.name
 
     private fun addNode(typeName: String, secrets: Int, click: Boolean, start: Boolean, raytrace: Boolean, sneak: Boolean) {
+        if (ashfall) return modMessage("Editing writes RSA's format: switch Routes to RSA first.")
         val type = RsaType.of(typeName) ?: return modMessage("Node types: ew, aotv, use, bat, boom, break")
         roomNodes()
         val f = frame ?: return modMessage("Enter a scanned dungeon room first.")
@@ -659,8 +717,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             }
             RsaType.BAT -> RsaNode(type, local, start = start, awaits = awaits, yaw = 0f, pitch = 90f)
             RsaType.BREAK -> RsaNode(type, local, start = start, awaits = awaits)
+            else -> return modMessage("Node types: ew, aotv, use, bat, boom, break")
         }
-        node.calculate(f)
+        node.calculate(f, Dungeon.currentRoom!!)
         data.getOrPut(room) { mutableListOf() }.add(node)
         nodes = data[room]!!
         save()
@@ -677,7 +736,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         val existing = node.blocks.firstOrNull { it.distanceToSqr(rel) < 1e-6 }
         if (existing != null) { node.blocks.remove(existing); modMessage("Removed ${hit.blockPos.toShortString()} from the break ring.") }
         else { node.blocks.add(rel); modMessage("Added ${hit.blockPos.toShortString()} to the break ring.") }
-        node.calculate(f)
+        node.calculate(f, Dungeon.currentRoom!!)
         save()
     }
 
@@ -701,7 +760,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private fun redoNode() {
         val room = roomName() ?: return
         val node = redo[room]?.removeLastOrNull() ?: return modMessage("Nothing to redo.")
-        frame?.let { node.calculate(it) }
+        frame?.let { node.calculate(it, Dungeon.currentRoom!!) }
         data.getOrPut(room) { mutableListOf() }.add(node)
         save(); modMessage("Redid ${node.type.id} ring.")
     }
@@ -726,7 +785,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
 
     private fun colour(n: RsaNode) = if (n.start) Colour.GREEN else when (n.type) {
         RsaType.ETHERWARP -> Colour.CYAN; RsaType.BREAK -> Colour.YELLOW; RsaType.BOOM -> Colour.RED
-        RsaType.BAT -> Colour.BLUE; RsaType.AOTV -> Colour.MAGENTA; RsaType.USE -> Colour.WHITE
+        RsaType.BAT -> Colour.BLUE; RsaType.AOTV -> Colour.MAGENTA; RsaType.USE -> Colour.WHITE; else -> Colour.ORANGE
     }
 
     private fun render(ctx: net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext) {
