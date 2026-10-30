@@ -21,8 +21,10 @@ enum class RsaType(val id: String, val priority: Int) {
 class RsaAwaits(val secrets: Int = 0, val click: Boolean = false, val ewRaytrace: Boolean = false) {
     @Transient var collected = 0
     @Transient var clicked = false
+    /** Waited long enough for the line to clear; warp anyway. */
+    @Transient var raytraceGaveUp = false
     val any get() = secrets > 0 || click || ewRaytrace
-    fun onEnter() { clicked = false }
+    fun onEnter() { clicked = false; raytraceGaveUp = false }
     fun reset() { collected = 0 }
     fun write(json: JsonObject) {
         if (secrets > 0) json.addProperty("awaitSecrets", secrets)
@@ -91,10 +93,12 @@ class RsaNode(
         val t = realTarget ?: return true
         val eye = realPos.add(0.0, RsaEther.SNEAK_EYE_HEIGHT, 0.0)
         realYaw?.let { yaw ->
-            // Ashfall: the recorded look itself should land on the target block
+            // Ashfall: the recorded look lands on the target block, or at least its middle is in clear view
             val y = Math.toRadians(yaw.toDouble()); val p = Math.toRadians(fixedPitch!!.toDouble())
             val dir = Vec3(-kotlin.math.sin(y) * kotlin.math.cos(p), -kotlin.math.sin(p), kotlin.math.cos(y) * kotlin.math.cos(p))
-            return RsaEther.traverse(eye, eye.add(dir.scale(61.0))).first == BlockPos.containing(t)
+            val block = BlockPos.containing(t)
+            return RsaEther.traverse(eye, eye.add(dir.scale(61.0))).first == block ||
+                RsaEther.traverse(eye, eye.add(t.subtract(eye).normalize().scale(61.0))).first == block
         }
         val look = t.subtract(eye).normalize()
         val (landed, _) = RsaEther.traverse(eye, eye.add(look.scale(61.0)))
@@ -105,7 +109,7 @@ class RsaNode(
         val a = awaits ?: return false
         if (a.secrets > 0 && a.collected < a.secrets) return true
         if (a.click && !a.clicked) return true
-        if (a.ewRaytrace && type == RsaType.ETHERWARP && !ewLinesUp()) return true
+        if (a.ewRaytrace && !a.raytraceGaveUp && type == RsaType.ETHERWARP && !ewLinesUp()) return true
         return false
     }
 
@@ -180,7 +184,9 @@ class RsaNode(
                     val a = ring.getAsJsonObject("action") ?: continue
                     val o = order++
                     val node = when (a["type"]?.asString) {
+                        // los: the line goes through something a boom or dig just before opens; wait for it to clear
                         "warp" -> RsaNode(RsaType.ETHERWARP, pos, start = start, ashfall = true, order = o,
+                            awaits = if (a["los"]?.asBoolean == true) RsaAwaits(ewRaytrace = true) else null,
                             localTarget = a.getAsJsonArray("target")?.firstOrNull()?.let(::block),
                             fixedYaw = a["yaw"].asFloat, fixedPitch = a["pitch"].asFloat)
                         "use" -> {
