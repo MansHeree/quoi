@@ -91,18 +91,18 @@ class RsaNode(
     /** AwaitEWRaytrace: from the ring's centre, the warp at the target really lands on the target block. */
     fun ewLinesUp(): Boolean {
         val t = realTarget ?: return true
-        val eye = realPos.add(0.0, RsaEther.SNEAK_EYE_HEIGHT, 0.0)
+        val eye = realPos.add(0.0, RsaEther.warpEye, 0.0)
         realYaw?.let { yaw ->
             // Ashfall: the recorded look lands on the target block, or at least its middle is in clear view
             val y = Math.toRadians(yaw.toDouble()); val p = Math.toRadians(fixedPitch!!.toDouble())
             val dir = Vec3(-kotlin.math.sin(y) * kotlin.math.cos(p), -kotlin.math.sin(p), kotlin.math.cos(y) * kotlin.math.cos(p))
-            val block = BlockPos.containing(t)
+            val block = RsaEther.standBlock(BlockPos.containing(t))
             return RsaEther.traverse(eye, eye.add(dir.scale(61.0))).first == block ||
                 RsaEther.traverse(eye, eye.add(t.subtract(eye).normalize().scale(61.0))).first == block
         }
         val look = t.subtract(eye).normalize()
         val (landed, _) = RsaEther.traverse(eye, eye.add(look.scale(61.0)))
-        return landed == RsaEther.landingBlock(eye, t)
+        return landed == RsaEther.standBlock(RsaEther.landingBlock(eye, t))
     }
 
     fun shouldAwait(): Boolean {

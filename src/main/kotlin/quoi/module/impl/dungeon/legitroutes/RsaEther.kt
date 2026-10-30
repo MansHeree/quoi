@@ -14,6 +14,8 @@ import kotlin.math.sign
  */
 object RsaEther {
     const val SNEAK_EYE_HEIGHT = 1.27
+    /** The crouched eye height the server finds etherwarps from: 1.27 on modern servers, 1.54 on Hypixel's old crouch. */
+    @JvmStatic var warpEye = SNEAK_EYE_HEIGHT
     const val STAND_EYE_HEIGHT = 1.6200000047683716
     const val EPSILON = 0.001f.toDouble()
 
@@ -89,6 +91,12 @@ object RsaEther {
         }
         return null
     }
+
+    /** A fence, wall or gate: you stand on top of it, half a block above its block, and traverse reports the block above. */
+    fun isTall(pos: BlockPos) = tall(block(pos))
+
+    /** The block [traverse] reports for a warp onto [b]: the one above a fence, wall or gate, else [b] itself. */
+    fun standBlock(b: BlockPos) = if (tall(block(b))) b.above() else b
 
     /** Where RSA says an etherwarp at [target] from [eye] lands: the block a hair past the point along the look. */
     fun landingBlock(eye: Vec3, target: Vec3): BlockPos =
