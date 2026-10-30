@@ -12,7 +12,7 @@ import kotlin.math.sign
  * block, and anything not on the pass-through list counts as a full block (stairs, slabs and all). Fences, walls
  * and gates count one block higher. The landing needs the two blocks above it free.
  */
-internal object RsaEther {
+object RsaEther {
     const val SNEAK_EYE_HEIGHT = 1.27
     const val STAND_EYE_HEIGHT = 1.6200000047683716
     const val EPSILON = 0.001f.toDouble()
@@ -63,6 +63,31 @@ internal object RsaEther {
             cur[i] += step[i]
         }
         return null to false
+    }
+
+    /** RSA rayTraceBlock: the point where a look from [eye] first enters a block that isn't passable (for placing warps). */
+    fun rayTraceBlock(maxDistance: Int, yaw: Float, pitch: Float, eye: Vec3): Vec3? {
+        fun round14(v: Double) = Math.round(v * 1e14) / 1e14
+        val ry = Math.toRadians(round14(yaw.toDouble())); val rp = Math.toRadians(round14(pitch.toDouble()))
+        val cp = kotlin.math.cos(rp)
+        val dx = -cp * kotlin.math.sin(ry); val dy = -kotlin.math.sin(rp); val dz = cp * kotlin.math.cos(ry)
+        var x = floor(eye.x).toInt(); var y = floor(eye.y).toInt(); var z = floor(eye.z).toInt()
+        val sx = if (dx < 0) -1 else 1; val sy = if (dy < 0) -1 else 1; val sz = if (dz < 0) -1 else 1
+        val tdx = kotlin.math.abs(1.0 / dx); val tdy = kotlin.math.abs(1.0 / dy); val tdz = kotlin.math.abs(1.0 / dz)
+        var tmx = (if (dx < 0) eye.x - x else x + 1 - eye.x) * tdx
+        var tmy = (if (dy < 0) eye.y - y else y + 1 - eye.y) * tdy
+        var tmz = (if (dz < 0) eye.z - z else z + 1 - eye.z) * tdz
+        fun air(p: BlockPos) = Minecraft.getInstance().level?.takeIf { it.hasChunk(p.x shr 4, p.z shr 4) }?.let { passable(block(p)) } ?: true
+        if (!air(BlockPos(x, y, z))) return eye
+        repeat(maxDistance) {
+            val c = minOf(tmx, minOf(tmy, tmz))
+            val hx = Math.round((eye.x + dx * c) * 1e10) * 1e-10
+            val hy = Math.round((eye.y + dy * c) * 1e10) * 1e-10
+            val hz = Math.round((eye.z + dz * c) * 1e10) * 1e-10
+            if (tmx < tmy && tmx < tmz) { x += sx; tmx += tdx } else if (tmy < tmz) { y += sy; tmy += tdy } else { z += sz; tmz += tdz }
+            if (!air(BlockPos(x, y, z))) return Vec3(hx, hy, hz)
+        }
+        return null
     }
 
     /** Where RSA says an etherwarp at [target] from [eye] lands: the block a hair past the point along the look. */

@@ -27,6 +27,7 @@ public class MinecraftMixin {
     @Inject(method = "handleKeybinds", at = @At("HEAD"))
     private void quoi$routeAttackInput(CallbackInfo ci) {
         quoi.module.impl.dungeon.LegitRoutes.updateMiningInput();
+        quoi.module.impl.dungeon.RsaAutoRoutes.updateMiningInput();
     }
 
     @Unique

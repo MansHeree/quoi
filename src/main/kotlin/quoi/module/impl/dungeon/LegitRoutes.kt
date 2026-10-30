@@ -95,7 +95,8 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
     private val routeSelectionsFile = File(configPath, "legit_route_slots.json")
     private val routeSelections = ConfigSystem.load(routeSelectionsFile) { mutableMapOf<String, Int>() }
     private fun selectedRoute() = routeSelections[context()].takeIf { it in 1..2 } ?: 1
-    private fun roomRings() = rings.filter { it.context == context() && it.routeSlot == selectedRoute() }
+    // rings imported from RSA earlier stand aside while the RSA Routes module runs RSA's routes itself
+    private fun roomRings() = rings.filter { it.context == context() && it.routeSlot == selectedRoute() && (it.sphere != true || !RsaAutoRoutes.enabled) }
     private val gates = mutableMapOf<String, RouteRingGate>()
     private var activeRing: RouteRing? = null
     private var activeContext: String? = null
