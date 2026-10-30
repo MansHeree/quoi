@@ -90,8 +90,15 @@ object RsaRoutes {
 
     fun eye(pos: Vec3, sneak: Boolean) = Vec3(pos.x, pos.y + if (sneak) 1.27 else 1.62, pos.z)
 
-    /** A surface point moved a hair further along the look, so it falls inside the block that was clicked. */
-    private fun into(from: Vec3, surface: Vec3): Vec3 = surface.add(surface.subtract(from).normalize().scale(0.01))
+    /**
+     * A point inside the block that was clicked: just past the surface along the look, then a third of the way to the
+     * block's centre, so aiming at it from a slightly different spot still hits this block and not its neighbour.
+     */
+    private fun into(from: Vec3, surface: Vec3): Vec3 {
+        val inside = surface.add(surface.subtract(from).normalize().scale(0.01))
+        val center = Vec3.atCenterOf(BlockPos.containing(inside))
+        return inside.add(center.subtract(inside).scale(0.3))
+    }
 
     fun look(yaw: Float, pitch: Float): Vec3 {
         val y = Math.toRadians(yaw.toDouble()); val p = Math.toRadians(pitch.toDouble())
@@ -136,13 +143,13 @@ object RsaRoutes {
                     val t = n.target ?: continue
                     val (yaw, pitch) = angles(t.subtract(eye(p, true)))
                     out += RouteRing(name(n.index), context, "etherwarp", p.x, p.y, p.z, yaw, pitch, r, t.x, t.y, t.z,
-                        route = slot, awaitSecrets = n.awaitSecrets.takeIf { it > 0 }, isStart = n.start.takeIf { it })
+                        route = slot, awaitSecrets = n.awaitSecrets.takeIf { it > 0 }, aimAtTarget = true)
                 }
                 "boom" -> {
                     val t = n.target ?: continue
                     val (yaw, pitch) = angles(t.subtract(eye(p, false)))
                     out += RouteRing(name(n.index), context, "boom", p.x, p.y, p.z, yaw, pitch, r, t.x, t.y, t.z,
-                        route = slot, awaitSecrets = n.awaitSecrets.takeIf { it > 0 }, isStart = n.start.takeIf { it })
+                        route = slot, awaitSecrets = n.awaitSecrets.takeIf { it > 0 }, aimAtTarget = true)
                 }
                 "use", "aotv", "bat" -> {
                     val d = n.dir ?: continue
@@ -155,7 +162,7 @@ object RsaRoutes {
                     if (action == "etherwarp") { skipped++; continue } // no target block to check against
                     out += RouteRing(name(n.index), context, action, p.x, p.y, p.z, yaw, pitch, r,
                         item = n.item.takeIf { action == "use" }, route = slot,
-                        awaitSecrets = n.awaitSecrets.takeIf { it > 0 }, isStart = n.start.takeIf { it })
+                        awaitSecrets = n.awaitSecrets.takeIf { it > 0 })
                 }
                 "break" -> {
                     val eye = eye(p, false)
@@ -167,13 +174,35 @@ object RsaRoutes {
                         val c = Vec3.atCenterOf(b)
                         val (yaw, pitch) = if (below(p, b)) 0f to 90f else angles(c.subtract(eye))
                         out += RouteRing(name(n.index, j), context, "mine", p.x, p.y, p.z, yaw, pitch, r, c.x, c.y, c.z,
-                            route = slot, crouch = false, isStart = (n.start && j == 0).takeIf { it },
+                            route = slot, crouch = false, aimAtTarget = !below(p, b),
                             awaitSecrets = n.awaitSecrets.takeIf { it > 0 && j == 0 },
                             next = if (j < ordered.lastIndex) name(n.index, j + 1) else null)
                     }
                 }
             }
         }
-        return Conversion(out.filter { it.valid() }, dropped, skipped + out.count { !it.valid() })
+        return Conversion(order(out.filter { it.valid() }), dropped, skipped + out.count { !it.valid() })
+    }
+
+    /**
+     * Ties the rings into routes. Actions on the same spot run one after another (a boom then the etherwarp out),
+     * and only rings no etherwarp lands you in are starts: those are the ones you walk into.
+     */
+    private fun order(rings: List<RouteRing>): List<RouteRing> {
+        fun spot(r: RouteRing) = Triple(Math.round(r.x * 10), Math.round(r.y * 10), Math.round(r.z * 10))
+        // heads of each mining chain and single rings, in file order
+        val chained = rings.mapNotNull { it.next }.toSet()
+        val heads = rings.filter { it.name !in chained }
+        val tails = heads.associate { h -> h.name to generateSequence(h) { cur -> rings.firstOrNull { it.name == cur.next } }.last() }
+        val links = mutableMapOf<String, String>()
+        heads.zipWithNext().forEach { (a, b) -> if (spot(a) == spot(b)) links[tails.getValue(a.name).name] = b.name }
+        val linked = rings.map { r -> links[r.name]?.let { r.copy(next = it) } ?: r }
+        val children = linked.mapNotNull { it.next }.toSet()
+        // where each etherwarp puts you: on top of the block it targets
+        val landings = linked.filter { it.action == "etherwarp" }.map { Vec3(kotlin.math.floor(it.tx) + 0.5, kotlin.math.floor(it.ty) + 1.0, kotlin.math.floor(it.tz) + 0.5) }
+        return linked.map { r ->
+            val reached = landings.any { kotlin.math.abs(it.y - r.y) <= 1.0 && hypot(it.x - r.x, it.z - r.z) <= 1.0 }
+            r.copy(isStart = (r.name !in children && !reached).takeIf { it })
+        }
     }
 }

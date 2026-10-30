@@ -20,6 +20,8 @@ data class RouteRing(
     val mineWalkX: Double? = null,
     val mineWalkY: Double? = null,
     val mineWalkZ: Double? = null,
+    /** Aim from where you actually stand at the target, instead of the saved yaw/pitch (imported rings: you're never exactly at the centre). */
+    val aimAtTarget: Boolean? = null,
 ) {
     val walksWhileMining get() = action == "mine" && mineWalkX != null && mineWalkY != null && mineWalkZ != null
     val miningCrouched get() = action == "mine" && crouch == true
