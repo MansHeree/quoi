@@ -537,10 +537,15 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
             return (Math.toDegrees(atan2(dz,dx))-90).toFloat() to
                 if (ring.action == "walk") ring.pitch else (-Math.toDegrees(atan2(target.y-player.eyeY,hypot(dx,dz)))).toFloat()
         }
+        if (ring.aimAtTarget == true && ring.action in setOf("use","aotv")) {
+            // RSA's stored look direction, turned with the room (the target is a point one block along it).
+            val d = world(Vec3(ring.tx,ring.ty,ring.tz)).subtract(world(Vec3(ring.x,ring.y,ring.z)))
+            return (Math.toDegrees(atan2(-d.x,d.z))).toFloat() to (-Math.toDegrees(atan2(d.y,hypot(d.x,d.z)))).toFloat().coerceIn(-90f,90f)
+        }
         if (ring.aimAtTarget == true && ring.action in setOf("etherwarp","boom","mine")) {
-            // Eye height for the stance the action uses, so the aim doesn't move as sneak kicks in.
-            val eyeY = player.y + if (ring.action == "etherwarp") sneakEye else if (ring.wantsSneak) 1.27 else 1.62
-            val target = visiblePoint(ring, Vec3(player.x, eyeY, player.z))
+            // Straight at the route's point from your eye, like RSA: the eye height the server uses for the stance.
+            val eyeY = player.y + if (ring.action in setOf("etherwarp","boom")) sneakEye else if (ring.wantsSneak) 1.27 else 1.62
+            val target = world(Vec3(ring.tx,ring.ty,ring.tz))
             val dx = target.x-player.x; val dy = target.y-eyeY; val dz = target.z-player.z
             return (Math.toDegrees(atan2(-dx,dz))).toFloat() to (-Math.toDegrees(atan2(dy,hypot(dx,dz)))).toFloat().coerceIn(-90f,90f)
         }
@@ -548,40 +553,6 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
     }
     /** Finish the turn exactly on the aim point (it's already within half a degree). */
     private fun snapAim(ring: RouteRing) { val (yaw,pitch) = aim(ring); player.rotate(yaw,pitch) }
-    private var visibleCache: Triple<String, Vec3, Vec3>? = null
-    /**
-     * A point on the ring's target block that the crosshair actually reaches from [eye]: the saved point if it can,
-     * otherwise the closest point of the block that isn't hidden behind another block. Imported routes were made from
-     * a slightly different spot and eye height, so their exact point can be just out of view.
-     */
-    private fun visiblePoint(ring: RouteRing, eye: Vec3): Vec3 {
-        visibleCache?.let { (name, from, point) -> if (name == ring.name && from.distanceToSqr(eye) < 0.0025) return point }
-        val saved = world(Vec3(ring.tx,ring.ty,ring.tz))
-        val block = BlockPos.containing(saved)
-        val reach = if (ring.action == "etherwarp") 61.0 else player.blockInteractionRange()
-        fun hits(dir: Vec3): Boolean {
-            val hit = level.clip(net.minecraft.world.level.ClipContext(eye, eye.add(dir.scale(reach)),
-                net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, player))
-            return hit.type == HitResult.Type.BLOCK && hit.blockPos == block
-        }
-        // Visible with room to spare: the look a little up, down, left and right of it lands on the block too,
-        // so a turn that ends a hair off (or rounding along a long ray) still warps there.
-        fun visible(p: Vec3): Boolean {
-            if (eye.distanceTo(p) > reach) return false
-            val dir = p.subtract(eye).normalize()
-            val side = dir.cross(Vec3(0.0, 1.0, 0.0)).let { if (it.lengthSqr() < 1e-6) Vec3(1.0, 0.0, 0.0) else it.normalize() }
-            val up = side.cross(dir).normalize()
-            val m = 0.002 // about a tenth of a degree
-            return hits(dir) && listOf(up, up.scale(-1.0), side, side.scale(-1.0)).all { hits(dir.add(it.scale(m)).normalize()) }
-        }
-        val steps = listOf(0.1, 0.3, 0.5, 0.7, 0.9)
-        val grid = steps.flatMap { x -> steps.flatMap { y -> steps.map { z -> Vec3(block.x+x, block.y+y, block.z+z) } } }.sortedBy { it.distanceToSqr(saved) }
-        // Prefer points with room to spare; a bare line of sight is next best; the saved point last.
-        val point = (listOf(saved) + grid).firstOrNull(::visible)
-            ?: (listOf(saved) + grid).firstOrNull { eye.distanceTo(it) <= reach && hits(it.subtract(eye).normalize()) } ?: saved
-        visibleCache = Triple(ring.name, eye, point)
-        return point
-    }
     private fun mineForward(ring: RouteRing): Boolean {
         // Forward belongs to the mining group, not the current block's solid/air state.
         // Vanilla may clear a block before handleKeybinds advances to the next target.
@@ -695,13 +666,14 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
                 val eye = Vec3(player.x, player.y + sneakEye, player.z)
                 val hit = level.clip(net.minecraft.world.level.ClipContext(eye, eye.add(player.getViewVector(1f).scale(61.0)),
                     net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, player))
-                val target = BlockPos.containing(world(Vec3(ring.tx,ring.ty,ring.tz)))
+                // The block a hair past the route's point along your look (the point sits on its surface).
+                val point = world(Vec3(ring.tx,ring.ty,ring.tz))
+                val target = if (ring.aimAtTarget == true) BlockPos.containing(point.add(point.subtract(eye).normalize().scale(0.001)))
+                    else BlockPos.containing(point)
                 if (hit.type != HitResult.Type.BLOCK || (ring.etherwarpDown != true && hit.blockPos != target)) {
-                    // A wall a superboom is still blowing open, or a hole being mined: look again every few ticks.
-                    if ((ticks - progressAt) % 5 == 0) visibleCache = null
-                    // The turn settles within half a degree; a thin visible edge needs the exact angle.
+                    // The turn settles within half a degree; finish it exactly on the route's point.
                     if (ring.aimAtTarget == true) snapAim(ring)
-                    if ((ticks - progressAt) % 10 == 0) trace("etherwarp miss ${ring.name} eye=$eye aim=${aim(ring)} rot=${player.yRot}/${player.xRot} point=${visibleCache?.third} hit=${hit.blockPos} target=$target")
+                    if ((ticks - progressAt) % 10 == 0) trace("etherwarp miss ${ring.name} eye=$eye aim=${aim(ring)} rot=${player.yRot}/${player.xRot} hit=${hit.blockPos} target=$target")
                     if (ring.aimAtTarget == true && ticks - progressAt > 80) {
                         stop("${ring.name}: its target block can't be seen from here with the ${etherwarpEye.selected} eye (made for another server's eye height, or a wall still in the way)")
                     }
