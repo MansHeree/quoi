@@ -168,7 +168,8 @@ object RsaRoutes {
                     ordered.forEachIndexed { j, b ->
                         val c = Vec3.atCenterOf(b)
                         val (yaw, pitch) = if (below(p, b)) 0f to 90f else angles(c.subtract(eye))
-                        out += RouteRing(name(n.index, j), context, "mine", p.x, p.y, p.z, yaw, pitch, r, c.x, c.y, c.z,
+                        // the block's corner, which turns with the room the way RSA turns blocks
+                        out += RouteRing(name(n.index, j), context, "mine", p.x, p.y, p.z, yaw, pitch, r, b.x.toDouble(), b.y.toDouble(), b.z.toDouble(),
                             route = slot, crouch = false, aimAtTarget = !below(p, b),
                             awaitSecrets = n.awaitSecrets.takeIf { it > 0 && j == 0 },
                             next = if (j < ordered.lastIndex) name(n.index, j + 1) else null)
@@ -176,7 +177,9 @@ object RsaRoutes {
                 }
             }
         }
-        return Conversion(order(out.filter { it.valid() }), dropped, skipped + out.count { !it.valid() })
+        val priorities = nodes.associate { n -> name(n.index) to when (n.type) { "boom" -> 20; "break" -> 18; "bat" -> 16; "etherwarp" -> 5; else -> 8 } }
+        val rsaStyle = out.map { r -> r.copy(sphere = true, priority = priorities[r.name.split("_").take(2).joinToString("_")]) }
+        return Conversion(order(rsaStyle.filter { it.valid() }), dropped, skipped + out.count { !it.valid() })
     }
 
     /**

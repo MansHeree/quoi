@@ -22,6 +22,9 @@ data class RouteRing(
     val mineWalkZ: Double? = null,
     /** Aim from where you actually stand at the target, instead of the saved yaw/pitch (imported rings: you're never exactly at the centre). */
     val aimAtTarget: Boolean? = null,
+    /** Imported from RSA: inside means within [radius] of the exact point in 3D, and [priority] decides which of overlapping rings runs first. */
+    val sphere: Boolean? = null,
+    val priority: Int? = null,
 ) {
     val walksWhileMining get() = action == "mine" && mineWalkX != null && mineWalkY != null && mineWalkZ != null
     val miningCrouched get() = action == "mine" && crouch == true
@@ -33,7 +36,9 @@ data class RouteRing(
         (listOf(mineWalkX,mineWalkY,mineWalkZ).all { it == null } || listOf(mineWalkX,mineWalkY,mineWalkZ).all { it != null && it.isFinite() }) &&
         yaw.isFinite() && pitch.isFinite() && pitch in -90f..90f &&
         (next == null || (next != name && next.matches(Regex("[A-Za-z0-9_-]{1,64}"))))
-    fun contains(px: Double, py: Double, pz: Double) = abs(py-y) <= 0.75 && hypot(px-x,pz-z) <= radius
+    fun contains(px: Double, py: Double, pz: Double) =
+        if (sphere == true) (px-x)*(px-x) + (py-y)*(py-y) + (pz-z)*(pz-z) <= radius*radius
+        else abs(py-y) <= 0.75 && hypot(px-x,pz-z) <= radius
     fun samePlacement(other: RouteRing): Boolean {
         if (context != other.context || routeSlot != other.routeSlot || action != other.action || wantsSneak != other.wantsSneak ||
             abs(y-other.y) > 0.1 || hypot(x-other.x,z-other.z) > 0.1) return false
