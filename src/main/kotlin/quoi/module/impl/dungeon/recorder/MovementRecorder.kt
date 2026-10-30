@@ -36,6 +36,7 @@ import net.minecraft.world.phys.BlockHitResult
 import quoi.api.colour.Colour
 import quoi.utils.render.drawLine
 import quoi.utils.render.drawText
+import quoi.utils.render.drawWireFrameBox
 import kotlin.math.cos
 import kotlin.math.sin
 import quoi.utils.skyblock.player.RotationAnimation
@@ -76,6 +77,8 @@ abstract class MovementRecorder(
     private val timeline by switch("Timeline", true, "Show a timeline of the route (etherwarps, superbooms, secrets) while it records or plays. /$alias edit <name> opens it as an editor.")
     private val timelineY by slider("Timeline height", 18, 0, 100, 1, "Where the timeline sits, from the top of the screen.", unit = "%").visibleIf { timeline }
     private val timelineWidth by slider("Timeline width", 320, 160, 640, 10, "Timeline width in GUI pixels.").visibleIf { timeline }
+    private val rsaGuide by selector("RSA guide", "While recording or editing", listOf("While recording or editing", "Always", "Off"),
+        desc = "Draw the room's RSA route (/lr rsa fetch) as numbered waypoints: etherwarp targets, blocks to mine, booms, item uses.").visibleIf { rooms }
     private val folder = File(configPath, folderName).apply { mkdirs() }
     private val ringsFile = File(configPath, ringsName)
     private val rings = ConfigSystem.load(ringsFile) { mutableListOf<BossStartRing>() }
@@ -179,6 +182,7 @@ abstract class MovementRecorder(
     fun routePause() { if (busy) pauseSession("route paused") }
     fun routeResume() { if (busy) resumeSession() }
     fun routeStop() { if (busy) finish("route stopped") }
+    fun noteUse() { if (recording != null && !sessionPaused) useClicked = true }
 
     init {
         val cmd = BaseCommand(commandName, alias)
@@ -208,7 +212,8 @@ abstract class MovementRecorder(
             ConfigSystem.save(ringsFile, rings)
             modMessage("Removed start ring for $routeName; recording kept.")
         }.description("Remove a playback ring without deleting the recording.")
-        cmd.sub("edit") { routeName: String -> openEditor(routeName) }.description("Open a saved recording in the timeline editor: scrub, trim, cut and remove standing-still time.")
+        cmd.sub("edit") { routeName: String -> openEditor(routeName) }
+        if (rooms) cmd.sub("seed") { routeName: String -> beginSeed(routeName) }.description("Record yourself while Legit Routes plays this room's route (e.g. imported RSA rings); walk between the rings, /$alias stop saves.").description("Open a saved recording in the timeline editor: scrub, trim, cut and remove standing-still time.")
         cmd.sub("list") { modMessage("$name recordings: " + folder.listFiles().orEmpty().filter { it.extension == "json" }.joinToString { it.nameWithoutExtension }) }
         cmd.register()
 
@@ -510,6 +515,10 @@ abstract class MovementRecorder(
         }
         on<RenderEvent.World> {
             editor?.let { e -> if (mc.screen === e) e.renderWorld(ctx) }
+            if (rooms && enabled) when (rsaGuide.selected) {
+                "Always" -> drawRsaGuide(ctx)
+                "While recording or editing" -> if (recording != null || mc.screen is RecordingEditorScreen) drawRsaGuide(ctx)
+            }
             if (!enabled || !startRings || !Dungeon.inDungeons) return@on
             rings.mapNotNull { worldRing(it) }.forEach { ring ->
                 val center = Vec3(ring.x, ring.y + 0.03, ring.z)
@@ -1033,6 +1042,49 @@ abstract class MovementRecorder(
         return true
     }
 
+    private fun beginSeed(routeName: String) {
+        if (!enabled) return modMessage("Turn on the $name module first.")
+        if (busy) return modMessage("Stop the current recording/playback first.")
+        if (File(folder, "$routeName.json").exists()) return modMessage("That recording already exists. Choose a new name.")
+        LegitRoutes.beginSeed()?.let { return modMessage(it) }
+        beginRecord(routeName)
+        if (recording == null) { LegitRoutes.endSeed(); return }
+        modMessage("Seeding $routeName: walk into the start ring and between rings; Legit Routes does the actions and you're recorded. /$alias stop saves, then /$alias edit $routeName to clean it up.")
+    }
+
+    private fun drawRsaGuide(ctx: net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext) {
+        val room = currentRoom() ?: return
+        val nodes = quoi.module.impl.dungeon.legitroutes.RsaRoutes.forRoom(room.name)
+        if (nodes.isEmpty()) return
+        nodes.forEach { n ->
+            val p = room.getRealCoords(n.pos)
+            val colour = when (n.type) {
+                "etherwarp" -> Colour.RGB(180, 108, 245); "break" -> Colour.ORANGE; "boom" -> Colour.RED
+                "bat" -> Colour.GREEN; "aotv" -> Colour.MAGENTA; else -> Colour.WHITE
+            }
+            val r = n.radius
+            ctx.drawWireFrameBox(net.minecraft.world.phys.AABB(p.x - r, p.y, p.z - r, p.x + r, p.y + 0.1, p.z + r), colour, if (n.start) 4f else 2f, false)
+            val label = when (n.type) { "etherwarp" -> "E"; "break" -> "Mine ${n.blocks.size}"; "boom" -> "Boom"; "bat" -> "Bat"; "aotv" -> "AOTV"
+                else -> n.item?.let { quoi.module.impl.dungeon.recorder.RecordingEdits.itemName(it) } ?: "Use" }
+            ctx.drawText(net.minecraft.network.chat.Component.literal("${n.index + 1} $label" + if (n.start) " (start)" else ""), p.add(0.0, 0.6, 0.0), colour, depth = false)
+            val eye = quoi.module.impl.dungeon.legitroutes.RsaRoutes.eye(p, n.type == "etherwarp")
+            n.target?.let { t ->
+                val wt = room.getRealCoords(t)
+                ctx.drawLine(listOf(eye, wt), colour, false, 2f)
+                ctx.drawWireFrameBox(net.minecraft.world.phys.AABB(net.minecraft.core.BlockPos.containing(wt)), colour, 2f, false)
+            }
+            n.dir?.let { d ->
+                // a direction turns with the room: convert a point 2 blocks along it, relative to the ring
+                val end = room.getRealCoords(n.pos.add(d.scale(2.0)))
+                ctx.drawLine(listOf(eye, eye.add(end.subtract(p))), colour, false, 2f)
+            }
+            n.blocks.forEach { b ->
+                val wb = room.getRealCoords(b)
+                if (mc.level?.getBlockState(wb)?.isAir == false) ctx.drawWireFrameBox(net.minecraft.world.phys.AABB(wb), Colour.ORANGE, 2f, false)
+            }
+        }
+    }
+
     private fun beginRecord(routeName: String) {
         if (!prepare(routeName)) return
         if (File(folder, "$routeName.json").exists()) { modMessage("That recording already exists. Choose a new name."); return }
@@ -1356,6 +1408,7 @@ abstract class MovementRecorder(
         if (frames.isNullOrEmpty()) modMessage("$name: $reason")
         extensionOriginal = null
         continuationBase = null
+        if (rooms) LegitRoutes.endSeed()
         quickMode = false
         quickChatPause = false
         resumeAfterMarker = false

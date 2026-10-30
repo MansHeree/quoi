@@ -45,6 +45,7 @@ import quoi.config.ConfigSystem
 import quoi.config.configPath
 import quoi.module.Module
 import quoi.module.impl.dungeon.legitroutes.RouteRing
+import quoi.module.impl.dungeon.legitroutes.RsaRoutes
 import quoi.module.impl.dungeon.legitroutes.RouteRingGate
 import quoi.module.impl.floor7.SimonSaysTurnLimiter
 import quoi.utils.ChatUtils.modMessage
@@ -130,6 +131,10 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
     @JvmStatic fun getPacketUseDirection(): Direction? = packetUseDirection
     private var lastMode = Mode.ActionRings
     val recorderMode get() = routeMode.selected == Mode.MovementRecorder
+    /** Room Recorder is recording you while these rings play (/rr seed): they run instead of standing aside. */
+    var seeding = false
+    private val recorderBlocks get() = Recorders.busy && !seeding
+    private var mineBlocked = 0
     // Boss Recorder rings work alongside Action Rings, just not while one of these rings is running. Pausing Action Rings
     // (e.g. by moving the mouse during clear) doesn't block them; in Movement Recorder mode pause still applies.
     val allowRecorderRings get() = !enabled || (if (recorderMode) !paused else activeRing == null)
@@ -219,6 +224,18 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
         cmd.sub("pause") { paused = true; releaseMining(); releaseUse(); Recorders.pause(); modMessage("Routes paused. /lr resume") }
         cmd.sub("resume") { resume() }
         cmd.sub("stop") { stop("command"); paused = true; Recorders.stop() }
+        val rsa = cmd.sub("rsa") { modMessage("/lr rsa fetch downloads the RSA routes (SolanaN2/rsa-autoroutes clean.json), /lr rsa import <1|2> turns every room's route into legit rings in that route slot, /lr rsa info shows this room's.") }
+        rsa.sub("fetch") {
+            modMessage("Downloading RSA routes...")
+            RsaRoutes.fetch { result -> mc.execute { modMessage(result.fold({ "RSA routes saved: $it rooms. /lr rsa import 2 makes them playable (route 2, so your own route 1 stays)." }, { "Download failed: ${it.message}" })) } }
+        }
+        rsa.sub("import") { slot: Int -> importRsa(slot) }.description("Replace route 1 or 2 in every RSA room with legit rings from the RSA routes. Backup kept.")
+        rsa.sub("info") {
+            val room = context()?.removePrefix("room:")
+            val nodes = RsaRoutes.forRoom(room)
+            modMessage(if (!RsaRoutes.loaded()) "No RSA routes yet: /lr rsa fetch" else if (nodes.isEmpty()) "No RSA route for ${room ?: "this room"}."
+                else "$room: ${nodes.size} RSA rings (" + nodes.groupingBy { it.type }.eachCount().entries.joinToString { "${it.value} ${it.key}" } + "). " + rsaCheck(nodes))
+        }
         cmd.register()
         on<MouseEvent.Click> {
             if (state && button == 1 && mc.screen == null && activeRing?.awaitClick == true && !paused) { clicked = true; cancel() }
@@ -280,7 +297,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
             if (paused) { releaseMining(); releaseUse(); return@on }
             val current = activeRing
             if (current?.action == "terminal") { tickAction(current); return@on }
-            if (mc.screen != null || Recorders.busy) return@on
+            if (mc.screen != null || recorderBlocks) return@on
             val p = local(player.position())
             val children = roomRings().mapNotNull { it.next }.toSet()
             var entered: RouteRing? = null
@@ -337,7 +354,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
             ready = step.finished && capped.caughtUp
         }
         on<KeyEvent.Input>(Priority.LOWEST) {
-            if (activeRing == null || recorderMode || Recorders.busy) return@on
+            if (activeRing == null || recorderMode || recorderBlocks) return@on
             if (mc.screen != null || !mc.isWindowActive) { input = MutableInput(); return@on }
             if (paused || resumeArmed) return@on
             val ring = activeRing
@@ -408,6 +425,36 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
         if (i < 0 || !radius.isFinite() || radius !in 0.35..10.0) modMessage("Unknown ring or invalid radius (0.35-10).")
         else persist(rings.toMutableList().also { it[i] = it[i].copy(radius = radius) })
     }
+    /** How many etherwarp targets land on a solid block here: a quick check that the routes line up with this room. */
+    private fun rsaCheck(nodes: List<RsaRoutes.Node>): String {
+        val room = Dungeon.currentRoom ?: return ""
+        val targets = nodes.mapNotNull { n -> n.target.takeIf { n.type == "etherwarp" } }
+        val solid = targets.count { !level.getBlockState(BlockPos.containing(room.getRealCoords(it))).isAir }
+        return "$solid/${targets.size} etherwarp targets are solid blocks here."
+    }
+    private fun importRsa(slot: Int) {
+        if (slot !in 1..2) return modMessage("/lr rsa import 1 or /lr rsa import 2")
+        if (activeRing != null || recorderBlocks) return modMessage("Stop the active route first.")
+        val rooms = RsaRoutes.rooms()
+        if (rooms.isEmpty()) return modMessage("No RSA routes yet: /lr rsa fetch")
+        var dropped = 0; var skipped = 0
+        val converted = rooms.flatMap { (room, nodes) ->
+            RsaRoutes.toRings(room, nodes, slot).also { dropped += it.dropped; skipped += it.skipped }.rings
+        }
+        val replaced = rooms.keys.map { "room:$it" }.toSet()
+        val next = rings.filterNot { it.context in replaced && it.routeSlot == slot } + converted
+        val result = runCatching {
+            if (file.exists()) file.copyTo(File(File(configPath,"legit_routes_backups").apply { mkdirs() },"rings-before-rsa-${System.nanoTime()}.json"))
+            ConfigSystem.save(file,next).getOrThrow()
+        }
+        if (result.isFailure) return modMessage("Could not save rings: ${result.exceptionOrNull()?.message}")
+        stop("rsa import"); rings.clear(); rings.addAll(next); gates.clear()
+        modMessage("Imported ${converted.size} rings into route $slot of ${rooms.size} rooms. " +
+            (if (dropped > 0) "$dropped break blocks were out of vanilla reach and left out. " else "") +
+            (if (skipped > 0) "$skipped rings couldn't be converted. " else "") +
+            "In a room: /lr route $slot, then walk into the green start ring. Backup kept in legit_routes_backups.")
+        trace("rsa-import slot=$slot rooms=${rooms.size} rings=${converted.size} dropped=$dropped skipped=$skipped")
+    }
     private fun deleteRoomRoute(slot: Int?) {
         val scope = context() ?: return modMessage("Enter the room you want to delete routes from first.")
         if (slot != null && slot !in 1..2) return modMessage("Use /lr delete 1 or /lr delete 2.")
@@ -448,7 +495,8 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
         activeRing = ring; activeContext = context()
         walkStart = null
         ready = ring.action != "walk" && atSavedAim(ring)
-        slotReady = RouteActionItems.required(ring.action) != null && matchesItem(ring.action,player.mainHandItem)
+        slotReady = RouteActionItems.required(ring.action) != null && matchesRing(ring,player.mainHandItem)
+        mineBlocked = 0
         terminalSeen = false
         motion = null; limiter = null; walking = false; clicked = false; secrets = 0; secretBlocks.clear(); killTarget = null; progressAt = ticks; bestDistance = Double.POSITIVE_INFINITY
         boomTerm = BoomTermProgress(); boomMob = null; preBoomMobs = emptySet()
@@ -544,10 +592,10 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
             ready = false; motion = null; limiter = null; releaseMining(); releaseUse()
             return
         }
-        val required = RouteActionItems.required(ring.action)
-        if (required != null && (!slotReady || !matchesItem(ring.action,player.mainHandItem))) {
+        val required = ring.item?.takeIf { ring.action == "use" } ?: RouteActionItems.required(ring.action)
+        if (required != null && (!slotReady || !matchesRing(ring,player.mainHandItem))) {
             releaseUse()
-            val slot = (0..8).firstOrNull { matchesItem(ring.action,player.inventory.getItem(it)) }
+            val slot = (0..8).firstOrNull { matchesRing(ring,player.inventory.getItem(it)) }
                 ?: run { stop("missing hotbar item: $required"); return }
             if (!SwapManager.ensureSelectedSlot(slot).success) return
             slotReady = true
@@ -578,7 +626,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
                 val target = BlockPos.containing(world(Vec3(ring.tx,ring.ty,ring.tz)))
                 val targetUnderCrosshair = hit?.type == HitResult.Type.BLOCK && hit.blockPos == target
                 // One attempt only, including air use if the wall is already gone.
-                val result = if (targetUnderCrosshair) mc.gameMode?.useItemOn(player,InteractionHand.MAIN_HAND,hit)
+                val result = if (targetUnderCrosshair) Recorders.noteUse().let { mc.gameMode?.useItemOn(player,InteractionHand.MAIN_HAND,hit) }
                     else routeUseItem()
                 trace("boom-attempt target=$target targetUnderCrosshair=$targetUnderCrosshair result=$result; continuing without placement confirmation")
                 if (ring.action == "boom-term") {
@@ -599,13 +647,22 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
             }
             "use" -> {
                 val hit = player.pick(player.blockInteractionRange(),1f,false) as? BlockHitResult
-                val result = if (hit?.type == HitResult.Type.BLOCK) mc.gameMode?.useItemOn(player,InteractionHand.MAIN_HAND,hit) else null
+                val result = if (hit?.type == HitResult.Type.BLOCK) Recorders.noteUse().let { mc.gameMode?.useItemOn(player,InteractionHand.MAIN_HAND,hit) } else null
                 if (result?.consumesAction() != true) routeUseItem()
                 finishAction("pickaxe used")
             }
             "jump" -> jumping = true
             "mine" -> {
-                if (level.getBlockState(BlockPos.containing(world(Vec3(ring.tx,ring.ty,ring.tz)))).isAir) advanceMining(ring)
+                val target = BlockPos.containing(world(Vec3(ring.tx,ring.ty,ring.tz)))
+                // Aimed, but something else is under the crosshair (out of reach, or a block in the way): skip it.
+                val onTarget = (mc.hitResult as? BlockHitResult)?.let { it.type == HitResult.Type.BLOCK && it.blockPos == target } == true
+                if (!level.getBlockState(target).isAir && !onTarget && slotReady && ++mineBlocked > 20) {
+                    trace("mine skipped ${ring.name}: $target not under the crosshair")
+                    modMessage("Can't hit the block at ${target.x}, ${target.y}, ${target.z} from here; skipping it.")
+                    mineBlocked = 0
+                    advanceMining(ring)
+                }
+                else if (level.getBlockState(target).isAir) advanceMining(ring)
                 else if (ring.walksWhileMining) {
                     val remaining = mineWalkRemaining(ring)
                     if (remaining < bestDistance-0.03) { bestDistance=remaining; progressAt=ticks }
@@ -621,7 +678,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
     fun updateMiningInput() {
         var ring = activeRing
         if (!enabled || recorderMode || editing || ring?.action != "mine" || paused || resumeArmed ||
-            Recorders.busy || mc.player == null || mc.screen != null || !mc.isWindowActive || context() != activeContext) {
+            recorderBlocks || mc.player == null || mc.screen != null || !mc.isWindowActive || context() != activeContext) {
             releaseMining()
             return
         }
@@ -770,6 +827,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
     }
     private fun routeUseItem(): net.minecraft.world.InteractionResult? {
         packetUseDirection = Direction(player.yRot,player.xRot)
+        Recorders.noteUse()
         return try { mc.gameMode?.useItem(player,InteractionHand.MAIN_HAND) }
         finally { packetUseDirection = null }
     }
@@ -953,6 +1011,17 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
         roomRings().forEach { gates[it.name] = RouteRingGate(false) }
         modMessage("Close the editor/chat and release movement keys. Playing this room's route ${selectedRoute()}.")
     }
+    /** For /rr seed: play this room's selected route while Room Recorder records. Returns why it can't, or null. */
+    fun beginSeed(): String? {
+        if (context() == null) return "Enter a known dungeon room first."
+        if (roomRings().isEmpty()) return "No Legit Routes rings in this room's route ${selectedRoute()}. /lr rsa import 2, then /lr route 2."
+        stop("seeding"); editing = false; paused = false; gates.clear(); gateContext = context()
+        routeMode.selected = Mode.ActionRings; lastMode = Mode.ActionRings; if (!enabled) toggle()
+        roomRings().forEach { gates[it.name] = RouteRingGate(false) }
+        seeding = true
+        return null
+    }
+    fun endSeed() { if (seeding) { seeding = false; stop("recording finished") } }
     fun editorTest() {
         val node = editorSelected() ?: nearest() ?: return
         if (Recorders.busy) return modMessage("Stop the movement recorder first.")
@@ -999,6 +1068,9 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
         val yawError = abs(((player.yRot-yaw+180f)%360f+360f)%360f-180f)
         return yawError <= 0.001f && abs(player.xRot-pitch) <= 0.001f
     }
+    /** A use ring with its own item (Hyperion, pearl... from an RSA import) needs that item; others the action's usual one. */
+    private fun matchesRing(ring: RouteRing, stack: ItemStack) =
+        if (ring.action == "use" && ring.item != null) !stack.isEmpty && stack.skyblockId == ring.item else matchesItem(ring.action,stack)
     private fun matchesItem(action: String, stack: ItemStack) = !stack.isEmpty && RouteActionItems.matches(action,stack.skyblockId,stack.`is`(ItemTags.PICKAXES))
     private fun releaseUse() { if (useOwned) mc.options.keyUse.isDown = false; useOwned = false }
     private fun releaseMining() {
