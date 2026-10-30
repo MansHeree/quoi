@@ -46,6 +46,7 @@ import quoi.config.configPath
 import quoi.module.Module
 import quoi.module.impl.dungeon.legitroutes.RouteRing
 import quoi.module.impl.dungeon.legitroutes.RsaRoutes
+import quoi.module.impl.dungeon.legitroutes.RsaEther
 import quoi.module.impl.dungeon.legitroutes.RouteRingGate
 import quoi.module.impl.floor7.SimonSaysTurnLimiter
 import quoi.utils.ChatUtils.modMessage
@@ -71,12 +72,10 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
     private val rotationTime by slider("Rotation time", 150, 50, 500, 10, unit = "ms")
     private val turnSpeed by slider("Max turn speed", 230, 60, 540, 10, unit = "deg/s")
     private val ringRadius by slider("New ring radius", 1.0, 0.35, 10.0, 0.05)
-    private val etherwarpEye by selector("Etherwarp eye", "Hypixel (1.54)", listOf("Hypixel (1.54)", "Modern (1.27)"),
-        desc = "Sneaking eye height the server warps you from. Hypixel uses the old 1.54 (RSA routes are made for it); some practice servers use the modern 1.27.")
     private val resyncItem by switch("Resync held item", false,
         "When a route starts, swap to another hotbar slot and back so the server knows what you hold. Only for practice servers that lose track of it.")
     private var resyncStep = 0
-    private val sneakEye get() = if (etherwarpEye.selected == "Modern (1.27)") 1.27 else 1.54
+    private val sneakEye get() = RsaEther.SNEAK_EYE_HEIGHT
     private val diagnostics by switch("Diagnostic logging", true)
     private val targetHighlights by switch("Highlight mining targets", true)
     private val editorKey by keybind("Open route editor").onPress { if (mc.screen == null) openEditor() }
@@ -142,6 +141,10 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
     private val recorderBlocks get() = Recorders.busy && !seeding
     private var mineBlocked = 0
     private var holdSneakUntil = 0
+    // This run of the route: rings already done, and when/how the last action ended (for catching up after a short landing).
+    private val doneRings = mutableSetOf<String>()
+    private var lastFinishTick = -1000
+    private var lastFinishMoved = false
     /** Ticks you've been fully crouched (pose and sent input): the eye has settled at sneak height. */
     private var crouchedTicks = 0
     // Boss Recorder rings work alongside Action Rings, just not while one of these rings is running. Pausing Action Rings
@@ -308,10 +311,12 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
             if (current?.action == "terminal") { tickAction(current); return@on }
             if (mc.screen != null || recorderBlocks) return@on
             val p = local(player.position())
+            val pr = rsaLocal(player.position())
             val children = roomRings().mapNotNull { it.next }.toSet()
             var entered: RouteRing? = null
-            for (ring in roomRings()) {
-                if (gates.getOrPut(ring.name) { RouteRingGate() }.update(ring.contains(p.x,p.y,p.z), ring.name !in children && current == null && entered == null && controlsReleased())) entered = ring
+            for (ring in roomRings().sortedByDescending { it.priority ?: 0 }) {
+                val q = if (ring.sphere == true) pr else p
+                if (gates.getOrPut(ring.name) { RouteRingGate() }.update(ring.contains(q.x,q.y,q.z), ring.name !in children && current == null && entered == null && controlsReleased())) entered = ring
             }
             if (current != null) tickAction(current) else entered?.let { start(it) }
         }
@@ -393,6 +398,19 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
         if (room.rotation == Rotations.NONE) return null
         return "room:${room.name}"
     }
+    /**
+     * RSA turns room positions about the block centre (it subtracts half a block before rotating and adds it back);
+     * quoi's transform doesn't. In a turned room that's this much apart, and imported rings use RSA's way.
+     */
+    private fun rsaShift(): Vec3 {
+        val room = Dungeon.currentRoom ?: return Vec3.ZERO
+        val half = Vec3(0.5, 0.0, 0.5)
+        return half.subtract(room.getRealCoords(half).subtract(room.getRealCoords(Vec3.ZERO)))
+    }
+    private fun rsaWorld(pos: Vec3) = if (Dungeon.inBoss) pos else world(pos).add(rsaShift())
+    /** Where you are in an imported ring's coordinates. */
+    private fun rsaLocal(pos: Vec3) = if (Dungeon.inBoss) pos else local(pos.subtract(rsaShift()))
+    private fun ringLocal(ring: RouteRing?) = if (ring?.sphere == true) rsaLocal(player.position()) else local(player.position())
     private fun local(pos: Vec3) = if (Dungeon.inBoss) pos else Dungeon.currentRoom?.getRelativeCoords(pos) ?: pos
     private fun world(pos: Vec3) = if (Dungeon.inBoss) pos else Dungeon.currentRoom?.getRealCoords(pos) ?: pos
     private fun controlsReleased() = listOf(mc.options.keyUp,mc.options.keyDown,mc.options.keyLeft,mc.options.keyRight,mc.options.keyJump,mc.options.keyShift).none { it.isDown }
@@ -512,7 +530,12 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
         onSaved()
     }
     private fun start(ring: RouteRing) {
-        if (activeRing == null && resyncItem) resyncStep = 1
+        // a new run when nothing ran for 5 s
+        if (activeRing == null && ticks - lastFinishTick > 100) doneRings.clear()
+        doneRings += ring.name
+        trace("t=$ticks start ${ring.name}")
+        // once per run of the route, not before every ring
+        if (activeRing == null && resyncItem && ticks - lastFinishTick > 100) resyncStep = 1
         val miningStart = local(player.position())
         if (!RouteMineWalk.canStart(ring,miningStart.x,miningStart.y,miningStart.z)) {
             stop("mining stop point is more than 32 blocks from where mining starts; edit it again")
@@ -543,13 +566,27 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
             return (Math.toDegrees(atan2(-d.x,d.z))).toFloat() to (-Math.toDegrees(atan2(d.y,hypot(d.x,d.z)))).toFloat().coerceIn(-90f,90f)
         }
         if (ring.aimAtTarget == true && ring.action in setOf("etherwarp","boom","mine")) {
-            // Straight at the route's point from your eye, like RSA: the eye height the server uses for the stance.
-            val eyeY = player.y + if (ring.action in setOf("etherwarp","boom")) sneakEye else if (ring.wantsSneak) 1.27 else 1.62
-            val target = world(Vec3(ring.tx,ring.ty,ring.tz))
-            val dx = target.x-player.x; val dy = target.y-eyeY; val dz = target.z-player.z
-            return (Math.toDegrees(atan2(-dx,dz))).toFloat() to (-Math.toDegrees(atan2(dy,hypot(dx,dz)))).toFloat().coerceIn(-90f,90f)
+            // From your eye at the route's point, as RSA does: etherwarps at its exact point from the crouched eye;
+            // booms and mining at the middle of the target block's shape from the eye you have.
+            val eyeY = player.y + if (ring.action == "etherwarp") sneakEye else player.eyeHeight.toDouble()
+            val target = when (ring.action) {
+                "etherwarp" -> if (ring.sphere == true) rsaWorld(Vec3(ring.tx,ring.ty,ring.tz)) else world(Vec3(ring.tx,ring.ty,ring.tz))
+                else -> shapeCentre(targetBlock(ring))
+            }
+            return RsaEther.angles(target.x-player.x, target.y-eyeY, target.z-player.z).let { (y, p) -> y to p.coerceIn(-90f,90f) }
         }
         return (if (Dungeon.inBoss) ring.yaw else Dungeon.currentRoom!!.getRealYaw(ring.yaw)) to ring.pitch
+    }
+    /** The block a boom or mine ring works on: for imported rings, RSA's block (corner turned with the room). */
+    private fun targetBlock(ring: RouteRing): BlockPos =
+        if (ring.sphere == true && ring.action == "boom") BlockPos.containing(rsaWorld(Vec3(ring.tx,ring.ty,ring.tz)))
+        else BlockPos.containing(world(Vec3(ring.tx,ring.ty,ring.tz)))
+    /** Middle of a block's outline (RSA aims booms here), or of the block if it has none. */
+    private fun shapeCentre(pos: BlockPos): Vec3 {
+        val shape = level.getBlockState(pos).getShape(level, pos)
+        if (shape.isEmpty) return Vec3.atCenterOf(pos)
+        val b = shape.bounds()
+        return Vec3(pos.x + (b.minX + b.maxX) / 2, pos.y + (b.minY + b.maxY) / 2, pos.z + (b.minZ + b.maxZ) / 2)
     }
     /** Finish the turn exactly on the aim point (it's already within half a degree). */
     private fun snapAim(ring: RouteRing) { val (yaw,pitch) = aim(ring); player.rotate(yaw,pitch) }
@@ -577,7 +614,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
         }
         if (ring.action == "boom-term" && boomTerm.attempted) { tickBoomTerm(ring); return }
         if (ring.action in setOf("boom","boom-term")) {
-            val target = BlockPos.containing(world(Vec3(ring.tx,ring.ty,ring.tz)))
+            val target = if (ring.aimAtTarget == true) targetBlock(ring) else BlockPos.containing(world(Vec3(ring.tx,ring.ty,ring.tz)))
             if (level.getBlockState(target).isAir) {
                 trace("${ring.action} skipped: crypt block already absent at $target")
                 finishAction("crypt block already absent; skipping")
@@ -655,6 +692,14 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
         }
         if (required != null && !SwapManager.ensureSelectedSlot(player.inventory.selectedSlot).success) return
         if (ring.action in setOf("use","aotv","kill","boom","boom-term") && player.lastSentInput.shift) return
+        // The server takes your look from your last movement packet. Straight after mining that's still the mining
+        // aim, so land exactly on this action's aim and wait until that rotation has actually been sent.
+        if (ring.aimAtTarget == true && ring.action in setOf("etherwarp","aotv","use","boom","boom-term")) {
+            snapAim(ring)
+            val (yaw,pitch) = aim(ring)
+            val sentYaw = abs(((player.yRotLast-yaw+180f)%360f+360f)%360f-180f)
+            if (sentYaw > 0.001f || abs(player.xRotLast-pitch) > 0.001f) return
+        }
         when (ring.action) {
             "look" -> finishAction("rotation complete")
             "etherwarp" -> {
@@ -664,22 +709,18 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
                 // aims from the standing eye.
                 if (crouchedTicks < 2) return
                 val eye = Vec3(player.x, player.y + sneakEye, player.z)
-                val hit = level.clip(net.minecraft.world.level.ClipContext(eye, eye.add(player.getViewVector(1f).scale(61.0)),
-                    net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, player))
-                // The block a hair past the route's point along your look (the point sits on its surface).
-                val point = world(Vec3(ring.tx,ring.ty,ring.tz))
-                val target = if (ring.aimAtTarget == true) BlockPos.containing(point.add(point.subtract(eye).normalize().scale(0.001)))
-                    else BlockPos.containing(point)
-                if (hit.type != HitResult.Type.BLOCK || (ring.etherwarpDown != true && hit.blockPos != target)) {
-                    // The turn settles within half a degree; finish it exactly on the route's point.
-                    if (ring.aimAtTarget == true) snapAim(ring)
-                    if ((ticks - progressAt) % 10 == 0) trace("etherwarp miss ${ring.name} eye=$eye aim=${aim(ring)} rot=${player.yRot}/${player.xRot} hit=${hit.blockPos} target=$target")
+                val point = if (ring.sphere == true) rsaWorld(Vec3(ring.tx,ring.ty,ring.tz)) else world(Vec3(ring.tx,ring.ty,ring.tz))
+                val (landed, fits) = if (ring.sphere == true) RsaEther.traverse(eye, eye.add(player.getViewVector(1f).scale(61.0)))
+                    else (player.pick(61.0,1f,false) as? BlockHitResult)?.takeIf { it.type == HitResult.Type.BLOCK }?.blockPos to true
+                val target = if (ring.aimAtTarget == true) RsaEther.landingBlock(eye, point) else BlockPos.containing(point)
+                if (landed == null || !fits || (ring.etherwarpDown != true && landed != target)) {
+                    if ((ticks - progressAt) % 10 == 0) trace("etherwarp miss ${ring.name} eye=$eye aim=${aim(ring)} rot=${player.yRot}/${player.xRot} sent=${player.yRotLast}/${player.xRotLast} lands=$landed fits=$fits target=$target")
                     if (ring.aimAtTarget == true && ticks - progressAt > 80) {
-                        stop("${ring.name}: its target block can't be seen from here with the ${etherwarpEye.selected} eye (made for another server's eye height, or a wall still in the way)")
+                        stop("${ring.name}: the warp would land on $landed, not $target (a wall in the way, or the route was made with something else here)")
                     }
                     return
                 }
-                trace("etherwarp target=${hit.blockPos} downward=${ring.etherwarpDown == true}")
+                trace("etherwarp target=$landed downward=${ring.etherwarpDown == true}")
                 routeUseItem()
                 holdSneakUntil = ticks + 20
                 finishAction("etherwarp used")
@@ -690,9 +731,8 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
                     preBoomMobs = nearbyBoomMobs(ring,includeDead = true).map { it.id }.toSet()
                     boomTerm.attempt()
                 }
-                if (ring.aimAtTarget == true) snapAim(ring)
                 val hit = player.pick(player.blockInteractionRange(),1f,false) as? BlockHitResult
-                val target = BlockPos.containing(world(Vec3(ring.tx,ring.ty,ring.tz)))
+                val target = if (ring.aimAtTarget == true) targetBlock(ring) else BlockPos.containing(world(Vec3(ring.tx,ring.ty,ring.tz)))
                 val targetUnderCrosshair = hit?.type == HitResult.Type.BLOCK && hit.blockPos == target
                 // One attempt only, including air use if the wall is already gone.
                 val result = if (targetUnderCrosshair) Recorders.noteUse().let { mc.gameMode?.useItemOn(player,InteractionHand.MAIN_HAND,hit) }
@@ -848,6 +888,8 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
     }
     private fun finishAction(reason: String) {
         val previous = activeRing ?: return
+        lastFinishTick = ticks
+        lastFinishMoved = previous.action in setOf("etherwarp","aotv")
         val next = nextAction(previous)
         if (next == null || !controlsReleased() || ++handoffsThisTick > 128) { stop(reason); return }
         gates.getOrPut(next.name) { RouteRingGate() }.consume()
@@ -860,7 +902,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
         tickAction(next)
     }
     private fun nextAction(previous: RouteRing): RouteRing? {
-        val p = local(player.position())
+        val p = ringLocal(previous)
         return RouteSequence.next(previous,roomRings(),gates.filterValues { it.awaitingEntry }.keys,p.x,p.y,p.z)
     }
     private fun addDigDown(position: Vec3) {
