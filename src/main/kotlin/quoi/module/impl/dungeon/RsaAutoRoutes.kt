@@ -47,11 +47,14 @@ import kotlin.math.abs
  */
 object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legit: real camera turns and real mining. /rsa help") {
     private val rotationTime by slider("Rotation time", 120, 40, 400, 10, unit = "ms")
-    private val turnSpeed by slider("Max turn speed", 360, 90, 900, 10, unit = "deg/s")
+    private val turnSpeed by slider("Max turn speed", 360, 90, 1800, 10, unit = "deg/s")
     private val editMode by switch("Edit mode", false, "Show rings without running them.")
     private val resyncItem by switch("Resync held item", false, "When a route starts, swap to another slot and back first (practice servers).")
     private val warpEyeSetting by selector("Warp eye height", "1.27 (practice)", listOf("1.27 (practice)", "1.54 (Hypixel)"),
         desc = "The crouched eye height the server finds etherwarps from: 1.27 on modern servers like the practice server, 1.54 on Hypixel's old crouch.")
+    private val zeroPing by switch("Zero ping warps", true,
+        "Like Noamm's zero ping etherwarp: once a warp is sent, the route carries on from where it will land (the next warp can go " +
+        "before the server has answered), and the server's teleport is taken without it turning your camera back (no rotate).")
     private val addBlockKey by keybind("Add/remove break block", Keybinds.KEY_SEMICOLON, "Look at a block while in a break ring to add or remove it.")
         .onPress { if (mc.screen == null) addOrRemoveBlock() }
 
@@ -121,6 +124,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     /** Turning for the ring below while you drop onto it. */
     private var fallAiming = false
     private var lastGrabDig = false
+    /** Zero ping: a warp sent and not answered by the server yet, with where it lands. */
+    private class InFlight(val feet: Vec3, val ring: RsaNode, val sent: Int)
+    private val inFlight = ArrayDeque<InFlight>()
     /** Ashfall: the file order of the last ring done in this room (a route that comes back to a spot goes on from there). */
     private var ashfallLast = -1
     /** Where the look-back after mining applies: the break ring's spot. */
@@ -181,7 +187,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             nodes = data[room.name].orEmpty()
             nodes.forEach { it.calculate(f, room) }
             skippedHere.clear(); secretTarget = null; barBlock = null; boomBlock = null
-            warpGoal = null; warpRetries.clear(); pendingOffRoute = null; ashfallLast = -1; restoreLook = null
+            warpGoal = null; warpRetries.clear(); pendingOffRoute = null; ashfallLast = -1; restoreLook = null; inFlight.clear()
             endRun("room changed")
             stopAction("room changed")
         }
@@ -217,14 +223,36 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
 
         on<WorldEvent.Change> {
             frameRoom = null; clickedSecrets.clear(); minedBars.clear(); clearedAt.clear(); stopAction("world changed")
-            teleportFrom = null; warpGoal = null; pendingOffRoute = null; fallAiming = false; ashfallLast = -1
+            teleportFrom = null; warpGoal = null; pendingOffRoute = null; fallAiming = false; ashfallLast = -1; inFlight.clear()
         }
         on<DungeonEvent.Secret.Interact> { val r = creditRing(); r?.awaits?.let { it.collected++ }; counted(r, "clicked ${blockState.block.name.string} at ${blockPos.toShortString()}") }
         on<DungeonEvent.Secret.Item> { val r = creditRing(); r?.awaits?.let { it.collected++ }; counted(r, "picked up ${entity.item.hoverName.string}") }
         on<DungeonEvent.Secret.Bat> { val r = creditRing(); r?.awaits?.let { it.collected++ }; lastBatTick = tick; counted(r, "bat killed") }
+        // the server's teleport for one of our warps: taken without letting it turn the camera (Noamm's no rotate)
+        on<PacketEvent.Received, ClientboundPlayerPositionPacket> {
+            if (!enabled || !zeroPing) return@on
+            val p = mc.player ?: return@on
+            val f = inFlight.removeFirstOrNull()
+            if (f == null && teleportFrom == null) return@on
+            takeQuietly(packet)
+            cancel()
+            if (teleportFrom != null) { teleportWait = 0; teleported = true }
+            if (f != null) {
+                landedTick = tick
+                val off = p.position().distanceTo(f.feet)
+                if (off > 0.6) {
+                    // it didn't land where it was meant to: anything carried on from there is off; go on from where you are
+                    trace("zero ping: ${name(f.ring)} landed at ${fmt(p.position())}, not ${fmt(f.feet)}; going on from here")
+                    inFlight.clear()
+                    if (current != null) stopAction("the warp before it landed elsewhere")
+                    pendingOffRoute = f.ring to BlockPos.containing(f.feet.x, f.feet.y - 1.0, f.feet.z); pendingOffRouteAt = tick + 2
+                } else trace("zero ping: ${name(f.ring)} landed where it was meant to${if (inFlight.isEmpty()) "" else " (${inFlight.size} more on the way)"}")
+            }
+        }
         on<PacketEvent.ReceivedPost, ClientboundPlayerPositionPacket> { if (teleportFrom != null) { teleportWait = 0; teleported = true } }
         on<ChatEvent.Packet> {
             if (teleportFrom != null && unformatted.contains("There are blocks in the way")) { trace("server: there are blocks in the way"); teleportWait = 0 }
+            if (inFlight.isNotEmpty() && unformatted.contains("There are blocks in the way")) zeroPingFailed("the server says there are blocks in the way")
         }
         // RSA's trigger: a click restarts the rings you're in and skips their waits
         on<MouseEvent.Click> {
@@ -277,7 +305,10 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         val list = roomNodes()
         if (list.isEmpty()) { why = "no route here"; inNode = null; realNode = null; dropSecret(); return }
         crouched = if (player.pose == Pose.CROUCHING && player.lastSentInput.shift) crouched + 1 else 0
-        val pos = player.position()
+        inFlight.firstOrNull()?.let { if (tick - it.sent > 20) zeroPingFailed("no answer from the server") }
+        // zero ping: while warps are in the air the route is where they land
+        val pos = here()
+        val chaining = inFlight.isNotEmpty()
 
         // after a warp, wait for it to land before looking at rings again (the camera already turns for the next ring)
         teleportFrom?.let { from ->
@@ -320,6 +351,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             why = if (pendingOffRoute != null) "landing" else if (falling) "falling" else "not in a ring"
             return
         }
+        // zero ping goes on only with a plain warp; anything that needs the crosshair where you really are waits for the landing
+        if (chaining && !chainable(next, pos)) { why = "warp in flight"; preAimNext(next, pos); return }
         if (inNode !== next) { inNode = next; next.awaits?.onEnter(); awaitSince = tick; skippedHere.clear() }
         // a ring that waits for secrets digs through to them; on RSA routes every other ring still clicks whatever is
         // already in reach on the way (RSA's secret aura), on Ashfall routes only their waitsecret rings grab
@@ -598,8 +631,62 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         val a = aim ?: return
         when (why) {
             "send rotation" -> if (yawDiff(p.yRotLast, a.first) <= 0.001f && abs(p.xRotLast - a.second) <= 0.001f) current?.let { runNode(it) }
+                else current?.takeIf { it.type == RsaType.ETHERWARP && sentWarpLands(p, it) }?.let { runNode(it) }
+            "turn" -> current?.takeIf { it.type == RsaType.ETHERWARP && sentWarpLands(p, it) }?.let { runNode(it) }
             "secret: send rotation", "secret: turn" -> secretTarget?.let { if (current == null && sentRayHits(p, it)) grabSecret(lastGrabDig) }
         }
+    }
+
+    /** Where the route is: where the last warp still in the air lands (zero ping), else where you stand. */
+    private fun here(): Vec3 = inFlight.lastOrNull()?.feet ?: mc.player!!.position()
+
+    /**
+     * Zero ping can carry on with [n] before the server has answered: a plain etherwarp, nothing to wait for, and no secret
+     * in reach of where you'll stand (those need the crosshair from where you really are).
+     */
+    private fun chainable(n: RsaNode, at: Vec3): Boolean {
+        if (n.type != RsaType.ETHERWARP || n.shouldAwait() || (warpRetries[n] ?: 0) > 0 || tick - boomAt <= 10) return false
+        val level = mc.level ?: return false
+        val e = at.add(0.0, RsaEther.STAND_EYE_HEIGHT, 0.0)
+        val here = BlockPos.containing(e)
+        return BlockPos.betweenClosed(here.offset(-5, -5, -5), here.offset(5, 5, 5)).none {
+            it !in clickedSecrets && isSecret(it) && faceDistance(it, e) <= 4.5
+        }
+    }
+
+    /** Waiting for the real landing: turn for the ring there meanwhile. */
+    private fun preAimNext(next: RsaNode, at: Vec3) {
+        if (current != null || secretTarget != null) return
+        if (next.type != RsaType.BREAK && next.type != RsaType.WAIT && next.type != RsaType.WAIT_BAT) angles(next, at)?.let { aim = it }
+    }
+
+    /** A warp carried on from didn't go: forget what was carried on from it and run that ring again the normal way. */
+    private fun zeroPingFailed(why: String) {
+        val f = inFlight.firstOrNull() ?: return
+        trace("zero ping: ${name(f.ring)} didn't go ($why); going on from where you are")
+        inFlight.clear()
+        warpRetries.merge(f.ring, 1, Int::plus)
+        if (current != null) stopAction("the warp before it didn't go")
+    }
+
+    /**
+     * Noamm's no rotate: take the server's teleport (position, then the accept and the move it expects) without letting
+     * it turn your camera. The server is told the look it sent; your real look goes out with the next movement packet.
+     */
+    private fun takeQuietly(packet: ClientboundPlayerPositionPacket) {
+        val p = mc.player ?: return
+        val conn = mc.connection ?: return
+        val now = net.minecraft.world.entity.PositionMoveRotation.of(p)
+        val moved = net.minecraft.world.entity.PositionMoveRotation.calculateAbsolute(now, packet.change(), packet.relatives())
+        p.setPos(moved.position())
+        p.deltaMovement = moved.deltaMovement()
+        val before = net.minecraft.world.entity.PositionMoveRotation(Vec3(p.xo, p.yo, p.zo), Vec3.ZERO, p.yRotO, p.xRotO)
+        val old = net.minecraft.world.entity.PositionMoveRotation.calculateAbsolute(before, packet.change(), packet.relatives()).position()
+        p.xo = old.x; p.yo = old.y; p.zo = old.z
+        p.xOld = old.x; p.yOld = old.y; p.zOld = old.z
+        conn.send(net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket(packet.id()))
+        conn.send(net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.PosRot(p.x, p.y, p.z, moved.yRot(), moved.xRot(), false, false))
+        p.yRotLast = moved.yRot(); p.xRotLast = moved.xRot()
     }
 
     /** Something here could still count as a secret: an item to pick up close by, or a bat about. */
@@ -814,26 +901,36 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         aim = want
         // already looking there (turned ahead while the warp flew): no need to wait for a frame
         if (!turned && yawDiff(player.yRot, want.first) < 0.05f && abs(player.xRot - want.second) < 0.05f) turned = true
-        if (!turned) { why = "turn"; return }
-        // exactly on it, and that rotation already sent to the server
-        player.rotate(want.first, want.second)
-        if (yawDiff(player.yRotLast, want.first) > 0.001f || abs(player.xRotLast - want.second) > 0.001f) {
-            // falling (an AOTV into a hole) the aim moves every tick; the look the server already has is good once it lands there
-            if (!(n.type == RsaType.ETHERWARP && !player.onGround() && sentWarpLands(player, n))) { why = "send rotation"; return }
+        // an etherwarp goes as soon as the look the server already has (and the camera) lands it on its block, like
+        // clicking the moment the crosshair is on it; anything else waits for its exact look to be sent
+        val onIt = n.type == RsaType.ETHERWARP && sentWarpLands(player, n)
+        if (!onIt) {
+            if (!turned) { why = "turn"; return }
+            player.rotate(want.first, want.second)
+            if (yawDiff(player.yRotLast, want.first) > 0.001f || abs(player.xRotLast - want.second) > 0.001f) { why = "send rotation"; return }
         }
 
         when (n.type) {
             RsaType.ETHERWARP -> {
-                val eye = player.position().add(0.0, RsaEther.warpEye, 0.0)
+                val eye = here().add(0.0, RsaEther.warpEye, 0.0)
                 val (landed, fits) = RsaEther.traverse(eye, eye.add(player.getViewVector(1f).scale(61.0)))
                 trace("etherwarp ${name(n)} aim=$want lands=$landed fits=$fits target=${RsaEther.landingBlock(eye, n.realTarget!!)}")
                 // a recovery warp keeps the goal (and the ring it counts against) it was started with
                 if (nodes.indexOf(n) >= 0) warpGoal = n to RsaEther.standBlock(RsaEther.landingBlock(eye, n.realTarget!!))
                 warpPredicted = landed.takeIf { fits }
                 use()
-                teleportFrom = player.position(); teleportWait = 15; teleported = false
-                done("etherwarp used")
-                preAim(warpPredicted ?: RsaEther.landingBlock(eye, n.realTarget!!), n)
+                // (right after a boom the blast hasn't reached your client yet, so where it lands can't be told: wait for it)
+                if (zeroPing && landed != null && fits && (warpRetries[n] ?: 0) == 0 && nodes.indexOf(n) >= 0 && tick - boomAt > 10) {
+                    // zero ping: on from where it lands right away; the server's answer is taken when it comes
+                    inFlight.addLast(InFlight(Vec3(landed.x + 0.5, landed.y + 1.05, landed.z + 0.5), n, tick))
+                    warpGoal = null
+                    done("etherwarp used (zero ping)")
+                    preAim(landed, n)
+                } else {
+                    teleportFrom = player.position(); teleportWait = 15; teleported = false
+                    done("etherwarp used")
+                    preAim(warpPredicted ?: RsaEther.landingBlock(eye, n.realTarget!!), n)
+                }
             }
             RsaType.AOTV -> {
                 trace("aotv ${name(n)} aim=$want")
@@ -998,7 +1095,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
 
     /** The look for [n], from where you stand or from [at] (feet) when turning ahead for the ring you're about to land in. */
     private fun angles(n: RsaNode, at: Vec3? = null): Pair<Float, Float>? {
-        val p = at ?: mc.player?.position() ?: return null
+        val p = at ?: (if (mc.player == null) return null else here())
         if (n.type == RsaType.ETHERWARP && at == null) {
             val base = n.realYaw?.let { it to n.fixedPitch!! }
                 ?: n.realTarget?.let { t -> RsaEther.angles(t.x - p.x, t.y - (p.y + RsaEther.warpEye), t.z - p.z) } ?: return null
@@ -1059,13 +1156,28 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         return Vec3(b.x + 0.5, b.y + top, b.z + 0.5)
     }
 
-    /** An etherwarp along the look the server already has, from where you are now, lands on [n]'s block. */
+    /**
+     * An etherwarp along the look the server already has, and along the camera's (what the use packet carries), from where
+     * the route is, lands on the block [n] means to, with a little room either side.
+     */
     private fun sentWarpLands(p: net.minecraft.client.player.LocalPlayer, n: RsaNode): Boolean {
-        val eye = p.position().add(0.0, RsaEther.warpEye, 0.0)
-        val t = n.realTarget ?: return false
+        val eye = here().add(0.0, RsaEther.warpEye, 0.0)
+        val goal = warpTarget(n, eye) ?: return false
+        fun lands(yaw: Float, pitch: Float) = pitch in -90f..90f &&
+            RsaEther.traverse(eye, eye.add(lookDir(yaw, pitch).scale(61.0))).let { (b, fits) -> b == goal && fits }
+        val m = 0.05f
+        fun steady(yaw: Float, pitch: Float) = lands(yaw, pitch) && lands(yaw + m, pitch) && lands(yaw - m, pitch) && lands(yaw, pitch + m) && lands(yaw, pitch - m)
+        return steady(p.yRotLast, p.xRotLast) && (yawDiff(p.yRot, p.yRotLast) < 0.001f && abs(p.xRot - p.xRotLast) < 0.001f || steady(p.yRot, p.xRot))
+    }
+
+    /** The block [n]'s warp should land on (as traverse reports it): where its own look lands from here if a ring is there, else its target. */
+    private fun warpTarget(n: RsaNode, eye: Vec3): BlockPos? {
+        val t = n.realTarget ?: return null
         val target = RsaEther.standBlock(if (n.realYaw != null) BlockPos.containing(t) else RsaEther.landingBlock(eye, t))
-        val (landed, fits) = RsaEther.traverse(eye, eye.add(lookDir(p.yRotLast, p.xRotLast).scale(61.0)))
-        return fits && landed == target
+        // the look warpAim settled on lands where the route means to go (its target, or a block it has a ring on)
+        val look = ewFix?.takeIf { it.first === n }?.third ?: return target
+        val (b, fits) = RsaEther.traverse(eye, eye.add(lookDir(look.first, look.second).scale(61.0)))
+        return if (b != null && fits) b else target
     }
 
     /** The look the server already has (the last one sent), from where you are now, lands on [block]. */
@@ -1088,9 +1200,10 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
      * another point of the same block that lands. Worked out once per spot.
      */
     private fun warpAim(n: RsaNode, base: Pair<Float, Float>): Pair<Float, Float> {
-        val p = mc.player ?: return base
-        ewFix?.takeIf { it.first === n && it.second.distanceToSqr(p.position()) < 1e-6 }?.let { return it.third }
-        val eye = p.position().add(0.0, RsaEther.warpEye, 0.0)
+        if (mc.player == null) return base
+        val p = here()
+        ewFix?.takeIf { it.first === n && it.second.distanceToSqr(p) < 1e-6 }?.let { return it.third }
+        val eye = p.add(0.0, RsaEther.warpEye, 0.0)
         val earlier = ewFix?.takeIf { it.first === n && it.third != base }?.third
         val target = (if (n.realYaw != null) n.realTarget?.let(BlockPos::containing) else n.realTarget?.let { RsaEther.landingBlock(eye, it) })
             ?.let(RsaEther::standBlock) ?: return base
@@ -1102,7 +1215,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         val (pb, pfits) = RsaEther.traverse(eye, eye.add(lookDir(base.first, base.second).scale(61.0)))
         // as it is if it lands on the route's block, or on a block the route has a ring on (where it was made, it landed there)
         val standing = BlockPos.containing(p.x, p.y - 0.2, p.z)
-        val expected = pb != null && pfits && pb != standing && (pb == target || nodes.any { it !== n && !it.inNode(p.position()) && it.inNode(standingOn(pb)) })
+        val expected = pb != null && pfits && pb != standing && (pb == target || nodes.any { it !== n && !it.inNode(p) && it.inNode(standingOn(pb)) })
         if (!expected && earlier != null && steady(earlier.first, earlier.second)) {
             // the nudge found a moment ago still lands from here (you settled onto the block, or got pushed a little)
             use = earlier
@@ -1124,7 +1237,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 else -> "${name(n)}: no look from here lands on ${target.toShortString()} (eye ${RsaEther.warpEye}); warping with the route's own"
             })
         }
-        ewFix = Triple(n, p.position(), use)
+        ewFix = Triple(n, p, use)
         return use
     }
 
@@ -1294,7 +1407,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     }
 
     /** For the dev harness: ring centres and warp targets in this room. */
-    fun debugIdle() = current == null && teleportFrom == null
+    fun debugIdle() = current == null && teleportFrom == null && inFlight.isEmpty() && runStart < 0
     /** One line of what the route is doing right now, for the dev harness; null when it isn't doing anything. */
     fun debugState(): String? {
         if (!enabled || (current == null && inNode == null && secretTarget == null && teleportFrom == null && runStart < 0)) return null
@@ -1340,5 +1453,5 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
 
     private fun fmt(v: Vec3) = String.format(java.util.Locale.ROOT, "%.2f %.2f %.2f", v.x, v.y, v.z)
 
-    override fun onDisable() { stopAction("disabled"); teleportFrom = null; warpGoal = null; pendingOffRoute = null; fallAiming = false }
+    override fun onDisable() { stopAction("disabled"); teleportFrom = null; warpGoal = null; pendingOffRoute = null; fallAiming = false; inFlight.clear() }
 }
