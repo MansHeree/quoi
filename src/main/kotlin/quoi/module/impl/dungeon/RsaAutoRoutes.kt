@@ -152,6 +152,16 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     /** A warp that lines up only from another spot inside its ring: the spot, and whether the step there has been made. */
     private var ringStep: Triple<RsaNode, Vec3, Boolean>? = null
     private val ringStepped = mutableSetOf<RsaNode>()
+    /** The break ring done last: a floor block it opened beside you can be the route's way down. */
+    private var lastBreak: RsaNode? = null
+    /** The rings of this room run since the run began: a part of the route not run yet starts at a start ring not in here. */
+    private val ranThisRun = mutableSetOf<RsaNode>()
+    /** Start rings of other parts already gone for in this run (once each, even if the way there wasn't found). */
+    private val partsTried = mutableSetOf<RsaNode>()
+    /** The room's secret counter as the action bar shows it ("x/y Secrets"), and the room it was for (a done room stops showing it). */
+    private var barFound = 0
+    private var barTotal = 0
+    private var barRoom: Any? = null
     /** The camera while an align step turns you for its one tick of movement; put back at the end of the tick. */
     private var alignCamera: FloatArray? = null
     private var jumpAt = -100
@@ -273,7 +283,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             frameRoom = null; clickedSecrets.clear(); minedBars.clear(); clearedAt.clear(); detoured.clear(); detourReturn = null; detourBack = false; jumpFailed.clear(); stopAction("world changed")
             teleportFrom = null; warpGoal = null; pendingOffRoute = null; fallAiming = false; ashfallLast = -1; inFlight.clear()
             navHops = null; navRing = null; alignRing = null; alignedRing = null; aligner = null
-            stepTarget = null; stepAligner = null; stepSecret = null; stepped.clear(); ringStep = null; ringStepped.clear()
+            stepTarget = null; stepAligner = null; stepSecret = null; stepped.clear(); ringStep = null; ringStepped.clear(); lastBreak = null; ranThisRun.clear(); partsTried.clear()
         }
         on<DungeonEvent.Secret.Interact> { val r = creditRing(); r?.awaits?.let { it.collected++ }; counted(r, "clicked ${blockState.block.name.string} at ${blockPos.toShortString()}") }
         on<DungeonEvent.Secret.Item> { val r = creditRing(); r?.awaits?.let { it.collected++ }; counted(r, "picked up ${entity.item.hoverName.string}") }
@@ -300,6 +310,12 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             }
         }
         on<PacketEvent.ReceivedPost, ClientboundPlayerPositionPacket> { if (teleportFrom != null) { teleportWait = 0; teleported = true } }
+        // the server's own count of the room's secrets (its total can differ from quoi's room data)
+        on<ChatEvent.ActionBar> {
+            Regex("""(\d+)/(\d+) Secrets""").find(message.replace(Regex("§."), ""))?.let { m ->
+                barFound = m.groupValues[1].toInt(); barTotal = m.groupValues[2].toInt(); barRoom = Dungeon.currentRoom
+            }
+        }
         on<ChatEvent.Packet> {
             if (teleportFrom != null && unformatted.contains("There are blocks in the way")) { trace("server: there are blocks in the way"); teleportWait = 0 }
             if (inFlight.isNotEmpty() && unformatted.contains("There are blocks in the way")) zeroPingFailed("the server says there are blocks in the way")
@@ -434,6 +450,17 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 if (continueDetour(pos)) return
             }
             dropSecret()
+            if (dropThroughHole(player, pos)) return
+            // the end of one part of the route with secrets still to get: on to the start ring of a part not run yet
+            // (the counter lags a click by a few ticks: none for a moment before deciding there's still something to get)
+            if (runStart >= 0 && !chaining && player.onGround() && stepTarget == null && tick - runLastAction > 8 && tick - clickedAt > 12 && (secretsLeft() ?: 0) > 0) {
+                nextPart(pos)?.let { s ->
+                    partsTried += s
+                    trace("this part is done; on to ${name(s)}, the start of a part not run yet")
+                    goToStart(s)
+                    return
+                }
+            }
             if (player.onGround()) fallAiming = false
             val falling = !player.onGround() && fallAim(list, pos)
             why = if (pendingOffRoute != null) "landing" else if (falling) "falling" else "not in a ring"
@@ -486,14 +513,46 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     }
 
     /**
+     * The rings a run from [start] goes through: the rings where it starts, then each warp followed (from the eye the
+     * route was made with) to the rings where it lands, until one doesn't land in a ring.
+     */
+    private fun partFrom(start: RsaNode): Set<RsaNode> {
+        val seen = LinkedHashSet<RsaNode>()
+        var at = start.realPos
+        repeat(80) {
+            val here = nodes.filter { it.inNode(at) && it !in seen }
+            if (here.isEmpty()) return seen
+            seen += here
+            val warp = here.firstOrNull { it.type == RsaType.ETHERWARP && it.realTarget != null } ?: return seen
+            val b = routeBlock(warp, warp.realPos.add(0.0, 1.54, 0.0)) ?: return seen
+            at = Vec3(b.x + 0.5, b.y + 1.0, b.z + 0.5)
+        }
+        return seen
+    }
+
+    /**
+     * The start ring of a part of the route not run yet that has the most still to do (rings that wait for secrets first);
+     * when no start ring leads anywhere new, the first ring (in the route's own order) not run yet that leads on (RSA
+     * leaves getting there to you).
+     */
+    private fun nextPart(pos: Vec3): RsaNode? {
+        fun rest(st: RsaNode) = partFrom(st).filter { it !in ranThisRun }
+        val open = roomNodes().filter { it !in ranThisRun && it !in partsTried && it.realPos.distanceTo(pos) > 1.5 }
+        return open.filter { it.start }.map { it to rest(it) }.filter { (_, r) -> r.isNotEmpty() }
+            .maxWithOrNull(compareBy<Pair<RsaNode, List<RsaNode>>>({ (_, r) -> r.count { it.awaits?.let { a -> a.secrets > 0 } == true } }, { (_, r) -> r.size }))
+            ?.first
+            ?: open.firstOrNull { it.type == RsaType.ETHERWARP && rest(it).size > 1 }
+    }
+
+    /**
      * Etherwarps to the nearest green start ring of the room you're in: the interactive map's pathfinder finds the way,
      * and each warp of it goes like any ring's (natural turn, the look on the server before the use).
      */
-    fun goToStart() {
+    fun goToStart(to: RsaNode? = null) {
         val p = mc.player ?: return
         if (navSearching) return
         // (a route without start rings begins at its first ring)
-        val ring = roomNodes().filter { it.start }.ifEmpty { roomNodes().take(1) }.minByOrNull { it.realPos.distanceToSqr(p.position()) }
+        val ring = to ?: roomNodes().filter { it.start }.ifEmpty { roomNodes().take(1) }.minByOrNull { it.realPos.distanceToSqr(p.position()) }
             ?: return modMessage("RSA Routes: no route in this room.")
         if (ring.inNode(p.position())) return
         val goal = BlockPos.containing(ring.realPos.x, ring.realPos.y - 0.2, ring.realPos.z)
@@ -619,6 +678,48 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         return true
     }
 
+    /**
+     * The block (the breaker takes it, in reach) shutting the way to a spot within a step that [secret] would be in reach
+     * from: mined, the step can be made. Null if there's no such spot or nothing the breaker could open.
+     */
+    private fun stepBlocker(secret: BlockPos, e: Vec3): BlockPos? {
+        val p = mc.player ?: return null
+        val level = mc.level ?: return null
+        if (secret in stepped) return null
+        val here = p.position().let { if (!p.onGround() && it.y - Math.floor(it.y) < 0.06) Vec3(it.x, Math.floor(it.y), it.z) else it }
+        fun solid(b: BlockPos) = !level.getBlockState(b).getCollisionShape(level, b).isEmpty
+        // the first solid block (feet or head height, your width) on the straight way from here to [q]
+        fun firstInWay(q: Vec3): BlockPos? = (1..12).asSequence().map { here.lerp(q, it / 12.0) }.flatMap { m ->
+            listOf(-0.25, 0.25).asSequence().flatMap { dx -> listOf(-0.25, 0.25).asSequence().flatMap { dz -> listOf(0.1, 1.5).asSequence().map { dy -> BlockPos.containing(m.x + dx, m.y + dy, m.z + dz) } } }
+        }.firstOrNull(::solid)
+        return (-6..6).flatMap { i -> (-6..6).map { j -> here.add(i * 0.2, 0.0, j * 0.2) } }
+            .filter { it.distanceTo(here) in 0.3..1.21 && !level.getBlockState(BlockPos.containing(it.x, it.y - 0.1, it.z)).getCollisionShape(level, BlockPos.containing(it.x, it.y - 0.1, it.z)).isEmpty }
+            .sortedBy { it.distanceTo(here) }
+            .filter { q -> faceDistance(secret, q.add(0.0, RsaEther.STAND_EYE_HEIGHT, 0.0)) <= 4.3 }
+            .firstNotNullOfOrNull { q -> firstInWay(q)?.takeIf { b -> b.y >= Math.floor(here.y).toInt() && b !in minedBars && faceDistance(b, e) <= 4.5 && canInstantMine(level.getBlockState(b)) } }
+    }
+
+    /**
+     * Off the rings right after a break ring: a floor block it opened beside you, with the route going on below it, is the
+     * way down (RSA's route has you drop through it). Step onto it with the aligner and fall. True while starting that.
+     */
+    private fun dropThroughHole(p: net.minecraft.client.player.LocalPlayer, pos: Vec3): Boolean {
+        val br = lastBreak ?: return false
+        if (!p.onGround() || stepTarget != null || current != null) return false
+        val level = mc.level ?: return false
+        if (br.realPos.distanceTo(pos) > 1.5) { lastBreak = null; return false }
+        val floor = Math.floor(pos.y).toInt() - 1
+        val hole = br.realBlocks.filter { b -> b.y == floor && level.getBlockState(b).getCollisionShape(level, b).isEmpty &&
+            level.getBlockState(b.below()).getCollisionShape(level, b.below()).isEmpty &&
+            kotlin.math.hypot(b.x + 0.5 - pos.x, b.z + 0.5 - pos.z) < 1.6 &&
+            nodes.any { it.realPos.y < b.y - 1 && kotlin.math.hypot(it.realPos.x - (b.x + 0.5), it.realPos.z - (b.z + 0.5)) < 4 } }
+            .minByOrNull { kotlin.math.hypot(it.x + 0.5 - pos.x, it.z + 0.5 - pos.z) } ?: return false
+        lastBreak = null
+        trace("dropping through the hole ${name(br)} opened at ${hole.toShortString()}")
+        stepTarget = Vec3(hole.x + 0.5, pos.y, hole.z + 0.5); stepAligner = quoi.module.impl.dungeon.recorder.TwoAngleAligner(); stepTicks = 0
+        return true
+    }
+
     /** A step under way: true until you're there (or it's stopped trying). */
     private fun tickStep(p: net.minecraft.client.player.LocalPlayer, q: Vec3): Boolean {
         val off = kotlin.math.hypot(p.x - q.x, p.z - q.z)
@@ -676,6 +777,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
 
     private fun startNode(n: RsaNode) {
         if (resyncItem && tick - lastActionTick > 100) resyncStep = 1
+        if (runStart < 0 && navHops == null) { ranThisRun.clear(); partsTried.clear() }
+        if (nodes.indexOf(n) >= 0) ranThisRun += n
         if (runStart < 0 && navHops == null) {
             runStart = tick; runLastAction = tick; runRoom = roomName(); runActions = 0; runWarps = 0; runSecrets = 0; runWhy.clear()
             trace("RUN START ${runRoom}")
@@ -811,6 +914,12 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                     .minByOrNull { faceDistance(it, e) }
                     ?.let { far ->
                         if (stepFor(far)) { secretTarget = null; return }
+                        stepBlocker(far, e)?.let { b ->
+                            trace("secret: mining ${level.getBlockState(b).block.name.string} at ${b.toShortString()} to step toward ${far.toShortString()}")
+                            secretTarget = far; secretTicks = 0; boomBlock = null; dugForTarget = 1; turned = false; motion = null; limiter = null
+                            barBlock = b; barSince = tick
+                            return
+                        }
                         // something the breaker takes in the way of it: gone for like any other secret (what's in the
                         // way gets mined), and the step comes once the line to it is clear
                         val hit = level.clip(net.minecraft.world.level.ClipContext(e, shapeCentre(far), net.minecraft.world.level.ClipContext.Block.OUTLINE,
@@ -908,6 +1017,11 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             }
             // in view but just out of reach (the line ends at the secret itself): a ring that waits for it goes nearer
             else if (barBlock == null && hit.type == HitResult.Type.BLOCK && blocker == target && stepFor(target)) { secretTarget = null }
+            else if (barBlock == null && hit.type == HitResult.Type.BLOCK && blocker == target && stepBlocker(target, e) != null) {
+                val b = stepBlocker(target, e)!!
+                trace("secret: mining ${level.getBlockState(b).block.name.string} at ${b.toShortString()} to step toward ${target.toShortString()}")
+                barBlock = b; barSince = tick; dugForTarget++; turned = false; motion = null; limiter = null
+            }
             else if (barBlock == null && dig && hit.type == HitResult.Type.BLOCK && blocker == target && detourFor(target)) { skippedHere += target; secretTarget = null }
             else if (barBlock == null) { trace("secret: can't see ${target.toShortString()} (the line ends at ${if (hit.type == HitResult.Type.BLOCK) "${level.getBlockState(blocker).block.name.string} at ${blocker.toShortString()}" else "nothing"}); skipping it"); skippedHere += target; secretTarget = null }
             why = "secret: find a way"
@@ -1099,7 +1213,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
 
     /** The room's own secret count (the action bar): secrets it still has to give, or null if it isn't known. */
     private fun secretsLeft(): Int? {
+        // the action bar's count for this room (it's the server's own), else quoi's room data
         val room = Dungeon.currentRoom ?: return null
+        if (barRoom === room && barTotal > 0) return barTotal - barFound
         if (room.data.secrets <= 0) return null
         return room.data.secrets - (room.secretsFound ?: 0)
     }
@@ -1274,7 +1390,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         val n = current
         trace("done ${n?.let(::name)}: $reason (${actionTicks} ticks${breakdown(actionWhy)})")
         jumpWarp = null
-        if (n?.type == RsaType.BREAK) { restoreLook = arrivalLook; restoreAt = mc.player?.position(); arrivalLook = null }
+        if (n?.type == RsaType.BREAK) { restoreLook = arrivalLook; restoreAt = mc.player?.position(); arrivalLook = null; lastBreak = n }
         runActions++; runLastAction = tick
         if (n?.type == RsaType.ETHERWARP || n?.type == RsaType.AOTV) runWarps++
         lastActionTick = tick
