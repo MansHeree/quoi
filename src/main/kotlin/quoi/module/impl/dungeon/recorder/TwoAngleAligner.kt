@@ -19,7 +19,8 @@ internal object TwoAnglePlan {
     }
 }
 
-internal class TwoAngleAligner {
+/** [flip]: the two legs of the final pair taken in the other order (the path bows out to the other side). */
+internal class TwoAngleAligner(private val flip: Boolean = false) {
     data class Step(val input: MutableInput, val yaw: Float? = null)
     private val angles = ArrayDeque<Float>()
     private var sneaking = false
@@ -68,7 +69,7 @@ internal class TwoAngleAligner {
             }
             if (!sneaking && player.isMovingSlowly) return Step(MutableInput())
             allowSprint = !sneaking && player.isSprinting
-            angles.addAll(TwoAnglePlan.angles(delta.x, delta.z, if (sneaking) sneak else walk))
+            angles.addAll(TwoAnglePlan.angles(delta.x, delta.z, if (sneaking) sneak else walk).let { if (flip) it.reversed() else it })
             finalPairIssued = true
             logger.info("[BossRecorder] align-handoff fromApproach=$approaching distance=$distance velocity=$velocity speed=${player.speed} sprint=$allowSprint sneak=$sneaking yaws=$angles")
             approaching = false
