@@ -55,6 +55,12 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private val zeroPing by switch("Zero ping warps", true,
         "Like Noamm's zero ping etherwarp: once a warp is sent, the route carries on from where it will land (the next warp can go " +
         "before the server has answered), and the server's teleport is taken without it turning your camera back (no rotate).")
+    private val startEsp by switch("Start rings through walls", true, "Draw the route's green start rings through walls, so you can find them from anywhere.")
+    private val alignStart by switch("Align on start rings", true,
+        "Before a route begins, step exactly onto the middle of its green start ring (the room recorder's start aligner).")
+    private val startKey: quoi.module.settings.impl.KeybindComponent = register(keybind("Go to route start",
+        desc = "Etherwarp to the nearest green start ring of the room you're in (the interactive map's pathfinder finds the way)."))
+        .onPress { if (enabled && mc.screen == null && !editMode) goToStart() }
     private val addBlockKey by keybind("Add/remove break block", Keybinds.KEY_SEMICOLON, "Look at a block while in a break ring to add or remove it.")
         .onPress { if (mc.screen == null) addOrRemoveBlock() }
 
@@ -127,6 +133,27 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private var jumpWarp: JumpWarp? = null
     /** A warp no look lands from where the route is yet (a warp still in the air, or not down on the ring): decided once you are. */
     private var ewWait: RsaNode? = null
+    /** Going to a start ring: the blocks still to land on (the pathfinder's way there) with each hop's look, and the ring. */
+    private var navHops: ArrayDeque<Pair<BlockPos, Pair<Float, Float>>>? = null
+    private var navRing: RsaNode? = null
+    private var navSearching = false
+    /** Lining up exactly on a start ring before its route begins (the room recorder's start aligner). */
+    private var aligner: quoi.module.impl.dungeon.recorder.TwoAngleAligner? = null
+    private var alignRing: RsaNode? = null
+    private var alignedRing: RsaNode? = null
+    private var alignTicks = 0
+    /** A small crouched step (the same aligner): to a spot a secret is in reach from, or within a ring to line its warp up. */
+    private var stepTarget: Vec3? = null
+    private var stepAligner: quoi.module.impl.dungeon.recorder.TwoAngleAligner? = null
+    private var stepTicks = 0
+    /** The secret a step is for: the step ends as soon as it's in reach. */
+    private var stepSecret: BlockPos? = null
+    private val stepped = mutableSetOf<BlockPos>()
+    /** A warp that lines up only from another spot inside its ring: the spot, and whether the step there has been made. */
+    private var ringStep: Triple<RsaNode, Vec3, Boolean>? = null
+    private val ringStepped = mutableSetOf<RsaNode>()
+    /** The camera while an align step turns you for its one tick of movement; put back at the end of the tick. */
+    private var alignCamera: FloatArray? = null
     private var jumpAt = -100
     private val jumpFailed = mutableSetOf<RsaNode>()
     /** The block the last warp was meant to land on, and the ring that sent it. */
@@ -245,6 +272,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         on<WorldEvent.Change> {
             frameRoom = null; clickedSecrets.clear(); minedBars.clear(); clearedAt.clear(); detoured.clear(); detourReturn = null; detourBack = false; jumpFailed.clear(); stopAction("world changed")
             teleportFrom = null; warpGoal = null; pendingOffRoute = null; fallAiming = false; ashfallLast = -1; inFlight.clear()
+            navHops = null; navRing = null; alignRing = null; alignedRing = null; aligner = null
+            stepTarget = null; stepAligner = null; stepSecret = null; stepped.clear(); ringStep = null; ringStepped.clear()
         }
         on<DungeonEvent.Secret.Interact> { val r = creditRing(); r?.awaits?.let { it.collected++ }; counted(r, "clicked ${blockState.block.name.string} at ${blockPos.toShortString()}") }
         on<DungeonEvent.Secret.Item> { val r = creditRing(); r?.awaits?.let { it.collected++ }; counted(r, "picked up ${entity.item.hoverName.string}") }
@@ -285,9 +314,29 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             if (enabled && tick - closeArmed in 0..60 && mc.screen is net.minecraft.client.gui.screens.inventory.ContainerScreen) { mc.player?.closeContainer(); closeArmed = -1000 }
             onTick()
         }
-        on<TickEvent.End> { if (enabled) actIfSent() }
+        on<TickEvent.End> { restoreAlignCamera(); if (enabled) actIfSent() }
         on<KeyEvent.Input>(Priority.LOWEST) {
             if (!enabled || editMode || mc.screen != null) return@on
+            val stepTo = stepTarget
+            val sa = stepAligner
+            if (stepTo != null && sa != null) {
+                val p = mc.player ?: return@on
+                val step = sa.next(p, Vec3(stepTo.x, p.y, stepTo.z))
+                input.forward = step.input.forward; input.backward = step.input.backward; input.left = step.input.left; input.right = step.input.right
+                input.jump = false; input.shift = step.input.shift; input.sprint = false
+                step.yaw?.let { yaw -> alignCamera = floatArrayOf(p.yRot, p.xRot, p.yRotO, p.xRotO); p.yRot = yaw }
+                return@on
+            }
+            val ring = alignRing
+            val a = aligner
+            if (ring != null && a != null) {
+                val p = mc.player ?: return@on
+                val step = a.next(p, Vec3(ring.realPos.x, p.y, ring.realPos.z))
+                input.forward = step.input.forward; input.backward = step.input.backward; input.left = step.input.left; input.right = step.input.right
+                input.jump = false; input.shift = step.input.shift; input.sprint = step.input.sprint
+                step.yaw?.let { yaw -> alignCamera = floatArrayOf(p.yRot, p.xRot, p.yRotO, p.xRotO); p.yRot = yaw }
+                return@on
+            }
             if (secretTarget != null) { input.shift = false; input.sprint = false; return@on }
             val node = current ?: inNode ?: return@on
             input.shift = wantsSneak(node) ?: (mc.player?.lastSentInput?.shift ?: input.shift)
@@ -358,18 +407,23 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         list.forEach { it.update(pos, tick) }
         realNode = pick(list.filter { it.inNode(pos) && !it.triggered })
 
+        // a step: toward a secret, back onto the ring after it, or within a ring to line its warp up
+        stepTarget?.let { q -> if (tickStep(player, q)) return }
         current?.let { node ->
             // left the ring (and not mining down through it): the action no longer applies
             if (!node.inNode(pos) && node.type != RsaType.BREAK && !fallingThrough(node, pos) && !drifted(node, pos, player) && !jumpingIn(node, pos)) { stopAction("left ${name(node)}"); return }
             runNode(node)
             return
         }
+        // going to a start ring: nothing else runs on the way (another ring would start the route part-way)
+        if (navHops != null || navSearching) { tickNav(player, pos); return }
 
         val next = pick(list.filter { it.inNode(pos) && !it.triggered })
         if (next == null) {
             // what was left at the ring you came from gets another look from where you are now
             if (inNode != null) skippedHere.clear()
             inNode = null
+            alignedRing = null; alignRing = null; aligner = null
             // the route's last warp often lands where no ring is: RSA's aura still takes a secret there, so while a run is on,
             // whatever is already in reach (no digging) gets clicked; walk away and it lets go
             if (runStart >= 0 && !ashfall && !chaining && player.onGround()) {
@@ -387,6 +441,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         }
         // zero ping goes on only with a plain warp; anything that needs the crosshair where you really are waits for the landing
         if (chaining && !chainable(next, pos)) { why = "warp in flight"; preAimNext(next, pos); return }
+        // a green start ring, before its route begins: step exactly onto its middle first (the room recorder's start aligner)
+        if (alignStart && next.start && runStart < 0 && !chaining && alignedRing !== next && aligning(player, next)) return
         if (inNode !== next) { inNode = next; next.awaits?.onEnter(); awaitSince = tick; skippedHere.clear() }
         // a ring that waits for secrets digs through to them; on RSA routes every other ring still clicks whatever is
         // already in reach on the way (RSA's secret aura), on Ashfall routes only their waitsecret rings grab
@@ -398,7 +454,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             lastGrabDig = waits; lastGrabCheap = !waits && !ashfall && (secretsLeft() ?: 0) > 0
             grabSecret(dig = waits, cheap = lastGrabCheap)
             if (current != null) return // a detour to a ring nearer a hidden secret has started
-            if (secretTarget != null) { awaitSince = tick; return }
+            if (secretTarget != null || stepTarget != null) { awaitSince = tick; return }
         } else dropSecret()
         if (continueDetour(pos)) return
         if (next.shouldAwait()) {
@@ -427,6 +483,162 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         barBlock = null
         startNode(next)
         runNode(next)
+    }
+
+    /**
+     * Etherwarps to the nearest green start ring of the room you're in: the interactive map's pathfinder finds the way,
+     * and each warp of it goes like any ring's (natural turn, the look on the server before the use).
+     */
+    fun goToStart() {
+        val p = mc.player ?: return
+        if (navSearching) return
+        // (a route without start rings begins at its first ring)
+        val ring = roomNodes().filter { it.start }.ifEmpty { roomNodes().take(1) }.minByOrNull { it.realPos.distanceToSqr(p.position()) }
+            ?: return modMessage("RSA Routes: no route in this room.")
+        if (ring.inNode(p.position())) return
+        val goal = BlockPos.containing(ring.realPos.x, ring.realPos.y - 0.2, ring.realPos.z)
+        val from = p.position()
+        navSearching = true
+        trace("go to start: looking for a way to ${name(ring)} at ${fmt(ring.realPos)}")
+        Thread({
+            val path = runCatching { quoi.api.pathfinding.impl.EtherwarpPathfinder.findPath(from, goal, quoi.api.pathfinding.PathConfig(feedback = false)) }.getOrNull()
+            mc.execute {
+                navSearching = false
+                if (path.isNullOrEmpty()) { trace("go to start: no way to ${name(ring)} found"); modMessage("RSA Routes: couldn't find a way to the start ring."); return@execute }
+                // each node is where you stand and the look that warps you on from there; the last one lands on the ring
+                navHops = ArrayDeque(path.indices.map { k -> (if (k + 1 < path.size) path[k + 1].pos else goal) to (path[k].yaw to path[k].pitch) })
+                navRing = ring
+                trace("go to start: ${path.size} warp(s) to ${name(ring)}")
+            }
+        }, "rsa-route-start").apply { isDaemon = true }.start()
+    }
+
+    /** The next warp of the way to a start ring, once you've landed from the last one. */
+    private fun tickNav(player: net.minecraft.client.player.LocalPlayer, pos: Vec3) {
+        if (navSearching) { why = "go to start: finding a way"; return }
+        val hops = navHops ?: return
+        val ring = navRing
+        if (ring == null || ring.inNode(pos) || hops.isEmpty()) {
+            trace(if (ring != null && ring.inNode(pos)) "go to start: on ${name(ring)}" else "go to start: ended ${ring?.let { "%.1f".format(pos.distanceTo(it.realPos)) }} from ${ring?.let(::name)}")
+            navHops = null; navRing = null
+            return
+        }
+        if (!player.onGround()) { why = "go to start: landing"; return }
+        val (block, look) = hops.removeFirst()
+        val eye = pos.add(0.0, RsaEther.warpEye, 0.0)
+        // a point of the block our own warp model lands on, else the pathfinder's look
+        val point = aimOnto(block, eye) ?: eye.add(lookDir(look.first, look.second).scale(30.0))
+        val hop = RsaNode(RsaType.ETHERWARP, pos, radius = 1.5f, localTarget = point).also { it.realPos = pos; it.realTarget = point }
+        startNode(hop); runNode(hop)
+    }
+
+    /** Lines you up on [ring]'s middle with the room recorder's start aligner; true while still doing it. */
+    private fun aligning(p: net.minecraft.client.player.LocalPlayer, ring: RsaNode): Boolean {
+        val off = kotlin.math.hypot(p.x - ring.realPos.x, p.z - ring.realPos.z)
+        if (alignRing !== ring) {
+            alignRing = ring; aligner = quoi.module.impl.dungeon.recorder.TwoAngleAligner(); alignTicks = 0
+            trace("align: onto ${name(ring)} (${"%.3f".format(off)} off)")
+        }
+        val still = p.onGround() && p.deltaMovement.horizontalDistanceSqr() < 1e-6
+        if (still && (off < 0.02 || aligner!!.finished) || ++alignTicks > 40) {
+            trace("align: ${if (off < 0.02) "on" else "stopped"} ${name(ring)} (${"%.3f".format(off)} off after $alignTicks ticks)")
+            alignedRing = ring; alignRing = null; aligner = null
+            return false
+        }
+        why = "align on start"
+        return true
+    }
+
+    /**
+     * A spot within a step of where you stand from which [secret] is in reach (in view, or behind blocks the breaker takes;
+     * RSA's aura takes it from a little further than you can): crouch-step there with the room recorder's aligner and take
+     * it like any other. The ring's warp is aimed from wherever you then stand. Once per secret. False if there's no such spot.
+     */
+    /** Room for you at [q] (your width at feet and head height) with a floor under you. */
+    private fun standable(q: Vec3): Boolean {
+        val level = mc.level ?: return false
+        fun open(x: Double, y: Double, z: Double) = BlockPos.containing(x, y, z).let { level.getBlockState(it).getCollisionShape(level, it).isEmpty }
+        return listOf(-0.25, 0.25).all { dx -> listOf(-0.25, 0.25).all { dz -> open(q.x + dx, q.y + 0.1, q.z + dz) && open(q.x + dx, q.y + 1.5, q.z + dz) } } &&
+            !open(q.x, q.y - 0.1, q.z)
+    }
+
+    /** A straight crouched step from [from] to [q] goes through open space on the same floor. */
+    private fun walkable(from: Vec3, q: Vec3) = (1..10).all { standable(from.lerp(q, it / 10.0)) }
+
+    /**
+     * A spot inside [n]'s ring (its own spot is no good: from there no look lands on [target], not even from a jump) from
+     * which a steady look does land: the spot, and that look. The nearest first.
+     */
+    private fun spotInRing(n: RsaNode, target: BlockPos, base: Pair<Float, Float>): Pair<Vec3, Pair<Float, Float>>? {
+        val p = mc.player ?: return null
+        val here = p.position()
+        val r = minOf(n.radius.toDouble(), 0.5) - 0.05
+        fun lands(e: Vec3, yaw: Float, pitch: Float) = pitch in -90f..90f &&
+            RsaEther.traverse(e, e.add(lookDir(yaw, pitch).scale(61.0))).let { (b, fits) -> b == target && fits }
+        val m = 0.05f
+        fun steady(e: Vec3, y: Float, pi: Float) = lands(e, y, pi) && lands(e, y + m, pi) && lands(e, y - m, pi) && lands(e, y, pi + m) && lands(e, y, pi - m)
+        val f = listOf(0.15, 0.3, 0.5, 0.7, 0.85)
+        val points = f.flatMap { x -> (f + 0.99).flatMap { y -> f.map { z -> Vec3(target.x + x, target.y + y, target.z + z) } } }
+        return (-3..3).flatMap { i -> (-3..3).map { j -> Vec3(n.realPos.x + i * 0.15, here.y, n.realPos.z + j * 0.15) } }
+            .filter { kotlin.math.hypot(it.x - n.realPos.x, it.z - n.realPos.z) <= r && it.distanceTo(here) > 0.05 }
+            .sortedBy { it.distanceTo(here) }
+            .filter { standable(it) && walkable(here, it) }
+            .firstNotNullOfOrNull { q ->
+                val e = q.add(0.0, RsaEther.warpEye, 0.0)
+                val own = n.realTarget?.let { listOf(RsaEther.angles(it.x - e.x, it.y - e.y, it.z - e.z)) }.orEmpty()
+                (own + listOf(base) + points.map { RsaEther.angles(it.x - e.x, it.y - e.y, it.z - e.z) })
+                    .firstOrNull { (y, pi) -> steady(e, y, pi) }?.let { q to it }
+            }
+    }
+
+    private fun stepFor(secret: BlockPos): Boolean {
+        val p = mc.player ?: return false
+        if (secret in stepped) return false
+        // (right after a landing you're still 0.05 above the floor: measured from the floor)
+        val here = p.position().let { if (!p.onGround() && it.y - Math.floor(it.y) < 0.06) Vec3(it.x, Math.floor(it.y), it.z) else it }
+        val level = mc.level ?: return false
+        // from there it's in reach: in view already, or behind blocks the breaker takes (they get mined from there)
+        fun clickable(e: Vec3) = reachablePoint(secret, e) != null
+        fun minable(e: Vec3): Boolean {
+            if (faceDistance(secret, e) > 4.3) return false
+            val hit = level.clip(net.minecraft.world.level.ClipContext(e, shapeCentre(secret), net.minecraft.world.level.ClipContext.Block.OUTLINE,
+                net.minecraft.world.level.ClipContext.Fluid.NONE, p))
+            val b = hit.blockPos
+            return hit.type == HitResult.Type.BLOCK && b != secret && b !in minedBars && faceDistance(b, e) <= 4.5 && canInstantMine(level.getBlockState(b))
+        }
+        val spots = (-6..6).flatMap { i -> (-6..6).map { j -> here.add(i * 0.2, 0.0, j * 0.2) } }
+            .filter { it.distanceTo(here) in 0.1..1.21 }
+            .sortedBy { it.distanceTo(here) }
+            .filter { walkable(here, it) }
+        val spot = spots.firstOrNull { clickable(it.add(0.0, RsaEther.STAND_EYE_HEIGHT, 0.0)) }
+            ?: spots.firstOrNull { minable(it.add(0.0, RsaEther.STAND_EYE_HEIGHT, 0.0)) }
+            ?: return false
+        stepped += secret
+        trace("secret: ${secret.toShortString()} is just out of reach; stepping ${"%.2f".format(spot.distanceTo(here))} toward it")
+        stepTarget = spot; stepAligner = quoi.module.impl.dungeon.recorder.TwoAngleAligner(); stepTicks = 0; stepSecret = secret
+        return true
+    }
+
+    /** A step under way: true until you're there (or it's stopped trying). */
+    private fun tickStep(p: net.minecraft.client.player.LocalPlayer, q: Vec3): Boolean {
+        val off = kotlin.math.hypot(p.x - q.x, p.z - q.z)
+        val still = p.onGround() && p.deltaMovement.horizontalDistanceSqr() < 1e-6
+        // a step for a secret is over once it's in reach (no need to stand still for the click)
+        val reached = stepSecret?.let { s -> p.onGround() && reachablePoint(s, p.position().add(0.0, RsaEther.STAND_EYE_HEIGHT, 0.0)) != null } == true
+        if (reached || still && (off < 0.03 || stepAligner?.finished == true) || ++stepTicks > 40) {
+            stepSecret = null
+            trace("step: ${if (off < 0.03) "there" else "stopped"} (${"%.3f".format(off)} off after $stepTicks ticks)")
+            stepTarget = null; stepAligner = null
+            return false
+        }
+        why = "secret: step"
+        return true
+    }
+
+    private fun restoreAlignCamera() {
+        val r = alignCamera ?: return
+        alignCamera = null
+        mc.player?.let { it.rotate(r[0], r[1]); it.yRotO = r[2]; it.xRotO = r[3] }
     }
 
     private fun name(n: RsaNode) = nodes.indexOf(n).let { if (it < 0) "recovery ${n.type.id}" else "${n.type.id}#${it + 1}" }
@@ -464,7 +676,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
 
     private fun startNode(n: RsaNode) {
         if (resyncItem && tick - lastActionTick > 100) resyncStep = 1
-        if (runStart < 0) {
+        if (runStart < 0 && navHops == null) {
             runStart = tick; runLastAction = tick; runRoom = roomName(); runActions = 0; runWarps = 0; runSecrets = 0; runWhy.clear()
             trace("RUN START ${runRoom}")
         }
@@ -593,11 +805,24 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 .minByOrNull { floored.distanceToSqr(it.x.toDouble(), it.y.toDouble(), it.z.toDouble()) }
             // RSA's aura clicks chests from up to 5.7 away, you only from your own reach: for one just out of it you go
             // nearer (an etherwarp to a spot that has it in reach), then click it like any other
-            if (secretTarget == null && dig && (secretsLeft() ?: 1) > 0) {
+            if (secretTarget == null && digs && (secretsLeft() ?: 1) > 0) {
                 BlockPos.betweenClosed(here.offset(-6, -6, -6), here.offset(6, 6, 6)).map { it.immutable() }
                     .filter { it !in clickedSecrets && it !in skippedHere && it !in detoured && isSecret(it) && faceDistance(it, e) <= GO_NEARER_RANGE && reachablePoint(it, e) == null }
                     .minByOrNull { faceDistance(it, e) }
-                    ?.let { far -> skippedHere += far; if (detourFor(far)) { secretTarget = null; return } }
+                    ?.let { far ->
+                        if (stepFor(far)) { secretTarget = null; return }
+                        // something the breaker takes in the way of it: gone for like any other secret (what's in the
+                        // way gets mined), and the step comes once the line to it is clear
+                        val hit = level.clip(net.minecraft.world.level.ClipContext(e, shapeCentre(far), net.minecraft.world.level.ClipContext.Block.OUTLINE,
+                            net.minecraft.world.level.ClipContext.Fluid.NONE, p))
+                        val b = hit.blockPos.immutable()
+                        if (hit.type == HitResult.Type.BLOCK && b != far && b !in underFeet && b !in minedBars && faceDistance(b, e) <= 4.5 && canInstantMine(level.getBlockState(b))) {
+                            secretTarget = far
+                        } else {
+                            skippedHere += far
+                            if (dig && detourFor(far)) { secretTarget = null; return }
+                        }
+                    }
             }
             // practice servers show a secret only once you land somewhere it's shown from (digging to it never has): one
             // still hidden after the landing here is gone to from a ring nearer it, or left
@@ -663,8 +888,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         }
         val point = reachablePoint(target, e)
         if (point == null) {
-            // the first block between your eye and the secret
-            val hit = level.clip(net.minecraft.world.level.ClipContext(e, Vec3.atCenterOf(target), net.minecraft.world.level.ClipContext.Block.OUTLINE,
+            // the first block between your eye and the secret (its own model's middle: a lever is nowhere near its block's)
+            val hit = level.clip(net.minecraft.world.level.ClipContext(e, shapeCentre(target), net.minecraft.world.level.ClipContext.Block.OUTLINE,
                 net.minecraft.world.level.ClipContext.Fluid.NONE, p))
             val blocker = hit.blockPos.immutable()
             // the superboom's TNT shows up as a block for a few ticks after the explosion: wait for it to clear
@@ -681,6 +906,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 barBlock = blocker; barSince = tick; dugForTarget++; turned = false; motion = null; limiter = null
                 trace("secret: mining ${level.getBlockState(barBlock!!).block.name.string} at ${barBlock!!.toShortString()} in the way")
             }
+            // in view but just out of reach (the line ends at the secret itself): a ring that waits for it goes nearer
+            else if (barBlock == null && hit.type == HitResult.Type.BLOCK && blocker == target && stepFor(target)) { secretTarget = null }
+            else if (barBlock == null && dig && hit.type == HitResult.Type.BLOCK && blocker == target && detourFor(target)) { skippedHere += target; secretTarget = null }
             else if (barBlock == null) { trace("secret: can't see ${target.toShortString()} (the line ends at ${if (hit.type == HitResult.Type.BLOCK) "${level.getBlockState(blocker).block.name.string} at ${blocker.toShortString()}" else "nothing"}); skipping it"); skippedHere += target; secretTarget = null }
             why = "secret: find a way"
             return
@@ -1157,6 +1385,13 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             RsaType.ETHERWARP -> {
                 if (!onIt && jumpWarp?.n === n) { jumpStep(player, n); return }
                 if (!onIt && ewWait === n) { why = "warp: wait to land"; return }
+                ringStep?.takeIf { it.first === n }?.let { (_, q, started) ->
+                    if (!started) { ringStep = Triple(n, q, true); stepTarget = q; stepAligner = quoi.module.impl.dungeon.recorder.TwoAngleAligner(); stepTicks = 0; why = "warp: step to line it up"; return }
+                    if (stepTarget != null) { why = "warp: step to line it up"; return }
+                    // there: the look is worked out again from this spot (it lands from here now)
+                    ringStep = null; ewFix = null
+                    why = "warp: lined up"; return
+                }
                 val eye = here().add(0.0, RsaEther.warpEye, 0.0)
                 val (landed, fits) = RsaEther.traverse(eye, eye.add(player.getViewVector(1f).scale(61.0)))
                 trace("etherwarp ${name(n)} aim=$want lands=$landed fits=$fits target=${routeBlock(n, eye)}")
@@ -1481,9 +1716,11 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         fun steady(y: Float, pi: Float) = lands(y, pi) && lands(y + m, pi) && lands(y - m, pi) && lands(y, pi + m) && lands(y, pi - m)
         var use = base
         val (pb, pfits) = RsaEther.traverse(eye, eye.add(lookDir(base.first, base.second).scale(61.0)))
-        // as it is if it lands on the route's block, or on a block the route has a ring on (where it was made, it landed there)
+        // as it is if it lands on the route's block, or a block beside it that the route has a ring on (where it was made, it
+        // landed there); a ring further off is another part of the route, and landing there would skip what's in between
         val standing = BlockPos.containing(p.x, p.y - 0.2, p.z)
-        val expected = pb != null && pfits && pb != standing && (pb == target || nodes.any { it !== n && !it.inNode(p) && it.inNode(standingOn(pb)) })
+        val beside = pb != null && maxOf(abs(pb.x - target.x), abs(pb.y - target.y), abs(pb.z - target.z)) <= 1
+        val expected = pb != null && pfits && pb != standing && (pb == target || beside && nodes.any { it !== n && !it.inNode(p) && it.inNode(standingOn(pb)) })
         if (!expected && earlier != null && steady(earlier.first, earlier.second)) {
             // the nudge found a moment ago still lands from here (you settled onto the block, or got pushed a little)
             use = earlier
@@ -1495,7 +1732,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             val nudged = coarse?.let { (cy, cp) ->
                 around(cy, cp, 0.1f, 4).sortedBy { (y, pi) -> yawDiff(y, base.first) + abs(pi - base.second) }.firstOrNull { (y, pi) -> steady(y, pi) } ?: coarse
             }
-            val other = nudged ?: listOf(0.15, 0.3, 0.5, 0.7, 0.85).let { f -> f.flatMap { x -> f.flatMap { y -> f.map { z -> Vec3(target.x + x, target.y + y, target.z + z) } } } }
+            val other = nudged ?: listOf(0.15, 0.3, 0.5, 0.7, 0.85).let { f -> f.flatMap { x -> (f + 0.99).flatMap { y -> f.map { z -> Vec3(target.x + x, target.y + y, target.z + z) } } } }
                 .map { RsaEther.angles(it.x - eye.x, it.y - eye.y, it.z - eye.z) }
                 .sortedBy { yawDiff(it.first, base.first) + abs(it.second - base.second) }.firstOrNull { (y, pi) -> steady(y, pi) }
             use = other ?: base
@@ -1507,12 +1744,17 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             }
             if (ewWait === n) ewWait = null
             // nothing from the ground: from partway up a jump, if a look lands from there
-            val jump = if (other == null && n !in jumpFailed && mc.player!!.onGround()) jumpLook(eye, target, base) else null
+            val jump = if (other == null && n !in jumpFailed && mc.player!!.onGround()) jumpLook(eye, target, base, n.realTarget) else null
             if (jump != null) { use = jump; jumpWarp = JumpWarp(n, jump); jumpAt = -100 }
+            // nor from a jump: another spot inside the ring a look lands from (a crouched step there first)
+            // (once per ring: a step that didn't line it up isn't tried again)
+            val inRing = if (other == null && jump == null && mc.player!!.onGround() && n !in ringStepped) spotInRing(n, target, base) else null
+            if (inRing != null) { use = inRing.second; ringStep = Triple(n, inRing.first, false); ringStepped += n }
             trace(when {
                 nudged != null -> "${name(n)}: the route's look misses ${target.toShortString()} from here; nudged by ${"%.2f".format(use.first - base.first)}/${"%.2f".format(use.second - base.second)}"
                 other != null -> "${name(n)}: the route's look misses ${target.toShortString()} from here; aiming at another point of it (${"%.2f".format(use.first - base.first)}/${"%.2f".format(use.second - base.second)} off)"
                 jump != null -> "${name(n)}: no look from here lands on ${target.toShortString()} (eye ${RsaEther.warpEye}); jumping to warp from higher up (${"%.2f".format(use.first)}/${"%.2f".format(use.second)})"
+                inRing != null -> "${name(n)}: no look from here lands on ${target.toShortString()} (eye ${RsaEther.warpEye}); stepping ${"%.2f".format(inRing.first.distanceTo(p))} within the ring to line it up"
                 else -> "${name(n)}: no look from here lands on ${target.toShortString()} (eye ${RsaEther.warpEye}); warping with the route's own"
             })
         }
@@ -1527,16 +1769,18 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
      * little room either side: the earliest that works (the route's own line first, then the nearest to it), so the
      * warp goes as soon as it can. The first tick's 0.42 is close to the 1.54 eye the route was made with.
      */
-    private fun jumpLook(eye: Vec3, target: BlockPos, base: Pair<Float, Float>): Pair<Float, Float>? {
+    private fun jumpLook(eye: Vec3, target: BlockPos, base: Pair<Float, Float>, aimAt: Vec3? = null): Pair<Float, Float>? {
         fun lands(e: Vec3, yaw: Float, pitch: Float) = pitch in -90f..90f &&
             RsaEther.traverse(e, e.add(lookDir(yaw, pitch).scale(61.0))).let { (b, fits) -> b == target && fits }
         val m = 0.05f
         fun steady(e: Vec3, y: Float, pi: Float) = lands(e, y, pi) && lands(e, y + m, pi) && lands(e, y - m, pi) && lands(e, y, pi + m) && lands(e, y, pi - m)
         val f = listOf(0.15, 0.3, 0.5, 0.7, 0.85)
-        val points = f.flatMap { x -> f.flatMap { y -> f.map { z -> Vec3(target.x + x, target.y + y, target.z + z) } } }
+        val points = f.flatMap { x -> (f + 0.99).flatMap { y -> f.map { z -> Vec3(target.x + x, target.y + y, target.z + z) } } }
         return JUMP_RISES.firstNotNullOfOrNull { rise ->
             val e = eye.add(0.0, rise, 0.0)
-            (listOf(base) + points.map { RsaEther.angles(it.x - e.x, it.y - e.y, it.z - e.z) }.sortedBy { yawDiff(it.first, base.first) + abs(it.second - base.second) })
+            // the route's own aim point from up there first (its line, just from higher), then the route's look, then the rest
+            val own = aimAt?.let { listOf(RsaEther.angles(it.x - e.x, it.y - e.y, it.z - e.z)) }.orEmpty()
+            (own + listOf(base) + points.map { RsaEther.angles(it.x - e.x, it.y - e.y, it.z - e.z) }.sortedBy { yawDiff(it.first, base.first) + abs(it.second - base.second) })
                 .firstOrNull { (y, pi) -> steady(e, y, pi) }
         }
     }
@@ -1730,7 +1974,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         for (n in list) {
             val c = colour(n)
             val lift = when (n.type) { RsaType.BAT -> 0.3; RsaType.BOOM -> 0.2; RsaType.USE -> 0.1; else -> 0.0 }
-            ctx.drawCylinder(n.realPos.add(0.0, lift, 0.0), n.radius, 0f, c, thickness = if (n === current) 4f else 2f, depth = true)
+            ctx.drawCylinder(n.realPos.add(0.0, lift, 0.0), n.radius, 0f, c, thickness = if (n === current) 4f else 2f, depth = !(n.start && startEsp))
             if (n.type == RsaType.ETHERWARP) n.realTarget?.let { ctx.drawLine(listOf(n.realPos, it), c, true, 1.5f) }
             if (n.type == RsaType.BOOM) n.realTarget?.let { t -> ctx.drawFilledBox(AABB(t.x - 0.1, t.y - 0.1, t.z - 0.1, t.x + 0.1, t.y + 0.1, t.z + 0.1), c, false) }
             if (n.type == RsaType.BREAK) n.realBlocks.forEach { b ->
@@ -1782,7 +2026,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     }
 
     fun debugFirst(index: Int = -1): Vec3? = roomNodes().let { l -> if (index >= 0) l.getOrNull(index)?.realPos else l.minByOrNull { if (it.order >= 0) it.order else if (it.start) 0 else 1 }?.realPos }
-    fun debugStarts(): List<Vec3> = roomNodes().filter { it.start }.map { it.realPos }
+    fun debugStarts(): List<Vec3> = roomNodes().filter { it.start }.ifEmpty { roomNodes().take(1) }.map { it.realPos }
     /** Dev: where ring #[index]'s warp line goes from its ring at each eye height (the ground, Hypixel's, a jump's). */
     fun debugWarp(index: Int): String {
         val n = nodes.getOrNull(index - 1)?.takeIf { it.type == RsaType.ETHERWARP } ?: return "no etherwarp #$index here"
