@@ -516,7 +516,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             if (dropThroughHole(player, pos)) return
             // the end of one part of the route with secrets still to get: on to the start ring of a part not run yet
             // (the counter lags a click by a few ticks: none for a moment before deciding there's still something to get)
-            if (runStart >= 0 && !chaining && player.onGround() && stepTarget == null && tick - runLastAction > 8 && tick - clickedAt > 12 && (secretsLeft() ?: 1) > 0) {
+            if (runStart >= 0 && !chaining && player.onGround() && stepTarget == null && tick - runLastAction > 8 && tick - clickedAt > 12 && (secretsLeft() ?: 0) > 0) {
                 // a lever pulled: a locked chest it opened is gone back to first, before any more of the route
                 if (leverAt >= 0 && goToSecret(pos) { it.contains("locked", true) }) return
                 nextPart(pos)?.let { s ->
