@@ -375,6 +375,22 @@ object ScanUtils : EventListener, Shortcuts {
         }
     }
 
+    /**
+     * Dev: the room tiles (middles on the grid) within [radius] of ([x], [z]): each one's cores (from its own height, and
+     * the plain one) and the room each is known as, if any. For finding a room's cores where it isn't detected.
+     */
+    fun debugCores(x: Int, z: Int, radius: Int = 40): String = buildString {
+        for (col in 0..10 step 2) for (row in 0..10 step 2) {
+            val wx = START + col * 16; val wz = START + row * 16
+            if (kotlin.math.abs(wx - x) > radius || kotlin.math.abs(wz - z) > radius) continue
+            val chunk = level.chunkSource.getChunk(wx shr 4, wz shr 4, false) ?: continue
+            val h = getTopLayerOfRoom(Vec2i(wx, wz), chunk)
+            if (h <= 0) { append("tile $wx $wz height $h (nothing to scan; grid ${grid[row * 11 + col]?.let { (it as? OdonRoom)?.data?.name ?: it.javaClass.simpleName }})\n"); continue }
+            val legacy = getRoomCore(Vec2i(wx, wz), chunk, h); val plain = getRoomCore(Vec2i(wx, wz), chunk)
+            append("tile $wx $wz height $h cores $legacy ${coreToRoomData[legacy]?.name ?: "-"} / $plain ${coreToRoomData[plain]?.name ?: "-"}\n")
+        }
+    }
+
     private fun getRoomCore(vec2: Vec2i, chunk: LevelChunk, roomHeight: Int? = null): Int {
         val sb = StringBuilder(1024)
         val top = roomHeight?.coerceIn(11..140) ?: 140
