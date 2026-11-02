@@ -88,6 +88,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private var inNode: RsaNode? = null
     private var aim: Pair<Float, Float>? = null
     private var motion: RotationAnimation? = null
+    /** The look [motion] was begun for. */
+    private var motionTarget: Pair<Float, Float>? = null
     private var limiter: SimonSaysTurnLimiter? = null
     private var turned = false
     private var crouched = 0
@@ -162,6 +164,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private var hasRedstoneKey = false
     /** When a ring last used a wither blade (its teleport in place is told apart from a warp's landing). */
     private var bladeAt = -100
+    /** A bat ring of the route no bat came near while one flew about further off: gone back to at the route's end. */
+    private var batMissed: RsaNode? = null
+    private val batReturns = HashMap<RsaNode, Int>()
     /** Where the key went (on top of the redstone block clicked): its skull there isn't picked up again. */
     private var keyPlacedAt: BlockPos? = null
     /** A room that said no digging ("a mystical force prevents you digging in this room"): nothing is mined or boomed there. */
@@ -334,7 +339,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         on<WorldEvent.Change> {
             frameRoom = null; clickedSecrets.clear(); minedBars.clear(); clearedAt.clear(); detoured.clear(); detourReturn = null; detourBack = false; jumpFailed.clear(); stopAction("world changed")
             teleportFrom = null; warpGoal = null; pendingOffRoute = null; fallAiming = false; ashfallLast = -1; inFlight.clear()
-            navHops = null; navRing = null; navSpot = null; navSecret = null; cleanupLever = null; leversSeen.clear(); hasRedstoneKey = false; keyPlacedAt = null; noDigRoom = null; cleanupTried.clear(); cleanupSpotsUsed.clear(); boomsMade.clear(); boomsChecked.clear(); pickedItems.clear(); alignRing = null; alignedRing = null; aligner = null
+            navHops = null; navRing = null; navSpot = null; navSecret = null; cleanupLever = null; leversSeen.clear(); hasRedstoneKey = false; keyPlacedAt = null; noDigRoom = null; batMissed = null; batReturns.clear(); cleanupTried.clear(); cleanupSpotsUsed.clear(); boomsMade.clear(); boomsChecked.clear(); pickedItems.clear(); alignRing = null; alignedRing = null; aligner = null
             stepTarget = null; stepAligner = null; stepSecret = null; stepGoal = null; steppedOff = null; stepped.clear(); jumpClick = null; jumpClicked.clear(); jumpNoted.clear(); ringStep = null; ringStepped.clear(); lastBreak = null; ranThisRun.clear(); partsTried.clear()
         }
         on<DungeonEvent.Secret.Interact> {
@@ -574,6 +579,16 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                     trace("this part is done; on to ${name(s)}, the start of a part not run yet")
                     goToStart(s)
                     return
+                }
+                // a bat ring no bat came near, with one still flying about there: back to it (it wanders back), twice at most
+                batMissed?.let { r ->
+                    batMissed = null
+                    if (batReturns.merge(r, 1, Int::plus)!! <= 2 && mc.level!!.getEntitiesOfClass(Bat::class.java, AABB(r.realPos, r.realPos).inflate(24.0)).any { it.isAlive }) {
+                        ranThisRun -= r; partsTried -= r
+                        trace("a bat is still about: back to ${name(r)} for it")
+                        goToStart(r)
+                        return
+                    }
                 }
                 // no part of the route left: to each secret it left, by the pathfinder
                 if (goToSecret(pos)) return
@@ -1065,7 +1080,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
 
     private fun startNode(n: RsaNode) {
         if (resyncItem && tick - lastActionTick > 100) resyncStep = 1
-        if (runStart < 0 && navHops == null) { ranThisRun.clear(); partsTried.clear(); cleanupTried.clear(); cleanupSpotsUsed.clear(); boomsMade.clear(); boomsChecked.clear(); pickedItems.clear(); leverAt = -1; leversSeen.clear(); cleanupLever = null }
+        if (runStart < 0 && navHops == null) { ranThisRun.clear(); partsTried.clear(); cleanupTried.clear(); cleanupSpotsUsed.clear(); boomsMade.clear(); boomsChecked.clear(); pickedItems.clear(); leverAt = -1; leversSeen.clear(); cleanupLever = null; batMissed = null; batReturns.clear() }
         if (nodes.indexOf(n) >= 0) { ranThisRun += n; steppedOff = null }
         if (runStart < 0 && navHops == null) {
             runStart = tick; runLastAction = tick; runRoom = roomName(); runActions = 0; runWarps = 0; runSecrets = 0; runWhy.clear()
@@ -1944,7 +1959,11 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 // RSA waits in the ring for a bat to come close; three seconds at most here, nearly five while one flies
                 // about further off (they wander back: Water's went from 9 to 15 away and back to 7 within four seconds;
                 // under the ring's 100-tick limit)
-                if (!near) { why = "bat: none near"; if (actionTicks > (if (bats.isEmpty()) 60 else 95)) done("no bat came near"); return }
+                if (!near) {
+                    why = "bat: none near"
+                    if (actionTicks > (if (bats.isEmpty()) 60 else 95)) { if (bats.isNotEmpty() && nodes.indexOf(n) >= 0) batMissed = n; done("no bat came near") }
+                    return
+                }
             }
             else -> {}
         }
@@ -2543,7 +2562,11 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         if ((current == null && secretTarget == null && teleportFrom == null && !fallAiming && inNode == null) || mc.screen != null) return
         if (yawDiff(p.yRot, target.first) < 0.05f && abs(p.xRot - target.second) < 0.05f) { p.rotate(target.first, target.second); turned = true; return }
         turned = false
-        val anim = motion ?: RotationAnimation(p.yRot.toDouble(), p.xRot.toDouble(), rotationTime).also { motion = it }
+        // (the look to go to moved: a new turn from where the camera is now. The natural turn's speed scales with how far
+        // its target was from where it began, so one begun right where the new target is barely moves at all: Mossy's
+        // camera stuck at -141 with the blocker at -90, the turn having begun at -90 for the next warp's -158)
+        if (motion != null && motionTarget?.let { yawDiff(it.first, target.first) > 1f || abs(it.second - target.second) > 1f } != false) { motion = null; limiter = null }
+        val anim = motion ?: RotationAnimation(p.yRot.toDouble(), p.xRot.toDouble(), rotationTime).also { motion = it; motionTarget = target }
         val lim = limiter ?: SimonSaysTurnLimiter(turnSpeed.toDouble()).also { limiter = it }
         val now = System.nanoTime() / 1_000_000
         val step = anim.sample(target.first.toDouble(), target.second.toDouble(), mc.options.sensitivity().get(), now)
