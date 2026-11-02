@@ -414,7 +414,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             if (teleportFrom != null && unformatted.contains("There are blocks in the way")) { trace("server: there are blocks in the way"); teleportWait = 0 }
             if (inFlight.isNotEmpty() && unformatted.contains("There are blocks in the way")) zeroPingFailed("the server says there are blocks in the way")
             // (puzzle rooms: what's mined comes straight back, booms too)
-            if (unformatted.contains("prevents you digging in this room")) Dungeon.currentRoom?.name?.let { if (noDigRoom != it) trace("no digging in $it"); noDigRoom = it }
+            // ("A mystical force prevents you digging in this room!" here; worded a little differently elsewhere, maybe)
+            if (unformatted.contains("mystical force", true) && unformatted.contains("dig", true)) Dungeon.currentRoom?.name?.let { if (noDigRoom != it) trace("no digging in $it"); noDigRoom = it }
         }
         // RSA's trigger: a click restarts the rings you're in and skips their waits
         on<MouseEvent.Click> {
@@ -1230,14 +1231,16 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 ?.takeIf { it !in clickedSecrets && it !in skippedHere && isSecret(it) && digs }
             secretTarget = goal ?: BlockPos.betweenClosed(here.offset(-5, -5, -5), here.offset(5, 5, 5))
                 .map { it.immutable() }
-                .filter { it !in clickedSecrets && it !in skippedHere && isSecret(it) && faceDistance(it, e) <= 4.5 && (digs || reachablePoint(it, e) != null) }
+                // (a redstone block for the key only when it's in reach and view as it is: most are just part of the room,
+                // nothing to dig toward)
+                .filter { it !in clickedSecrets && it !in skippedHere && isSecret(it) && faceDistance(it, e) <= 4.5 && (digs && !keySocket(it) || reachablePoint(it, e) != null) }
                 .filterNot { digs && later(it) }
                 .minByOrNull { floored.distanceToSqr(it.x.toDouble(), it.y.toDouble(), it.z.toDouble()) }
             // RSA's aura clicks chests from up to 5.7 away, you only from your own reach: for one just out of it you go
             // nearer (an etherwarp to a spot that has it in reach), then click it like any other
             if (secretTarget == null && digs && (secretsLeft() ?: 1) > 0) {
                 BlockPos.betweenClosed(here.offset(-6, -6, -6), here.offset(6, 6, 6)).map { it.immutable() }
-                    .filter { it !in clickedSecrets && it !in skippedHere && it !in detoured && isSecret(it) && faceDistance(it, e) <= GO_NEARER_RANGE && reachablePoint(it, e) == null }
+                    .filter { it !in clickedSecrets && it !in skippedHere && it !in detoured && isSecret(it) && !keySocket(it) && faceDistance(it, e) <= GO_NEARER_RANGE && reachablePoint(it, e) == null }
                     .minByOrNull { faceDistance(it, e) }
                     ?.let { far ->
                         if (stepFor(far)) { secretTarget = null; return }
@@ -2426,6 +2429,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         ewFix = Triple(n, p, use)
         return use
     }
+
+    /** A redstone block, which is a "secret" only while you have the key to put on one. */
+    private fun keySocket(b: BlockPos) = mc.level?.getBlockState(b)?.block == net.minecraft.world.level.block.Blocks.REDSTONE_BLOCK
 
     /** A skull showing on top of a redstone block you clicked with the key: that was its socket, the key is in. */
     private fun keyShown(pos: BlockPos) {
