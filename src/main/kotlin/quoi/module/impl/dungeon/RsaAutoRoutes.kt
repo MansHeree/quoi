@@ -146,6 +146,24 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private var navSpot: BlockPos? = null
     /** When a lever was last pulled: a locked chest it opens is gone back to before any more of the route runs. */
     private var leverAt = -1
+    /**
+     * Levers gone for this run: one the route couldn't pull from where it waits (RSA's aura reaches through walls) is gone
+     * to by the cleanup like a secret, as it may open the way to the room's last one (Purple Flags' gate).
+     */
+    private val leversSeen = mutableSetOf<BlockPos>()
+    /** What the cleanup's way is for: gone for first once there. */
+    private var navSecret: BlockPos? = null
+    /** A lever the cleanup went to: once pulled, the rings the route gave up on get another go (it may have opened their way). */
+    private var cleanupLever: BlockPos? = null
+    /**
+     * The redstone key picked up (its skull clicked): it goes onto a redstone block with a right-click, like RSA's aura does
+     * it, so until then those count as secrets (Redstone Key's door to its last chest).
+     */
+    private var hasRedstoneKey = false
+    /** Where the key went (on top of the redstone block clicked): its skull there isn't picked up again. */
+    private var keyPlacedAt: BlockPos? = null
+    /** A room that said no digging ("a mystical force prevents you digging in this room"): nothing is mined or boomed there. */
+    private var noDigRoom: String? = null
     /** Boom rings of the route already done from elsewhere ([missedBoomFor]). */
     private val boomsMade = mutableSetOf<RsaNode>()
     private val boomsChecked = mutableSetOf<Pair<RsaNode, RsaNode>>()
@@ -314,15 +332,29 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         on<WorldEvent.Change> {
             frameRoom = null; clickedSecrets.clear(); minedBars.clear(); clearedAt.clear(); detoured.clear(); detourReturn = null; detourBack = false; jumpFailed.clear(); stopAction("world changed")
             teleportFrom = null; warpGoal = null; pendingOffRoute = null; fallAiming = false; ashfallLast = -1; inFlight.clear()
-            navHops = null; navRing = null; navSpot = null; cleanupTried.clear(); cleanupSpotsUsed.clear(); boomsMade.clear(); boomsChecked.clear(); pickedItems.clear(); alignRing = null; alignedRing = null; aligner = null
+            navHops = null; navRing = null; navSpot = null; navSecret = null; cleanupLever = null; leversSeen.clear(); hasRedstoneKey = false; keyPlacedAt = null; noDigRoom = null; cleanupTried.clear(); cleanupSpotsUsed.clear(); boomsMade.clear(); boomsChecked.clear(); pickedItems.clear(); alignRing = null; alignedRing = null; aligner = null
             stepTarget = null; stepAligner = null; stepSecret = null; stepGoal = null; steppedOff = null; stepped.clear(); jumpClick = null; jumpClicked.clear(); jumpNoted.clear(); ringStep = null; ringStepped.clear(); lastBreak = null; ranThisRun.clear(); partsTried.clear()
         }
         on<DungeonEvent.Secret.Interact> {
             val r = creditRing(); r?.awaits?.let { it.collected++ }
+            // (the redstone key's skull: picked up with this click)
+            if (blockState.block == net.minecraft.world.level.block.Blocks.PLAYER_HEAD || blockState.block == net.minecraft.world.level.block.Blocks.PLAYER_WALL_HEAD) {
+                val id = (mc.level?.getBlockEntity(blockPos) as? net.minecraft.world.level.block.entity.SkullBlockEntity)?.ownerProfile?.partialProfile()?.id
+                if (id?.toString() == REDSTONE_KEY_ID || Dungeon.isRedstoneKey(id)) { hasRedstoneKey = true; trace("secret: picked up the redstone key") }
+            }
             // (a lever opens the room's locked chest: one clicked or given up on while it was locked gets another go)
             if (blockState.block == net.minecraft.world.level.block.Blocks.LEVER) {
                 leverAt = tick
                 mc.player?.let { p -> secretSpots(p.position(), 64.0).filter { it.second.contains("locked", true) }.forEach { (b, _) -> clickedSecrets -= b; skippedHere -= b; cleanupTried -= b } }
+                // (pulled by the cleanup, after the route was done: the rings it gave up on may work now, a gate it opened, say)
+                if (blockPos == cleanupLever) {
+                    cleanupLever = null
+                    val retry = ranThisRun.filter { (warpRetries[it] ?: 0) >= 3 }.toSet()
+                    trace("lever pulled by the cleanup: ${if (retry.isEmpty()) "no ring given up on" else retry.joinToString { name(it) } + " get another go"}")
+                    ranThisRun -= retry; partsTried -= retry; retry.forEach { warpRetries.remove(it) }
+                    // (and the secrets the cleanup couldn't get to: the way may be open now; a spot used stays used)
+                    cleanupTried.clear()
+                }
             }
             counted(r, "clicked ${blockState.block.name.string} at ${blockPos.toShortString()}")
         }
@@ -363,6 +395,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         on<ChatEvent.Packet> {
             if (teleportFrom != null && unformatted.contains("There are blocks in the way")) { trace("server: there are blocks in the way"); teleportWait = 0 }
             if (inFlight.isNotEmpty() && unformatted.contains("There are blocks in the way")) zeroPingFailed("the server says there are blocks in the way")
+            // (puzzle rooms: what's mined comes straight back, booms too)
+            if (unformatted.contains("prevents you digging in this room")) Dungeon.currentRoom?.name?.let { if (noDigRoom != it) trace("no digging in $it"); noDigRoom = it }
         }
         // RSA's trigger: a click restarts the rings you're in and skips their waits
         on<MouseEvent.Click> {
@@ -661,10 +695,15 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         if (navSearching) return true
         val p = mc.player ?: return false
         val level = mc.level ?: return false
-        val left = secretSpots(pos, 48.0)
+        // (a lever the route couldn't pull goes first: it may open the way to the others; one already pulled, by someone
+        // else say, is left as it is)
+        val levers = leversSeen.filter { b -> level.getBlockState(b).let { it.block == net.minecraft.world.level.block.Blocks.LEVER &&
+            !it.getValue(net.minecraft.world.level.block.LeverBlock.POWERED) } && Vec3.atCenterOf(b).distanceTo(pos) <= 48.0 }
+            .map { it to "Lever" }
+        val left = (secretSpots(pos, 48.0) + levers)
             .filter { (b, label) -> b !in clickedSecrets && b !in cleanupTried && !label.contains("Bat", true) && only(label) &&
                 pickedItems.none { it.distanceTo(Vec3.atCenterOf(b)) < 1.5 } }
-            .sortedBy { (b, _) -> Vec3.atCenterOf(b).distanceTo(pos) }
+            .sortedWith(compareBy({ (_, label) -> label != "Lever" }, { (b, _) -> Vec3.atCenterOf(b).distanceTo(pos) }))
         for ((secret, label) in left) {
             // (three spots at most for one secret: a hidden one may show from the next spot when it didn't from this one)
             val usedSpots = cleanupSpotsUsed.getOrPut(secret) { mutableSetOf() }
@@ -692,7 +731,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                     val (end, path) = found ?: run { cleanupTried += secret; trace("go to secret: no way to ${secret.toShortString()} found"); return@execute }
                     usedSpots += end
                     navHops = ArrayDeque(path.indices.map { k -> (if (k + 1 < path.size) path[k + 1].pos else end) to (path[k].yaw to path[k].pitch) })
-                    navRing = null; navSpot = end
+                    navRing = null; navSpot = end; navSecret = secret
+                    if (label == "Lever") cleanupLever = secret
                     trace("go to secret: ${path.size} warp(s) to ${end.toShortString()} for ${secret.toShortString()}")
                 }
             }, "rsa-route-secret").apply { isDaemon = true }.start()
@@ -716,16 +756,24 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         val hidden = hiddenSecret(secret)
         // (truly open over it: a carpet or a slab counts as room for an etherwarp, but you land on top of it)
         fun open(b: BlockPos) = level.getBlockState(b).getCollisionShape(level, b).isEmpty
-        return BlockPos.betweenClosed(secret.offset(-4, -6, -4), secret.offset(4, 2, 4)).map { it.immutable() }
+        // (or in reach and view from up a jump there, with room over your head: the jump click takes it then; one already
+        // showing only, a hidden one shows from where you land)
+        val dims = p.getDimensions(net.minecraft.world.entity.Pose.STANDING)
+        fun fromJump(feet: Vec3) = !hidden && JUMP_RISES.take(5).any { rise ->
+            val je = feet.add(0.0, RsaEther.STAND_EYE_HEIGHT + rise, 0.0)
+            faceDistance(secret, je) <= 4.2 && level.noCollision(p, dims.makeBoundingBox(feet).move(0.0, rise, 0.0)) && sees(je)
+        }
+        val (ground, jump) = BlockPos.betweenClosed(secret.offset(-4, -6, -4), secret.offset(4, 2, 4)).map { it.immutable() }
             .filter { it.etherwarpable && open(it.above()) && open(it.above(2)) }
             .map { it to Vec3(it.x + 0.5, it.y + 1.0, it.z + 0.5) }
             .filter { (_, feet) -> nodes.none { n -> n.inNode(feet) } }
-            .filter { (_, feet) ->
+            .partition { (_, feet) ->
                 val se = feet.add(0.0, RsaEther.STAND_EYE_HEIGHT, 0.0)
                 faceDistance(secret, se) <= 4.2 && sees(se) && (!hidden || sees(feet.add(0.0, RsaEther.SNEAK_EYE_HEIGHT, 0.0)))
             }
-            .sortedBy { (_, feet) -> feet.distanceTo(pos) }
-            .map { it.first }
+        // (from the ground first)
+        return ground.sortedBy { (_, feet) -> feet.distanceTo(pos) }.map { it.first } +
+            jump.filter { (_, feet) -> fromJump(feet) }.sortedBy { (_, feet) -> feet.distanceTo(pos) }.map { it.first }
     }
 
     /** The next warp of the way to a start ring, once you've landed from the last one. */
@@ -741,8 +789,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 else -> "go to start: ended ${ring?.let { "%.1f".format(pos.distanceTo(it.realPos)) }} from ${ring?.let(::name)}"
             })
             navHops = null; navRing = null; navSpot = null
-            // (a secret given up on where it was out of reach gets its look again from here)
-            if (spot != null) skippedHere.clear()
+            // (a secret given up on where it was out of reach gets its look again from here; the one the way was for first)
+            if (spot != null) { skippedHere.clear(); stepGoal = navSecret }
+            navSecret = null
             // landed beside it (its own block couldn't be warped onto): a step onto it
             val onto = ring?.let { Vec3(it.realPos.x, pos.y, it.realPos.z) }
             val side = if (ring != null && onto != null && !ring.inNode(pos) && player.onGround() && abs(pos.y - ring.realPos.y) < 0.6 && kotlin.math.hypot(pos.x - ring.realPos.x, pos.z - ring.realPos.z) < 1.8) stepSide(pos, onto) else null
@@ -991,7 +1040,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
 
     private fun startNode(n: RsaNode) {
         if (resyncItem && tick - lastActionTick > 100) resyncStep = 1
-        if (runStart < 0 && navHops == null) { ranThisRun.clear(); partsTried.clear(); cleanupTried.clear(); cleanupSpotsUsed.clear(); boomsMade.clear(); boomsChecked.clear(); pickedItems.clear(); leverAt = -1 }
+        if (runStart < 0 && navHops == null) { ranThisRun.clear(); partsTried.clear(); cleanupTried.clear(); cleanupSpotsUsed.clear(); boomsMade.clear(); boomsChecked.clear(); pickedItems.clear(); leverAt = -1; leversSeen.clear(); cleanupLever = null }
         if (nodes.indexOf(n) >= 0) { ranThisRun += n; steppedOff = null }
         if (runStart < 0 && navHops == null) {
             runStart = tick; runLastAction = tick; runRoom = roomName(); runActions = 0; runWarps = 0; runSecrets = 0; runWhy.clear()
@@ -1034,10 +1083,15 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         return when (level.getBlockState(pos).block) {
             net.minecraft.world.level.block.Blocks.LEVER, net.minecraft.world.level.block.Blocks.CHEST,
             net.minecraft.world.level.block.Blocks.TRAPPED_CHEST -> true
+            // (where the redstone key goes, once you have it)
+            net.minecraft.world.level.block.Blocks.REDSTONE_BLOCK -> hasRedstoneKey
             // wither essence and the redstone key, by the skull's owner: RSA's ids and the ones quoi counts secrets by
             net.minecraft.world.level.block.Blocks.PLAYER_HEAD, net.minecraft.world.level.block.Blocks.PLAYER_WALL_HEAD ->
                 (level.getBlockEntity(pos) as? net.minecraft.world.level.block.entity.SkullBlockEntity)?.ownerProfile?.partialProfile()?.id.let { id ->
-                    id?.toString().let { it == WITHER_ESSENCE_ID || it == REDSTONE_KEY_ID } || Dungeon.isWitherEssence(id) || Dungeon.isRedstoneKey(id)
+                    val key = id?.toString() == REDSTONE_KEY_ID || Dungeon.isRedstoneKey(id)
+                    // (the key placed on the redstone block shows there: taking it back could shut the door again)
+                    if (key) pos != keyPlacedAt
+                    else id?.toString() == WITHER_ESSENCE_ID || Dungeon.isWitherEssence(id)
                 }
             else -> false
         }
@@ -1045,6 +1099,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
 
     /** RSA DungeonBreaker.canInstantMine: what the Dungeonbreaker breaks in one hit. */
     private fun canInstantMine(state: net.minecraft.world.level.block.state.BlockState): Boolean {
+        // (the room said no digging: nothing to mine or boom out of the way here)
+        if (noDigRoom != null && noDigRoom == Dungeon.currentRoom?.name) return false
         val b = state.block
         val blacklist = setOf(net.minecraft.world.level.block.Blocks.BARRIER, net.minecraft.world.level.block.Blocks.COMMAND_BLOCK,
             net.minecraft.world.level.block.Blocks.IRON_BLOCK, net.minecraft.world.level.block.Blocks.BEDROCK, net.minecraft.world.level.block.Blocks.PISTON,
@@ -1164,6 +1220,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 }
             }
             secretTicks = 0; barBlock = null; boomBlock = null; dugForTarget = 0; turned = false; motion = null; limiter = null
+            secretTarget?.let { if (level.getBlockState(it).block == net.minecraft.world.level.block.Blocks.LEVER) leversSeen += it }
             secretTarget?.let { trace("secret: going for ${level.getBlockState(it).block.name.string} at ${it.toShortString()}") } ?: return
         }
         val target = secretTarget!!
@@ -1276,6 +1333,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     /** The click on [target], with the crosshair ([hit], the vanilla pick within your reach) on it. */
     private fun clickSecret(p: net.minecraft.client.player.LocalPlayer, target: BlockPos, hit: BlockHitResult) {
         if (mc.level!!.getBlockState(target).block.let { it == net.minecraft.world.level.block.Blocks.CHEST || it == net.minecraft.world.level.block.Blocks.TRAPPED_CHEST }) closeArmed = tick
+        // (the key goes onto it: none left to place)
+        if (mc.level!!.getBlockState(target).block == net.minecraft.world.level.block.Blocks.REDSTONE_BLOCK) { hasRedstoneKey = false; keyPlacedAt = target.above(); trace("secret: redstone key placed") }
         Recorders.noteUse()
         mc.gameMode?.useItemOn(p, InteractionHand.MAIN_HAND, hit)
         p.swing(InteractionHand.MAIN_HAND)
@@ -1853,10 +1912,11 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 if (mc.level!!.getBlockState(block).isAir) { trace("${name(n)}: ${block.toShortString()} is air (aim point ${fmt(n.realTarget!!)}, eye ${fmt(player.eyePosition)})"); done("already blown"); return }
             }
             RsaType.BAT -> {
-                val near = mc.level!!.getEntitiesOfClass(Bat::class.java, AABB(player.position(), player.position()).inflate(10.0))
-                    .any { it.distanceToSqr(player.position()) < 100 }
-                // RSA waits in the ring for a bat to come close; three seconds at most here
-                if (!near) { why = "bat: none near"; if (actionTicks > 60) done("no bat came near"); return }
+                val bats = mc.level!!.getEntitiesOfClass(Bat::class.java, AABB(player.position(), player.position()).inflate(24.0)).filter { it.isAlive }
+                val near = bats.any { it.distanceToSqr(player.position()) < 100 }
+                // RSA waits in the ring for a bat to come close; three seconds at most here, six while one flies about
+                // further off (they wander back: Water's went from 9 to 15 away and back to 7 within four seconds)
+                if (!near) { why = "bat: none near"; if (actionTicks > (if (bats.isEmpty()) 60 else 120)) done("no bat came near"); return }
             }
             else -> {}
         }
