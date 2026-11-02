@@ -397,8 +397,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         on<PacketEvent.ReceivedPost, ClientboundPlayerPositionPacket> { if (teleportFrom != null) { teleportWait = 0; teleported = true } }
         // a block changed near you (a boom's blast reaching your client, a block mined): the warp look worked out before it
         // is worked out again
-        on<PacketEvent.ReceivedPost, ClientboundBlockUpdatePacket> { blockChanged(packet.pos) }
-        on<PacketEvent.ReceivedPost, ClientboundSectionBlocksUpdatePacket> { packet.runUpdates { pos, _ -> blockChanged(pos) } }
+        on<PacketEvent.ReceivedPost, ClientboundBlockUpdatePacket> { blockChanged(packet.pos); keyShown(packet.pos) }
+        on<PacketEvent.ReceivedPost, ClientboundSectionBlocksUpdatePacket> { packet.runUpdates { pos, _ -> blockChanged(pos); keyShown(pos.immutable()) } }
         // the server's own count of the room's secrets (its total can differ from quoi's room data)
         on<ChatEvent.ActionBar> {
             Regex("""(\d+)/(\d+) Secrets""").find(message.replace(Regex("§."), ""))?.let { m ->
@@ -1375,8 +1375,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     /** The click on [target], with the crosshair ([hit], the vanilla pick within your reach) on it. */
     private fun clickSecret(p: net.minecraft.client.player.LocalPlayer, target: BlockPos, hit: BlockHitResult) {
         if (mc.level!!.getBlockState(target).block.let { it == net.minecraft.world.level.block.Blocks.CHEST || it == net.minecraft.world.level.block.Blocks.TRAPPED_CHEST }) closeArmed = tick
-        // (the key goes onto it: none left to place)
-        if (mc.level!!.getBlockState(target).block == net.minecraft.world.level.block.Blocks.REDSTONE_BLOCK) { hasRedstoneKey = false; keyPlacedAt = target.above(); trace("secret: redstone key placed") }
+        // (the key goes onto it if it's the socket: placed once its skull shows on top, see keyShown; any other redstone
+        // block in reach gets its click too, like RSA's aura does it)
+        if (mc.level!!.getBlockState(target).block == net.minecraft.world.level.block.Blocks.REDSTONE_BLOCK) trace("secret: the redstone key onto ${target.toShortString()}")
         Recorders.noteUse()
         mc.gameMode?.useItemOn(p, InteractionHand.MAIN_HAND, hit)
         p.swing(InteractionHand.MAIN_HAND)
@@ -2399,6 +2400,15 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         }
         ewFix = Triple(n, p, use)
         return use
+    }
+
+    /** A skull showing on top of a redstone block you clicked with the key: that was its socket, the key is in. */
+    private fun keyShown(pos: BlockPos) {
+        if (!hasRedstoneKey || pos.below() !in clickedSecrets) return
+        val block = mc.level?.getBlockState(pos)?.block ?: return
+        if (block != net.minecraft.world.level.block.Blocks.PLAYER_HEAD && block != net.minecraft.world.level.block.Blocks.PLAYER_WALL_HEAD) return
+        hasRedstoneKey = false; keyPlacedAt = pos
+        trace("secret: redstone key placed on ${pos.below().toShortString()}")
     }
 
     /**
