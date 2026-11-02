@@ -3198,6 +3198,144 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     }
     fun debugSpots(): Pair<List<Vec3>, List<Vec3>> = roomNodes().let { l -> l.map { it.realPos } to l.mapNotNull { n -> n.realTarget.takeIf { n.type == RsaType.ETHERWARP } } }
 
+    /**
+     * Dev: the secrets of this room that no ring of its route has in reach and view, and for each the ways to take it on
+     * the way for one more warp: a warp ring whose crouched look can land on a block the secret is in reach (4.2) and view
+     * from, and from which a look lands back where that ring's own warp lands. In RSA's room coordinates, for RsaFixes.
+     */
+    fun debugFixScan(): String {
+        val level = mc.level ?: return "no level"
+        val room = Dungeon.currentRoom ?: return "no room"
+        val list = roomNodes()
+        val f = frame ?: return "no frame"
+        fun loc(v: Vec3) = f.relative(v).let { String.format(java.util.Locale.ROOT, "%.3f, %.3f, %.3f", it.x, it.y, it.z) }
+        fun sees(e: Vec3, b: BlockPos) = level.clip(net.minecraft.world.level.ClipContext(e, shapeCentre(b), net.minecraft.world.level.ClipContext.Block.OUTLINE,
+            net.minecraft.world.level.ClipContext.Fluid.NONE, mc.player!!)).let { it.type != HitResult.Type.BLOCK || it.blockPos == b }
+        fun open(b: BlockPos) = level.getBlockState(b).getCollisionShape(level, b).isEmpty
+        fun feet(b: BlockPos) = Vec3(b.x + 0.5, b.y + 1.0, b.z + 0.5)
+        fun takes(at: Vec3, secret: BlockPos, item: Boolean, reach: Double) =
+            if (item) at.distanceTo(Vec3.atBottomCenterOf(secret)) < 1.2
+            else listOf(RsaEther.STAND_EYE_HEIGHT, RsaEther.SNEAK_EYE_HEIGHT).any { h -> at.add(0.0, h, 0.0).let { e -> faceDistance(secret, e) <= reach && sees(e, secret) } }
+        // (the block a crouched look from [from] at [pt] lands on, if it fits you)
+        fun lands(from: Vec3, pt: Vec3): BlockPos? {
+            val e = from.add(0.0, RsaEther.SNEAK_EYE_HEIGHT, 0.0)
+            val (b, fits) = RsaEther.traverse(e, e.add(pt.subtract(e).normalize().scale(61.0)))
+            return b?.takeIf { fits }
+        }
+        val sb = StringBuilder("fixscan ${room.name} (rotation ${room.rotation}, frame ${f.cx} ${f.cz} ${f.turn})").append(System.lineSeparator())
+        for ((secret, kind) in RsaSecrets.of(room)) {
+            if (kind.contains("Bat", true)) continue
+            val item = kind.contains("Item", true)
+            val head = "$kind at ${loc(Vec3.atCenterOf(secret))} (real ${secret.toShortString()})"
+            list.firstOrNull { takes(it.realPos, secret, item, 4.5) }?.let { sb.append("$head: from ${name(it)}").append(System.lineSeparator()); continue }
+            val spots = (if (item) listOf(secret.below(), secret.below(2)) else BlockPos.betweenClosed(secret.offset(-4, -6, -4), secret.offset(4, 2, 4)).map { it.immutable() })
+                .filter { it.etherwarpable && open(it.above()) && open(it.above(2)) && takes(feet(it), secret, item, 4.2) && list.none { n -> n.inNode(feet(it)) } }
+            val ways = ArrayList<String>()
+            for (r in list) {
+                if (r.type != RsaType.ETHERWARP) continue
+                val t = r.realTarget ?: continue
+                val own = lands(r.realPos, t) ?: continue
+                for (s in spots) {
+                    // (the middle of its top first, then in from its corners)
+                    val aim = listOf(Vec3(0.5, 1.0, 0.5), Vec3(0.25, 1.0, 0.25), Vec3(0.75, 1.0, 0.25), Vec3(0.25, 1.0, 0.75), Vec3(0.75, 1.0, 0.75))
+                        .map { Vec3(s.x + it.x, s.y + it.y, s.z + it.z) }.firstOrNull { lands(r.realPos, it) == s } ?: continue
+                    val back = listOf(t, Vec3(own.x + 0.5, own.y + 1.0, own.z + 0.5)).firstOrNull { lands(feet(s), it) == own } ?: continue
+                    ways += "  ${name(r)} ring ${loc(r.realPos)} target ${loc(t)}: warp to ${loc(aim)}, stand ${loc(feet(s))}, back to ${loc(back)} " +
+                        "(${"%.1f".format(feet(s).distanceTo(r.realPos))} out, secret ${"%.1f".format(faceDistance(secret, feet(s).add(0.0, RsaEther.STAND_EYE_HEIGHT, 0.0)))} off)"
+                }
+            }
+            sb.append("$head: no ring has it; ${spots.size} spots, ${ways.size} one-warp ways").append(System.lineSeparator())
+            ways.sortedBy { it.substringAfter("(").substringBefore(" out").toDoubleOrNull() ?: 99.0 }.take(6).forEach { sb.append(it).append(System.lineSeparator()) }
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Dev: the fewest warps to take the secret at [local] (RSA room coordinates of its block's middle) on the way, by the
+     * pathfinder: from a warp ring of the route out to a block it's in reach and view from (an item: the floor under it)
+     * and back to where that ring's own warp lands. Each stop is where you stand and the point to warp at to get there,
+     * in RSA's room coordinates, for an RsaFixes detour. [done] gets the text (on the client thread).
+     */
+    fun debugFixPaths(local: Vec3, item: Boolean, done: (String) -> Unit) {
+        val level = mc.level ?: return done("no level")
+        val p = mc.player ?: return done("no player")
+        val f = frame ?: return done("no frame")
+        // (RSA's own route, without RsaFixes' changes: a detour is found for the route as RSA made it)
+        val room = Dungeon.currentRoom ?: return done("no room")
+        roomNodes()
+        val list = data[room.name].orEmpty().onEach { it.calculate(f, room) }
+        val secret = BlockPos.containing(f.real(local))
+        fun loc(v: Vec3) = f.relative(v).let { String.format(java.util.Locale.ROOT, "Vec3(%.3f, %.3f, %.3f)", it.x, it.y, it.z) }
+        fun sees(e: Vec3) = level.clip(net.minecraft.world.level.ClipContext(e, shapeCentre(secret), net.minecraft.world.level.ClipContext.Block.OUTLINE,
+            net.minecraft.world.level.ClipContext.Fluid.NONE, p)).let { it.type != HitResult.Type.BLOCK || it.blockPos == secret }
+        fun open(b: BlockPos) = level.getBlockState(b).getCollisionShape(level, b).isEmpty
+        fun feet(b: BlockPos) = Vec3(b.x + 0.5, b.y + 1.0, b.z + 0.5)
+        // (the room's secrets: a hidden one is air until it shows, then a chest where you stand or in a warp's way; Skull's
+        // detour stood you where its chest then showed, Waterfall's landed you on top of one)
+        val secretBlocks = RsaSecrets.of(room).map { it.first }
+        fun nearSecret(b: BlockPos) = secretBlocks.any { s -> s == b || s == b.above() || s == b.above(2) }
+        fun lands(from: Vec3, pt: Vec3): BlockPos? {
+            val e = from.add(0.0, RsaEther.SNEAK_EYE_HEIGHT, 0.0)
+            val (b, fits) = RsaEther.traverse(e, e.add(pt.subtract(e).normalize().scale(61.0)))
+            if (b == null || !fits) return null
+            if (cubesOnRay(e, pt.subtract(e).normalize(), e.distanceTo(pt) + 0.5).any { it in secretBlocks }) return null
+            return b
+        }
+        // (a point on [b] a crouched look from [from] lands it on: the middle of its top, in from its corners, else the
+        // pathfinder's own look where it meets the block)
+        fun aimAt(from: Vec3, b: BlockPos, look: Pair<Float, Float>?): Vec3? =
+            listOf(Vec3(0.5, 1.0, 0.5), Vec3(0.25, 1.0, 0.25), Vec3(0.75, 1.0, 0.25), Vec3(0.25, 1.0, 0.75), Vec3(0.75, 1.0, 0.75))
+                .map { Vec3(b.x + it.x, b.y + it.y, b.z + it.z) }.firstOrNull { lands(from, it) == b }
+                ?: look?.let { (yaw, pitch) -> RsaEther.rayTraceBlock(61, yaw, pitch, from.add(0.0, RsaEther.SNEAK_EYE_HEIGHT, 0.0)) }?.takeIf { lands(from, it) == b }
+        val spots = (if (item) listOf(secret.below(), secret.below(2)) else BlockPos.betweenClosed(secret.offset(-4, -6, -4), secret.offset(4, 2, 4)).map { it.immutable() })
+            .filter { it.etherwarpable && open(it.above()) && open(it.above(2)) && list.none { n -> n.inNode(feet(it)) } && (item || !nearSecret(it)) &&
+                (if (item) true else listOf(RsaEther.STAND_EYE_HEIGHT, RsaEther.SNEAK_EYE_HEIGHT).any { h -> feet(it).add(0.0, h, 0.0).let { e -> faceDistance(secret, e) <= 4.2 && sees(e) } }) }
+            .sortedBy { faceDistance(secret, feet(it).add(0.0, RsaEther.STAND_EYE_HEIGHT, 0.0)) }.take(6)
+        val rings = list.filter { it.type == RsaType.ETHERWARP && it.realTarget != null }
+            .mapNotNull { r -> lands(r.realPos, r.realTarget!!)?.let { r to it } }
+            .sortedBy { (r, _) -> r.realPos.distanceTo(Vec3.atCenterOf(secret)) }.take(10)
+        if (spots.isEmpty() || rings.isEmpty()) return done("fixpaths ${loc(Vec3.atCenterOf(secret))}: ${spots.size} spots, ${rings.size} rings")
+        Thread({
+            val config = quoi.api.pathfinding.PathConfig(feedback = false)
+            fun path(from: Vec3, to: BlockPos) = runCatching { quoi.api.pathfinding.impl.EtherwarpPathfinder.findPath(from, to, config) }.getOrNull()?.takeIf { it.isNotEmpty() }
+            var best: Triple<RsaNode, List<Pair<Vec3, Vec3>>, Int>? = null
+            for ((r, own) in rings) for (s in spots) {
+                val out = path(r.realPos, s) ?: continue
+                if (best != null && out.size + 1 >= best.second.size + 1) continue
+                val back = path(feet(s), own) ?: continue
+                // (each stop: where you stand after it, and the point warped at to get there from the stop before)
+                val stops = ArrayList<Pair<Vec3, Vec3>>()
+                var at = r.realPos
+                var ok = true
+                for ((k, node) in out.withIndex()) {
+                    val land = if (k + 1 < out.size) out[k + 1].pos else s
+                    if (land != s && nearSecret(land)) { ok = false; break }
+                    val aim = aimAt(at, land, node.yaw to node.pitch) ?: run { ok = false; null } ?: break
+                    stops += feet(land) to aim; at = feet(land)
+                }
+                val secretAt = stops.size - 1
+                for ((k, node) in back.withIndex()) {
+                    if (!ok) break
+                    val land = if (k + 1 < back.size) back[k + 1].pos else own
+                    if (land != own && nearSecret(land)) { ok = false; break }
+                    val aim = aimAt(at, land, node.yaw to node.pitch) ?: run { ok = false; null } ?: break
+                    stops += feet(land) to aim; at = feet(land)
+                }
+                if (!ok) continue
+                if (best == null || stops.size < best.second.size) best = Triple(r, stops, secretAt)
+            }
+            mc.execute {
+                val b = best ?: return@execute done("fixpaths ${loc(Vec3.atCenterOf(secret))}: no way found (${spots.size} spots, ${rings.size} rings)")
+                val (r, stops, at) = b
+                val text = StringBuilder("fixpaths ${loc(Vec3.atCenterOf(secret))}: from ${name(r)}, ${stops.size - 1} more warp(s)").append(System.lineSeparator())
+                text.append("  Detour(${loc(r.realPos)}, ${loc(r.realTarget!!)}, listOf(").append(System.lineSeparator())
+                stops.forEach { (stand, aim) -> text.append("    ${loc(stand)} to ${loc(aim)},").append(System.lineSeparator()) }
+                text.append("  ), $at)").append(System.lineSeparator())
+                done(text.toString())
+            }
+        }, "rsa-fixpaths").apply { isDaemon = true }.start()
+    }
+
     private fun fmt(v: Vec3) = String.format(java.util.Locale.ROOT, "%.2f %.2f %.2f", v.x, v.y, v.z)
 
     override fun onDisable() { stopAction("disabled"); teleportFrom = null; warpGoal = null; pendingOffRoute = null; fallAiming = false; inFlight.clear() }
