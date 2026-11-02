@@ -495,6 +495,20 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             val sa = stepAligner
             if (stepTo != null && sa != null) {
                 val p = mc.player ?: return@on
+                if (p.isInLava || p.isInWater) {
+                    // (in lava or water a press moves you a fraction of what it does on the ground and the drag stops you
+                    // almost at once: the aligner's two presses fell far short (Quad Lava's #4 stepped 0.01 of 0.15), so walk
+                    // at it, and let go once what you're still carried (all of the speed in lava, four times it in water) gets
+                    // you there)
+                    val dx = stepTo.x - p.x; val dz = stepTo.z - p.z
+                    val dist = kotlin.math.hypot(dx, dz)
+                    val toward = if (dist < 1e-6) 0.0 else (p.deltaMovement.x * dx + p.deltaMovement.z * dz) / dist
+                    val go = dist - maxOf(toward, 0.0) * (if (p.isInLava) 1.0 else 4.0) > stepSlack * 0.5
+                    input.forward = go; input.backward = false; input.left = false; input.right = false
+                    input.jump = false; input.shift = false; input.sprint = false
+                    if (go) { alignCamera = floatArrayOf(p.yRot, p.xRot, p.yRotO, p.xRotO); p.yRot = Math.toDegrees(kotlin.math.atan2(-dx, dz)).toFloat() }
+                    return@on
+                }
                 val step = sa.next(p, Vec3(stepTo.x, p.y, stepTo.z))
                 input.forward = step.input.forward; input.backward = step.input.backward; input.left = step.input.left; input.right = step.input.right
                 input.jump = false; input.shift = step.input.shift; input.sprint = false
