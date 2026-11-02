@@ -403,6 +403,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             }
             val node = current ?: inNode ?: return@on
             input.shift = wantsSneak(node) ?: (mc.player?.lastSentInput?.shift ?: input.shift)
+            if (mc.player?.let { jumpUncrouched(it, node) } == true) input.shift = false
             input.sprint = false
             // (pressed at the end of a tick, the jump goes with the next one)
             if (jumpWarp?.n === node && jumpAt >= 0 && tick - jumpAt in 0..1 && mc.player?.onGround() == true) input.jump = true
@@ -1510,12 +1511,19 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             .filter { lands(it.realPos.add(0.0, 0.05, 0.0)) == onward }
             .minByOrNull { it.realPos.add(0.0, RsaEther.STAND_EYE_HEIGHT, 0.0).distanceTo(goal) }
         val level = mc.level!!
-        // in reach and in view from a spot (nothing between that eye and it but the secret itself)
+        // in reach and in view from a spot (nothing between that eye and it but the secret itself), or from up a jump there
+        // (a lever in a hole in the ceiling: the jump click takes it once you stand under it)
+        val dims = p.getDimensions(net.minecraft.world.entity.Pose.STANDING)
         fun inView(feet: Vec3): Boolean {
             val se = feet.add(0.0, RsaEther.STAND_EYE_HEIGHT, 0.0)
-            if (faceDistance(secret, se) > 4.2) return false
-            val hit = level.clip(net.minecraft.world.level.ClipContext(se, goal, net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, p))
-            return hit.type != HitResult.Type.BLOCK || hit.blockPos == secret
+            if (faceDistance(secret, se) <= 4.2) {
+                val hit = level.clip(net.minecraft.world.level.ClipContext(se, goal, net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, p))
+                if (hit.type != HitResult.Type.BLOCK || hit.blockPos == secret) return true
+            }
+            return JUMP_RISES.take(5).any { rise ->
+                val je = se.add(0.0, rise, 0.0)
+                faceDistance(secret, je) <= 4.2 && level.noCollision(p, dims.makeBoundingBox(feet).move(0.0, rise, 0.0)) && reachablePoint(secret, je) != null
+            }
         }
         val c = BlockPos.containing(here)
         val spots = BlockPos.betweenClosed(c.offset(-4, -4, -4), c.offset(4, 3, 4)).map { it.immutable() }
@@ -1530,7 +1538,11 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             // none the ring's warp works from: one you can warp back onto the ring from (two more warps, but the secret)
             ?: spots.filter { (_, feet) -> aimOnto(ringBlock, feet.add(0.0, 0.05 + RsaEther.warpEye, 0.0)) != null }
                 .firstNotNullOfOrNull { (b, _) -> aimInto(b)?.let { "the spot on ${b.toShortString()} (and back)" to it } }?.also { back = true }
-            ?: run { trace("secret: nowhere near ${secret.toShortString()} to take it from"); return false }
+            ?: run {
+                trace("secret: nowhere near ${secret.toShortString()} to take it from (${spots.size} spots have it in reach and view" +
+                    (if (spots.isEmpty()) "" else ": ${spots.take(4).joinToString { (b, feet) -> "${b.toShortString()} warp ${if (lands(feet.add(0.0, 0.05, 0.0)) == onward) "goes on" else "doesn't"}, onto it ${if (aimInto(b) != null) "yes" else "no"}" }}") + ")")
+                return false
+            }
         trace("secret: can't get ${secret.toShortString()} from here; warping to $to next to it")
         val hop = RsaNode(RsaType.ETHERWARP, here, radius = 1.5f, localTarget = point).also { it.realPos = here; it.realTarget = point }
         startNode(hop)
@@ -1852,9 +1864,10 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         }
 
         // sneak state the server knows about (RSA: lastSentInput; for warps the crouch must have settled)
-        val sneak = wantsSneak(n)
+        val uncrouched = jumpUncrouched(player, n)
+        val sneak = if (uncrouched) false else wantsSneak(n)
         if (sneak != null && player.lastSentInput.shift != sneak) { why = if (sneak) "crouch input" else "uncrouch input"; return }
-        if (n.type == RsaType.ETHERWARP && crouched < 2) {
+        if (n.type == RsaType.ETHERWARP && crouched < 2 && !uncrouched) {
             // (no crouching where you are, inside a chest a warp put you in, say: this warp can't go)
             if (actionTicks > 20) {
                 trace("${name(n)} can't work from here: you can't crouch here")
@@ -1885,7 +1898,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
 
         when (n.type) {
             RsaType.ETHERWARP -> {
-                if (!onIt && jumpWarp?.n === n) { jumpStep(player, n); return }
+                // (never uncrouched: that would be a plain teleport)
+                if ((!onIt || uncrouched) && jumpWarp?.n === n) { jumpStep(player, n); return }
                 if (!onIt && ewWait === n) { why = "warp: wait to land"; return }
                 ringStep?.takeIf { it.first === n }?.let { (_, q, started) ->
                     if (!started) { ringStep = Triple(n, q, true); beginStep(q, stepSide(player.position(), q) ?: false); why = "warp: step to line it up"; return }
@@ -2239,14 +2253,15 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 .sortedBy { yawDiff(it.first, base.first) + abs(it.second - base.second) }.firstOrNull { (y, pi) -> steady(y, pi) }
             use = other ?: base
             // nothing from here: decided once you've really landed and stand on the ring (a jump may do it from there)
-            if (other == null && (inFlight.isNotEmpty() || !mc.player!!.onGround() && actionTicks < 6)) {
+            val grounded = mc.player!!.let { it.onGround() || hanging(it) }
+            if (other == null && (inFlight.isNotEmpty() || !grounded && actionTicks < 6)) {
                 if (ewWait !== n) trace("${name(n)}: no look lands on ${target.toShortString()} from ${if (inFlight.isNotEmpty()) "where the warp before lands" else "the air"}; waiting to land")
                 ewWait = n
                 return base
             }
             if (ewWait === n) ewWait = null
             // nothing from the ground: from partway up a jump, if a look lands from there
-            val jump = if (other == null && n !in jumpFailed && mc.player!!.onGround()) jumpLook(eye, target, base, n.realTarget) else null
+            val jump = if (other == null && n !in jumpFailed && grounded) jumpLook(eye, target, base, n.realTarget) else null
             if (jump != null) { use = jump; jumpWarp = JumpWarp(n, jump); jumpAt = -100 }
             // nor from a jump: another spot inside the ring a look lands from (a crouched step there first)
             // (once per ring: a step that didn't line it up isn't tried again)
@@ -2257,7 +2272,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 other != null -> "${name(n)}: the route's look misses ${target.toShortString()} from here; aiming at another point of it (${"%.2f".format(use.first - base.first)}/${"%.2f".format(use.second - base.second)} off)"
                 jump != null -> "${name(n)}: no look from here lands on ${target.toShortString()} (eye ${RsaEther.warpEye}); jumping to warp from higher up (${"%.2f".format(use.first)}/${"%.2f".format(use.second)})"
                 inRing != null -> "${name(n)}: no look from here lands on ${target.toShortString()} (eye ${RsaEther.warpEye}); stepping ${"%.2f".format(inRing.first.distanceTo(p))} within the ring to line it up"
-                else -> "${name(n)}: no look from here lands on ${target.toShortString()} (eye ${RsaEther.warpEye}; ${if (n in ringStepped) "stepped in the ring already" else if (!mc.player!!.onGround()) "in the air" else "$ringSearch, none lands"}); warping with the route's own"
+                else -> "${name(n)}: no look from here lands on ${target.toShortString()} (eye ${RsaEther.warpEye}; ${if (n in ringStepped) "stepped in the ring already" else if (hanging(mc.player!!)) "crouched on a climbable" else if (!mc.player!!.onGround()) "in the air" else "$ringSearch, none lands"}); warping with the route's own"
             })
         }
         ewFix = Triple(n, p, use)
@@ -2331,6 +2346,17 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         }
         why = "jump warp: rising"
     }
+
+    /**
+     * Crouched in vines (any climbable) with the floor right under you: vanilla doesn't let you slide down one while you
+     * crouch, so you hang there, never on the ground (Spider lands you 0.05 up like that), but as still as if you stood.
+     */
+    private fun hanging(p: net.minecraft.client.player.LocalPlayer) =
+        !p.onGround() && p.onClimbable() && p.isShiftKeyDown && !mc.level!!.noCollision(p, p.boundingBox.move(0.0, -0.06, 0.0))
+
+    /** A jump warp's take-off on a climbable: crouched there you can't jump, so you stand for it and crouch on the way up. */
+    private fun jumpUncrouched(p: net.minecraft.client.player.LocalPlayer, n: RsaNode) =
+        jumpWarp?.n === n && (jumpAt < 0 || tick - jumpAt <= 1) && p.onClimbable()
 
     /**
      * The block [n]'s boom goes on, the way the crosshair takes it: the first block along its look within your reach (RSA's
