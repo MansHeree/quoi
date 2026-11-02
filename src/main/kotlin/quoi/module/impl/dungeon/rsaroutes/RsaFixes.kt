@@ -9,7 +9,57 @@ import net.minecraft.world.phys.Vec3
 object RsaFixes {
     fun apply(room: String, nodes: List<RsaNode>): List<RsaNode> = when (room) {
         "Quartz Knight" -> quartzKnight(nodes)
-        else -> nodes
+        else -> detours[room]?.fold(nodes) { acc, d -> detour(acc, d) } ?: nodes
+    }
+
+    /**
+     * A detour for a secret RSA's route leaves out of reach (its aura takes it from 5.745 or through a wall): the warp
+     * ring at [from], whose warp was aimed at [target], warps on through each of [stops] instead (where you stand after
+     * a warp, and the point warped at to get there), the stop at [secretAt] waiting for the secret, the last one where
+     * [from]'s own warp would have landed you. Found with the harness' fixpaths (the pathfinder, from the ring nearest it).
+     */
+    private class Detour(val from: Vec3, val target: Vec3, val stops: List<Pair<Vec3, Vec3>>, val secretAt: Int)
+
+    private val detours = mapOf(
+        // (the redstone key on the ledge by the stairs: 2 more warps)
+        "Redstone Crypt" to listOf(Detour(Vec3(4.5, 69.0, -3.5), Vec3(9.0, 73.325, -7.531), listOf(
+            Vec3(9.5, 73.0, -9.5) to Vec3(9.25, 73.0, -9.75),
+            Vec3(10.5, 73.0, -10.5) to Vec3(10.5, 73.0, -10.5),
+            Vec3(9.5, 74.0, -7.5) to Vec3(9.5, 74.0, -7.5)), 1)),
+        // (the chest at 39.5, 52.5, 36.5: 3 more warps)
+        "Dino Site" to listOf(Detour(Vec3(37.5, 50.0, 31.5), Vec3(31.323, 50.0, 27.358), listOf(
+            Vec3(39.5, 52.0, 35.5) to Vec3(39.687, 51.471, 35.0),
+            Vec3(36.5, 52.0, 36.5) to Vec3(36.5, 52.0, 36.5),
+            Vec3(29.5, 52.0, 30.5) to Vec3(29.5, 52.0, 30.5),
+            Vec3(31.5, 50.0, 27.5) to Vec3(31.5, 50.0, 27.5)), 0)),
+        // (Skull's chest up at -12.5, 88.5, 0.5 has none: its only spots stand you in or on where it shows)
+        // (the wither essence at -13.5, 53.5, -6.5: 4 more warps)
+        "Spikes" to listOf(Detour(Vec3(-10.5, 52.0, -4.5), Vec3(-6.0, 56.513, -3.409), listOf(
+            Vec3(-9.5, 52.0, -7.5) to Vec3(-9.5, 52.0, -7.5),
+            Vec3(-12.5, 53.0, -8.5) to Vec3(-12.0, 52.328, -8.571),
+            Vec3(-12.5, 53.0, -11.5) to Vec3(-12.5, 53.0, -11.5),
+            Vec3(-11.5, 51.0, -8.5) to Vec3(-11.5, 51.0, -8.5),
+            Vec3(-5.5, 57.0, -3.5) to Vec3(-5.5, 57.0, -3.5)), 1)),
+        // (the chest at 27.5, 82.5, 6.5: 5 more warps, none of them through where it shows)
+        "Waterfall" to listOf(Detour(Vec3(56.5, 60.0, -7.5), Vec3(61.674, 47.0, -1.024), listOf(
+            Vec3(55.5, 62.0, -7.5) to Vec3(55.5, 62.0, -7.5),
+            Vec3(30.5, 82.0, 7.5) to Vec3(30.631, 81.0, 7.129),
+            Vec3(27.5, 82.0, 5.5) to Vec3(27.5, 82.0, 5.5),
+            Vec3(31.5, 83.0, 11.5) to Vec3(31.5, 83.0, 11.5),
+            Vec3(60.5, 64.0, -10.5) to Vec3(60.75, 64.0, -10.25),
+            Vec3(56.5, 60.0, -6.5) to Vec3(56.75, 60.0, -6.25)), 2)),
+    )
+
+    private fun detour(nodes: List<RsaNode>, d: Detour): List<RsaNode> {
+        val r = nodes.firstOrNull { it.type == RsaType.ETHERWARP && it.localPos.distanceTo(d.from) < 0.01 && it.localTarget?.let { t -> t.distanceTo(d.target) < 0.01 } == true }
+            ?: return nodes
+        val added = d.stops.dropLast(1).mapIndexed { i, (stand, _) ->
+            RsaNode(RsaType.ETHERWARP, stand, r.radius, false, if (i == d.secretAt) RsaAwaits(secrets = 1) else null, localTarget = d.stops[i + 1].second)
+        }
+        return nodes.flatMap { n ->
+            if (n === r) listOf(RsaNode(RsaType.ETHERWARP, n.localPos, n.radius, n.start, n.awaits, localTarget = d.stops[0].second)) + added
+            else listOf(n)
+        }
     }
 
     private fun at(n: RsaNode, type: RsaType, x: Double, y: Double, z: Double) = n.type == type && n.localPos.distanceTo(Vec3(x, y, z)) < 0.01
