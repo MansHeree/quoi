@@ -160,6 +160,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
      * it, so until then those count as secrets (Redstone Key's door to its last chest).
      */
     private var hasRedstoneKey = false
+    /** When a ring last used a wither blade (its teleport in place is told apart from a warp's landing). */
+    private var bladeAt = -100
     /** Where the key went (on top of the redstone block clicked): its skull there isn't picked up again. */
     private var keyPlacedAt: BlockPos? = null
     /** A room that said no digging ("a mystical force prevents you digging in this room"): nothing is mined or boomed there. */
@@ -364,6 +366,12 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         on<PacketEvent.Received, ClientboundPlayerPositionPacket> {
             if (!enabled || !zeroPing) return@on
             val p = mc.player ?: return@on
+            // (a wither blade used straight down, a bat ring's, teleports you where you are: its answer can come in before
+            // the landing of the warp sent right after it, and isn't that landing)
+            if (inFlight.isNotEmpty() && tick - bladeAt in 0..10) {
+                val to = net.minecraft.world.entity.PositionMoveRotation.calculateAbsolute(net.minecraft.world.entity.PositionMoveRotation.of(p), packet.change(), packet.relatives()).position()
+                if (to.distanceTo(p.position()) < 0.3) { bladeAt = -100; trace("zero ping: the blade's teleport in place, not a warp's landing"); takeQuietly(packet); cancel(); return@on }
+            }
             val f = inFlight.removeFirstOrNull()
             if (f == null && teleportFrom == null) return@on
             takeQuietly(packet)
@@ -650,10 +658,18 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private fun nextPart(pos: Vec3): RsaNode? {
         fun rest(st: RsaNode) = partFrom(st).filter { it !in ranThisRun }
         val open = roomNodes().filter { it !in ranThisRun && it !in partsTried && it.realPos.distanceTo(pos) > 1.5 }
-        return open.filter { it.start }.map { it to rest(it) }.filter { (_, r) -> r.isNotEmpty() }
-            .maxWithOrNull(compareBy<Pair<RsaNode, List<RsaNode>>>({ (_, r) -> r.count { it.awaits?.let { a -> a.secrets > 0 } == true } }, { (_, r) -> r.size }))
-            ?.first
-            ?: open.firstOrNull { it.type == RsaType.ETHERWARP && rest(it).size > 1 }
+        // (the secrets still to get, marked or in the saved list: a part that goes by more of them first; Cathedral from
+        // #14 went round #18's part, by none of them, before #20's, by all five)
+        val left = secretSpots(pos, 64.0).filter { (b, label) -> b !in clickedSecrets && !label.contains("Bat", true) &&
+            pickedItems.none { it.distanceTo(Vec3.atCenterOf(b)) < 1.5 } }.map { Vec3.atCenterOf(it.first) }
+        fun goesBy(r: List<RsaNode>) = left.count { s -> r.any { it.realPos.distanceTo(s) < 7.0 } }
+        val start = open.filter { it.start }.map { it to rest(it) }.filter { (_, r) -> r.isNotEmpty() }
+            .maxWithOrNull(compareBy<Pair<RsaNode, List<RsaNode>>>({ (_, r) -> goesBy(r) }, { (_, r) -> r.count { it.awaits?.let { a -> a.secrets > 0 } == true } }, { (_, r) -> r.size }))
+        // (a ring that isn't a start ring but leads on: the first in the route's own order, or one that goes by more of
+        // what's left than any start ring does)
+        val leads = open.filter { !it.start && it.type == RsaType.ETHERWARP }.map { it to rest(it) }.filter { (_, r) -> r.size > 1 }
+        val lead = leads.maxByOrNull { (_, r) -> goesBy(r) }?.takeIf { (_, r) -> start == null || goesBy(r) > goesBy(start.second) }
+        return lead?.first ?: start?.first ?: leads.firstOrNull()?.first
     }
 
     /**
@@ -1072,6 +1088,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     // RSA SecretAura: what it clicks
     private const val WITHER_ESSENCE_ID = "e0f3e929-869e-3dca-9504-54c666ee6f23"
     private const val REDSTONE_KEY_ID = "fed95410-aba1-39df-9b95-1d4f361eb66e"
+    /** Swords with Wither Impact: used, they teleport you (in place, aimed straight down) and the server says so. */
+    private val WITHER_BLADES = setOf("HYPERION", "ASTRAEA", "SCYLLA", "VALKYRIE")
     /** Ticks a practice server gets after a landing to show the secrets you can see from there. */
     private const val REVEAL_GRACE = 3
     /**
@@ -1919,9 +1937,10 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             RsaType.BAT -> {
                 val bats = mc.level!!.getEntitiesOfClass(Bat::class.java, AABB(player.position(), player.position()).inflate(24.0)).filter { it.isAlive }
                 val near = bats.any { it.distanceToSqr(player.position()) < 100 }
-                // RSA waits in the ring for a bat to come close; three seconds at most here, six while one flies about
-                // further off (they wander back: Water's went from 9 to 15 away and back to 7 within four seconds)
-                if (!near) { why = "bat: none near"; if (actionTicks > (if (bats.isEmpty()) 60 else 120)) done("no bat came near"); return }
+                // RSA waits in the ring for a bat to come close; three seconds at most here, nearly five while one flies
+                // about further off (they wander back: Water's went from 9 to 15 away and back to 7 within four seconds;
+                // under the ring's 100-tick limit)
+                if (!near) { why = "bat: none near"; if (actionTicks > (if (bats.isEmpty()) 60 else 95)) done("no bat came near"); return }
             }
             else -> {}
         }
@@ -2017,7 +2036,11 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 teleportFrom = player.position(); teleportWait = 15; teleported = false
                 done("aotv used")
             }
-            RsaType.USE, RsaType.BAT -> { trace("${n.type.id} ${name(n)} aim=$want item=${player.mainHandItem.skyblockId}"); use(); done("used") }
+            RsaType.USE, RsaType.BAT -> {
+                trace("${n.type.id} ${name(n)} aim=$want item=${player.mainHandItem.skyblockId}")
+                if (player.mainHandItem.skyblockId in WITHER_BLADES) bladeAt = tick
+                use(); done("used")
+            }
             RsaType.BOOM -> {
                 val hit = player.pick(player.blockInteractionRange(), 1f, false) as? BlockHitResult
                 val target = boomTargetBlock(n)
