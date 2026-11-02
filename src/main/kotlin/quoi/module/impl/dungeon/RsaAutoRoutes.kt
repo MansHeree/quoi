@@ -54,8 +54,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private val turnSpeed by slider("Max turn speed", 360, 90, 1800, 10, unit = "deg/s")
     private val editMode by switch("Edit mode", false, "Show rings without running them.")
     private val resyncItem by switch("Resync held item", false, "When a route starts, swap to another slot and back first (practice servers).")
-    private val warpEyeSetting by selector("Warp eye height", "1.27 (practice)", listOf("1.27 (practice)", "1.54 (Hypixel)"),
-        desc = "The crouched eye height the server finds etherwarps from: 1.27 on modern servers like the practice server, 1.54 on Hypixel's old crouch.")
+    private val warpEyeSetting by selector("Warp eye height", "Auto", listOf("Auto", "1.27 (practice)", "1.54 (Hypixel)"),
+        desc = "The crouched eye height the server finds etherwarps from: 1.27 on modern servers like the practice server, 1.54 on Hypixel's old crouch. Auto: 1.54 on Hypixel, 1.27 anywhere else.")
     private val zeroPing by switch("Zero ping warps", true,
         "Like Noamm's zero ping etherwarp: once a warp is sent, the route carries on from where it will land (the next warp can go " +
         "before the server has answered), and the server's teleport is taken without it turning your camera back (no rotate).")
@@ -462,7 +462,12 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private fun onTick() {
         tick++
         why = "idle"
-        RsaEther.warpEye = if (warpEyeSetting.selected.startsWith("1.54")) 1.54 else RsaEther.SNEAK_EYE_HEIGHT
+        RsaEther.warpEye = when {
+            warpEyeSetting.selected.startsWith("1.54") -> 1.54
+            warpEyeSetting.selected.startsWith("1.27") -> RsaEther.SNEAK_EYE_HEIGHT
+            // (the server's address: Hypixel's crouch is the old one)
+            else -> if (quoi.api.skyblock.location.Location.onHypixel && !quoi.api.skyblock.location.Location.onZapto) 1.54 else RsaEther.SNEAK_EYE_HEIGHT
+        }
         if (tick % 10 == 0) recordMarkers()
         tickRoute()
         account()
