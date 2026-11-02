@@ -31,6 +31,8 @@ internal class TwoAngleAligner(private val flip: Boolean = false) {
     var finished = false
         private set
     val hasPendingSteps get() = angles.isNotEmpty()
+    /** Its last key press is done: from here you only slide to a stop (where, MovementPredictor can tell). */
+    val sliding get() = finalPairIssued && angles.isEmpty()
 
     fun next(player: LocalPlayer, target: Vec3): Step {
         val neutral = Step(MutableInput(shift = sneaking))
