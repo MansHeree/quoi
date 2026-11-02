@@ -164,6 +164,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private var hasRedstoneKey = false
     /** When a ring last used a wither blade (its teleport in place is told apart from a warp's landing). */
     private var bladeAt = -100
+    /** When that blade's teleport in place came in. */
+    private var bladeLanded = -100
     /** A bat ring of the route no bat came near while one flew about further off: gone back to at the route's end. */
     private var batMissed: RsaNode? = null
     private val batReturns = HashMap<RsaNode, Int>()
@@ -373,9 +375,12 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             val p = mc.player ?: return@on
             // (a wither blade used straight down, a bat ring's, teleports you where you are: its answer can come in before
             // the landing of the warp sent right after it, and isn't that landing)
-            if (inFlight.isNotEmpty() && tick - bladeAt in 0..10) {
+            if (tick - bladeAt in 0..10) {
                 val to = net.minecraft.world.entity.PositionMoveRotation.calculateAbsolute(net.minecraft.world.entity.PositionMoveRotation.of(p), packet.change(), packet.relatives()).position()
-                if (to.distanceTo(p.position()) < 0.3) { bladeAt = -100; trace("zero ping: the blade's teleport in place, not a warp's landing"); takeQuietly(packet); cancel(); return@on }
+                if (to.distanceTo(p.position()) < 0.3) {
+                    bladeLanded = tick
+                    if (inFlight.isNotEmpty()) { bladeAt = -100; trace("zero ping: the blade's teleport in place, not a warp's landing"); takeQuietly(packet); cancel(); return@on }
+                }
             }
             val f = inFlight.removeFirstOrNull()
             if (f == null && teleportFrom == null) return@on
@@ -608,10 +613,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         val waits = next.awaits?.let { it.secrets > it.collected } == true
         // (while a warp is still in the air you aren't here yet: nothing to grab, and zero ping only goes on when
         // there's nothing in reach of the landing anyway)
-        // (a bat ring with a bat in its range goes first, before anything else here: bats fly off while you're busy;
-        // Water's was 9 away on landing and 12 once a step for a lever was done)
-        val batFirst = next.type == RsaType.BAT && secretTarget == null && stepTarget == null &&
-            mc.level!!.getEntitiesOfClass(Bat::class.java, player.boundingBox.inflate(10.0)).any { it.isAlive && it.distanceToSqr(player.position()) < 100 }
+        // (a bat ring goes first, before anything else here: bats fly off while you're busy, secrets don't; Water's was 9
+        // away on landing and 12 once a step for a lever was done, and it can spawn the very tick you land, after this)
+        val batFirst = next.type == RsaType.BAT && !waits && secretTarget == null && stepTarget == null
         if (!chaining && (waits || !ashfall) && !batFirst) {
             if (revealPending(player)) { why = "secret: may show (just landed)"; return }
             lastGrabDig = waits; lastGrabCheap = !waits && !ashfall && (secretsLeft() ?: 0) > 0
@@ -1369,7 +1373,20 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         if (!sentRayHits(p, target)) { why = if (turned) "secret: send rotation" else "secret: turn"; return }
         val hit = p.pick(p.blockInteractionRange(), 1f, false) as? BlockHitResult ?: run { why = "secret: crosshair off"; return }
         if (hit.type != HitResult.Type.BLOCK || hit.blockPos != target) { why = "secret: crosshair off"; return }
+        if (bladeSettling(target)) { why = "secret: blade settling"; return }
         clickSecret(p, target, hit)
+    }
+
+    /**
+     * A chest right after a wither blade's teleport in place: a practice server hides its hidden chests and shows them
+     * again a few ticks after any teleport, and a click in between doesn't count (Pirate's chest by bat#18, clicked three
+     * ticks after the Hyperion). Waited out until the teleport is in and four ticks after.
+     */
+    private fun bladeSettling(target: BlockPos): Boolean {
+        val b = mc.level?.getBlockState(target)?.block ?: return false
+        if (b != net.minecraft.world.level.block.Blocks.CHEST && b != net.minecraft.world.level.block.Blocks.TRAPPED_CHEST) return false
+        val pending = tick - bladeAt in 0..10 && bladeLanded < bladeAt
+        return pending || tick - bladeLanded in 0..4
     }
 
     /** The click on [target], with the crosshair ([hit], the vanilla pick within your reach) on it. */
