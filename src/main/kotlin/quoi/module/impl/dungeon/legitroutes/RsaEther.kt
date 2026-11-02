@@ -95,6 +95,9 @@ object RsaEther {
         return null
     }
 
+    /** Whether an etherwarp's look goes on through the block at [pos] (it's on the pass-through list). */
+    fun passesThrough(pos: BlockPos) = passable(block(pos))
+
     /** A fence, wall or gate: you stand on top of it, half a block above its block, and traverse reports the block above. */
     fun isTall(pos: BlockPos) = tall(block(pos))
 
