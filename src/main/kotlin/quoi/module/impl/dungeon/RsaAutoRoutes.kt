@@ -680,11 +680,13 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
      */
     private fun nextPart(pos: Vec3): RsaNode? {
         fun rest(st: RsaNode) = partFrom(st).filter { it !in ranThisRun }
-        val open = roomNodes().filter { it !in ranThisRun && it !in partsTried && it.realPos.distanceTo(pos) > 1.5 }
+        // (one right beside you counts too, it's stepped onto: Pirate's #17, a block off, waited until the cleanup had
+        // taken you elsewhere)
+        val open = roomNodes().filter { it !in ranThisRun && it !in partsTried && !it.inNode(pos) }
         // (the secrets still to get, marked or in the saved list: a part that goes by more of them first; Cathedral from
         // #14 went round #18's part, by none of them, before #20's, by all five)
         val left = secretSpots(pos, 64.0).filter { (b, label) -> b !in clickedSecrets && !label.contains("Bat", true) &&
-            pickedItems.none { it.distanceTo(Vec3.atCenterOf(b)) < 1.5 } }.map { Vec3.atCenterOf(it.first) }
+            pickedItems.none { it.distanceTo(Vec3.atCenterOf(b)) < 3.0 } }.map { Vec3.atCenterOf(it.first) }
         fun goesBy(r: List<RsaNode>) = left.count { s -> r.any { it.realPos.distanceTo(s) < 7.0 } }
         val start = open.filter { it.start }.map { it to rest(it) }.filter { (_, r) -> r.isNotEmpty() }
             .maxWithOrNull(compareBy<Pair<RsaNode, List<RsaNode>>>({ (_, r) -> goesBy(r) }, { (_, r) -> r.count { it.awaits?.let { a -> a.secrets > 0 } == true } }, { (_, r) -> r.size }))
@@ -706,6 +708,11 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         val ring = to ?: roomNodes().filter { it.start }.ifEmpty { roomNodes().take(1) }.minByOrNull { it.realPos.distanceToSqr(p.position()) }
             ?: return modMessage("RSA Routes: no route in this room.")
         if (ring.inNode(p.position())) return
+        // (right beside you on the same floor: a step onto it, no warps)
+        val pos = p.position()
+        val onto = Vec3(ring.realPos.x, pos.y, ring.realPos.z)
+        if (p.onGround() && abs(pos.y - ring.realPos.y) < 0.6 && kotlin.math.hypot(pos.x - ring.realPos.x, pos.z - ring.realPos.z) < 1.8)
+            stepSide(pos, onto)?.let { side -> trace("go to start: stepping onto ${name(ring)}"); beginStep(onto, side); return }
         val goal = BlockPos.containing(ring.realPos.x, ring.realPos.y - 0.2, ring.realPos.z)
         // (a ring standing on something you can't etherwarp onto is reached by a block beside it that you can)
         val goals = if (goal.etherwarpable) listOf(goal) else net.minecraft.core.Direction.Plane.HORIZONTAL.map { goal.relative(it) }.filter { it.etherwarpable }
@@ -746,7 +753,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             .map { it to "Lever" }
         val left = (secretSpots(pos, 48.0) + levers)
             .filter { (b, label) -> b !in clickedSecrets && b !in cleanupTried && !label.contains("Bat", true) && only(label) &&
-                pickedItems.none { it.distanceTo(Vec3.atCenterOf(b)) < 1.5 } }
+                // (an item is picked up from a little off where it's marked: Pirate's 2.9 away)
+                pickedItems.none { it.distanceTo(Vec3.atCenterOf(b)) < 3.0 } }
             .sortedWith(compareBy({ (_, label) -> label != "Lever" }, { (b, _) -> Vec3.atCenterOf(b).distanceTo(pos) }))
         for ((secret, label) in left) {
             // (three spots at most for one secret: a hidden one may show from the next spot when it didn't from this one)
