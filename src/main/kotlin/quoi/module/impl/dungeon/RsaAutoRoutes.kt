@@ -593,7 +593,11 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         val waits = next.awaits?.let { it.secrets > it.collected } == true
         // (while a warp is still in the air you aren't here yet: nothing to grab, and zero ping only goes on when
         // there's nothing in reach of the landing anyway)
-        if (!chaining && (waits || !ashfall)) {
+        // (a bat ring with a bat in its range goes first, before anything else here: bats fly off while you're busy;
+        // Water's was 9 away on landing and 12 once a step for a lever was done)
+        val batFirst = next.type == RsaType.BAT && secretTarget == null && stepTarget == null &&
+            mc.level!!.getEntitiesOfClass(Bat::class.java, player.boundingBox.inflate(10.0)).any { it.isAlive && it.distanceToSqr(player.position()) < 100 }
+        if (!chaining && (waits || !ashfall) && !batFirst) {
             if (revealPending(player)) { why = "secret: may show (just landed)"; return }
             lastGrabDig = waits; lastGrabCheap = !waits && !ashfall && (secretsLeft() ?: 0) > 0
             grabSecret(dig = waits, cheap = lastGrabCheap)
