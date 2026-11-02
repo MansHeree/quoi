@@ -146,6 +146,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private var navSpot: BlockPos? = null
     /** When a lever was last pulled: a locked chest it opens is gone back to before any more of the route runs. */
     private var leverAt = -1
+    /** Boom rings of the route already done from elsewhere ([missedBoomFor]). */
+    private val boomsMade = mutableSetOf<RsaNode>()
+    private val boomsChecked = mutableSetOf<Pair<RsaNode, RsaNode>>()
     private val cleanupTried = mutableSetOf<BlockPos>()
     private val cleanupSpotsUsed = HashMap<BlockPos, MutableSet<BlockPos>>()
     /** Where the items picked up this run lay (their markers may stay a moment). */
@@ -309,7 +312,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         on<WorldEvent.Change> {
             frameRoom = null; clickedSecrets.clear(); minedBars.clear(); clearedAt.clear(); detoured.clear(); detourReturn = null; detourBack = false; jumpFailed.clear(); stopAction("world changed")
             teleportFrom = null; warpGoal = null; pendingOffRoute = null; fallAiming = false; ashfallLast = -1; inFlight.clear()
-            navHops = null; navRing = null; navSpot = null; cleanupTried.clear(); cleanupSpotsUsed.clear(); pickedItems.clear(); alignRing = null; alignedRing = null; aligner = null
+            navHops = null; navRing = null; navSpot = null; cleanupTried.clear(); cleanupSpotsUsed.clear(); boomsMade.clear(); boomsChecked.clear(); pickedItems.clear(); alignRing = null; alignedRing = null; aligner = null
             stepTarget = null; stepAligner = null; stepSecret = null; steppedOff = null; stepped.clear(); jumpClick = null; jumpClicked.clear(); jumpNoted.clear(); ringStep = null; ringStepped.clear(); lastBreak = null; ranThisRun.clear(); partsTried.clear()
         }
         on<DungeonEvent.Secret.Interact> {
@@ -572,6 +575,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             }
         }
         barBlock = null
+        // a boom of the route that never ran where this ring's warp goes (one on a slab an AOTV lands you past, say, so you came
+        // another way): done from here first, on the face it was meant for, if that's in your reach
+        if (next.type == RsaType.ETHERWARP && missedBoomFor(next, player)) return
         startNode(next)
         runNode(next)
     }
@@ -982,7 +988,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
 
     private fun startNode(n: RsaNode) {
         if (resyncItem && tick - lastActionTick > 100) resyncStep = 1
-        if (runStart < 0 && navHops == null) { ranThisRun.clear(); partsTried.clear(); cleanupTried.clear(); cleanupSpotsUsed.clear(); pickedItems.clear(); leverAt = -1 }
+        if (runStart < 0 && navHops == null) { ranThisRun.clear(); partsTried.clear(); cleanupTried.clear(); cleanupSpotsUsed.clear(); boomsMade.clear(); boomsChecked.clear(); pickedItems.clear(); leverAt = -1 }
         if (nodes.indexOf(n) >= 0) { ranThisRun += n; steppedOff = null }
         if (runStart < 0 && navHops == null) {
             runStart = tick; runLastAction = tick; runRoom = roomName(); runActions = 0; runWarps = 0; runSecrets = 0; runWhy.clear()
@@ -1827,8 +1833,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             RsaType.BAT -> {
                 val near = mc.level!!.getEntitiesOfClass(Bat::class.java, AABB(player.position(), player.position()).inflate(10.0))
                     .any { it.distanceToSqr(player.position()) < 100 }
-                // RSA waits in the ring for a bat to come close; two seconds at most here
-                if (!near) { why = "bat: none near"; if (actionTicks > 40) done("no bat came near"); return }
+                // RSA waits in the ring for a bat to come close; three seconds at most here
+                if (!near) { why = "bat: none near"; if (actionTicks > 60) done("no bat came near"); return }
             }
             else -> {}
         }
@@ -2339,14 +2345,58 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         return if (hit.type == HitResult.Type.BLOCK) hit.blockPos.immutable() else BlockPos.containing(t)
     }
 
-    /** [n]'s warp line (from your warp eye to its target) passes within a block and a half of the middle of [b]. */
-    private fun warpPassesNear(n: RsaNode, b: BlockPos): Boolean {
+    /**
+     * A boom ring of the route that hasn't run whose block is by [n]'s warp line (Cathedral's boom#57 stands on a slab the AOTV
+     * before it lands on, and the practice server's AOTV goes further): its TNT goes on the face of the block it was meant for
+     * (where its look meets it from its own ring, RSA's eye), from where you stand, when that face is in your reach and view and
+     * the TNT wouldn't be where you are. Once per boom ring; true when it has started.
+     */
+    private fun missedBoomFor(n: RsaNode, p: net.minecraft.client.player.LocalPlayer): Boolean {
+        val level = mc.level ?: return false
+        val e = p.eyePosition
+        for (b in roomNodes()) {
+            if (b.type != RsaType.BOOM || b in ranThisRun || b in boomsMade || b.triggered) continue
+            val t = b.realTarget ?: continue
+            val from = b.realPos.add(0.0, 1.54, 0.0)
+            val dir = t.subtract(from).let { if (it.lengthSqr() < 1e-9) Vec3(0.0, -1.0, 0.0) else it.normalize() }
+            val hit = level.clip(net.minecraft.world.level.ClipContext(from, from.add(dir.scale(6.0)), net.minecraft.world.level.ClipContext.Block.OUTLINE,
+                net.minecraft.world.level.ClipContext.Fluid.NONE, p))
+            val block = hit.blockPos.immutable()
+            val face = hit.direction
+            // (where its look meets the block, a hair inside: a slab's top is half a block down from a full block's)
+            val point = hit.location.subtract(face.stepX * 0.01, face.stepY * 0.01, face.stepZ * 0.01)
+            val seen by lazy {
+                level.clip(net.minecraft.world.level.ClipContext(e, point.add(point.subtract(e).normalize().scale(0.05)), net.minecraft.world.level.ClipContext.Block.OUTLINE,
+                    net.minecraft.world.level.ClipContext.Fluid.NONE, p)).let { it.type == HitResult.Type.BLOCK && it.blockPos == block && it.direction == face }
+            }
+            val no = when {
+                hit.type != HitResult.Type.BLOCK -> "its look hits nothing"
+                // (its blast opens what's around it: a warp line passing within its reach counts)
+                !warpPassesNear(n, block, 4.0) -> null.also { continue }
+                e.distanceTo(point) > 4.4 -> "the face it meant (${block.toShortString()} ${face.serializedName}) is ${"%.1f".format(e.distanceTo(point))} away"
+                !seen -> "the face it meant (${block.toShortString()} ${face.serializedName}) isn't in view"
+                // (the TNT goes in the block beside that face: never where you stand)
+                AABB(block.relative(face)).intersects(p.boundingBox) -> "its TNT would be where you stand"
+                else -> null
+            }
+            if (no != null) { if (boomsChecked.add(b to n)) trace("${name(b)} never ran; not booming it from here before ${name(n)}: $no"); continue }
+            boomsMade += b
+            trace("${name(b)} never ran (you came another way); booming the block it meant, ${block.toShortString()}, from here before ${name(n)}")
+            val node = RsaNode(RsaType.BOOM, p.position(), radius = 1.5f, localTarget = point).also { it.realPos = p.position(); it.realTarget = point }
+            startNode(node)
+            return true
+        }
+        return false
+    }
+
+    /** [n]'s warp line (from your warp eye to its target) passes within [within] blocks (a block and a half) of the middle of [b]. */
+    private fun warpPassesNear(n: RsaNode, b: BlockPos, within: Double = 1.5): Boolean {
         val t = n.realTarget ?: return true
         val from = here().add(0.0, RsaEther.warpEye, 0.0)
         val c = Vec3.atCenterOf(b)
         val d = t.subtract(from)
         val k = (c.subtract(from).dot(d) / d.lengthSqr().coerceAtLeast(1e-9)).coerceIn(0.0, 1.0)
-        return from.add(d.scale(k)).distanceTo(c) <= 1.5
+        return from.add(d.scale(k)).distanceTo(c) <= within
     }
 
     /** Up in the air over [n]'s ring for its jump warp: still in it. */
