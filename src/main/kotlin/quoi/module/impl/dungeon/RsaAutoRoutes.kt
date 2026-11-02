@@ -54,8 +54,6 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private val turnSpeed by slider("Max turn speed", 360, 90, 1800, 10, unit = "deg/s")
     private val editMode by switch("Edit mode", false, "Show rings without running them.")
     private val resyncItem by switch("Resync held item", false, "When a route starts, swap to another slot and back first (practice servers).")
-    private val warpEyeSetting by selector("Warp eye height", "Auto", listOf("Auto", "1.27 (practice)", "1.54 (Hypixel)"),
-        desc = "The crouched eye height the server finds etherwarps from: 1.27 on modern servers like the practice server, 1.54 on Hypixel's old crouch. Auto: 1.54 on Hypixel, 1.27 anywhere else.")
     private val zeroPing by switch("Zero ping warps", true,
         "Like Noamm's zero ping etherwarp: once a warp is sent, the route carries on from where it will land (the next warp can go " +
         "before the server has answered), and the server's teleport is taken without it turning your camera back (no rotate).")
@@ -298,6 +296,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private fun roomNodes(): List<RsaNode> {
         val room = Dungeon.currentRoom ?: return emptyList()
         if (Dungeon.inBoss || !Dungeon.inDungeons) return emptyList()
+        // (puzzle and fairy rooms are left alone: nothing of the route runs there, nothing is grabbed)
+        if (room.data.type == quoi.api.skyblock.dungeon.odonscanning.tiles.RoomType.PUZZLE ||
+            room.data.type == quoi.api.skyblock.dungeon.odonscanning.tiles.RoomType.FAIRY) return emptyList()
         val f = RsaFrame.of(room) ?: return emptyList()
         if (frameRoom != room.name || frame?.cx != f.cx || frame?.cz != f.cz || frame?.turn != f.turn) {
             frameRoom = room.name; frame = f
@@ -339,7 +340,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         cmd.register()
 
         on<WorldEvent.Change> {
-            frameRoom = null; clickedSecrets.clear(); minedBars.clear(); clearedAt.clear(); detoured.clear(); detourReturn = null; detourBack = false; jumpFailed.clear(); stopAction("world changed")
+            frameRoom = null; clickedSecrets.clear(); minedBars.clear(); clearedAt.clear(); detoured.clear(); detourReturn = null; detourBack = false; jumpFailed.clear(); secretSentAt.clear(); stopAction("world changed")
             teleportFrom = null; warpGoal = null; pendingOffRoute = null; fallAiming = false; ashfallLast = -1; inFlight.clear()
             navHops = null; navRing = null; navSpot = null; navSecret = null; cleanupLever = null; leversSeen.clear(); hasRedstoneKey = false; keyPlacedAt = null; noDigRoom = null; batMissed = null; batReturns.clear(); cleanupTried.clear(); cleanupSpotsUsed.clear(); boomsMade.clear(); boomsChecked.clear(); pickedItems.clear(); alignRing = null; alignedRing = null; aligner = null
             stepTarget = null; stepAligner = null; stepSecret = null; stepGoal = null; steppedOff = null; stepped.clear(); jumpClick = null; jumpClicked.clear(); jumpNoted.clear(); ringStep = null; ringStepped.clear(); lastBreak = null; ranThisRun.clear(); partsTried.clear()
@@ -393,6 +394,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 if (off > 0.6) {
                     // it didn't land where it was meant to: anything carried on from there is off; go on from where you are
                     trace("zero ping: ${name(f.ring)} landed at ${fmt(p.position())}, not ${fmt(f.feet)}; going on from here")
+                    // (that warp, and the ones sent after it, didn't do theirs: they run again when you're in them)
+                    ranThisRun -= f.ring; inFlight.forEach { ranThisRun -= it.ring }
                     inFlight.clear()
                     if (current != null) stopAction("the warp before it landed elsewhere")
                     pendingOffRoute = f.ring to BlockPos.containing(f.feet.x, f.feet.y - 1.0, f.feet.z); pendingOffRouteAt = tick + 2
@@ -402,8 +405,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         on<PacketEvent.ReceivedPost, ClientboundPlayerPositionPacket> { if (teleportFrom != null) { teleportWait = 0; teleported = true } }
         // a block changed near you (a boom's blast reaching your client, a block mined): the warp look worked out before it
         // is worked out again
-        on<PacketEvent.ReceivedPost, ClientboundBlockUpdatePacket> { blockChanged(packet.pos); keyShown(packet.pos) }
-        on<PacketEvent.ReceivedPost, ClientboundSectionBlocksUpdatePacket> { packet.runUpdates { pos, _ -> blockChanged(pos); keyShown(pos.immutable()) } }
+        on<PacketEvent.ReceivedPost, ClientboundBlockUpdatePacket> { blockChanged(packet.pos); keyShown(packet.pos); secretSent(packet.pos.immutable()) }
+        on<PacketEvent.ReceivedPost, ClientboundSectionBlocksUpdatePacket> { packet.runUpdates { pos, _ -> blockChanged(pos); keyShown(pos.immutable()); secretSent(pos.immutable()) } }
         // the server's own count of the room's secrets (its total can differ from quoi's room data)
         on<ChatEvent.ActionBar> {
             Regex("""(\d+)/(\d+) Secrets""").find(message.replace(Regex("§."), ""))?.let { m ->
@@ -481,12 +484,6 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private fun onTick() {
         tick++
         why = "idle"
-        RsaEther.warpEye = when {
-            warpEyeSetting.selected.startsWith("1.54") -> 1.54
-            warpEyeSetting.selected.startsWith("1.27") -> RsaEther.SNEAK_EYE_HEIGHT
-            // (the server's address: Hypixel's crouch is the old one)
-            else -> if (quoi.api.skyblock.location.Location.onHypixel && !quoi.api.skyblock.location.Location.onZapto) 1.54 else RsaEther.SNEAK_EYE_HEIGHT
-        }
         if (tick % 10 == 0) recordMarkers()
         tickRoute()
         account()
@@ -536,7 +533,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         }
 
         list.forEach { it.update(pos, tick) }
-        realNode = pick(list.filter { it.inNode(pos) && !it.triggered })
+        // (a ring that already ran this run doesn't run again: once round the room, never a second lap; a warp that
+        // didn't go, a lever's or a bat's return take theirs out of ranThisRun to have it run again)
+        realNode = pick(list.filter { it.inNode(pos) && !it.triggered && it !in ranThisRun })
 
         // a step: toward a secret, back onto the ring after it, or within a ring to line its warp up
         stepTarget?.let { q -> if (tickStep(player, q)) return }
@@ -551,7 +550,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         // going to a start ring: nothing else runs on the way (another ring would start the route part-way)
         if (navHops != null || navSearching) { tickNav(player, pos); return }
 
-        val next = pick(list.filter { it.inNode(pos) && !it.triggered })
+        val next = pick(list.filter { it.inNode(pos) && !it.triggered && it !in ranThisRun })
         if (next == null) {
             // what was left at the ring you came from gets another look from where you are now
             if (inNode != null) skippedHere.clear()
@@ -568,6 +567,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             }
             // a step toward a secret took you off the ring that was waiting on it: back onto that ring, so the route goes on
             steppedOff?.let { r ->
+                // (once you're down: Spikes' step up a slab had you in the air for a tick, and the way back was dropped)
+                if (!player.onGround()) { why = "landing"; return }
                 steppedOff = null
                 val back = Vec3(r.realPos.x, pos.y, r.realPos.z)
                 if (!r.inNode(pos) && player.onGround() && abs(pos.y - r.realPos.y) < 0.6 && kotlin.math.hypot(pos.x - r.realPos.x, pos.z - r.realPos.z) < 2.6)
@@ -657,21 +658,22 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     }
 
     /**
-     * The rings a run from [start] goes through: the rings where it starts, then each warp followed (from the eye the
-     * route was made with) to the rings where it lands, until one doesn't land in a ring.
+     * The rings a run from [start] goes through, a spot at a time: the rings where it starts, then each warp followed (from
+     * the eye the route was made with) to the rings where it lands, until one doesn't land in a ring.
      */
-    private fun partFrom(start: RsaNode): Set<RsaNode> {
-        val seen = LinkedHashSet<RsaNode>()
+    private fun partFrom(start: RsaNode): List<List<RsaNode>> {
+        val seen = HashSet<RsaNode>()
+        val spots = ArrayList<List<RsaNode>>()
         var at = start.realPos
         repeat(80) {
             val here = nodes.filter { it.inNode(at) && it !in seen }
-            if (here.isEmpty()) return seen
-            seen += here
-            val warp = here.firstOrNull { it.type == RsaType.ETHERWARP && it.realTarget != null } ?: return seen
-            val b = routeBlock(warp, warp.realPos.add(0.0, 1.54, 0.0)) ?: return seen
+            if (here.isEmpty()) return spots
+            seen += here; spots += here
+            val warp = here.firstOrNull { it.type == RsaType.ETHERWARP && it.realTarget != null } ?: return spots
+            val b = routeBlock(warp, warp.realPos.add(0.0, 1.54, 0.0)) ?: return spots
             at = Vec3(b.x + 0.5, b.y + 1.0, b.z + 0.5)
         }
-        return seen
+        return spots
     }
 
     /**
@@ -680,7 +682,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
      * leaves getting there to you).
      */
     private fun nextPart(pos: Vec3): RsaNode? {
-        fun rest(st: RsaNode) = partFrom(st).filter { it !in ranThisRun }
+        // (what's left of a part: its rings not run yet, up to the first spot where all of them already ran, as the route
+        // now stops there; Spikes' #12 leads straight into #2-#9 done before, so it has nothing but itself left)
+        fun rest(st: RsaNode) = partFrom(st).takeWhile { spot -> spot.any { it !in ranThisRun } }.flatten().filter { it !in ranThisRun }
         // (one right beside you counts too, it's stepped onto: Pirate's #17, a block off, waited until the cleanup had
         // taken you elsewhere)
         val open = roomNodes().filter { it !in ranThisRun && it !in partsTried && !it.inNode(pos) }
@@ -1076,7 +1080,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             trace("${name(ring)} can't work from here: its look ${if (warpPredicted == null) "doesn't end on a block you fit on" else "lands on the block you stand on"} (warp eye ${RsaEther.warpEye})")
             warpRetries[ring] = 3; return
         }
-        if (!moved) { trace("retrying ${name(ring)}"); ring.triggered = false; return }
+        if (!moved) { trace("retrying ${name(ring)}"); ring.triggered = false; ranThisRun -= ring; return }
         val eye = pos.add(0.0, RsaEther.warpEye, 0.0)
         val steps = listOf(0.5, 0.3, 0.7, 0.15, 0.85)
         // aim into the block itself (for a fence top, the fence below the spot you'd stand on)
@@ -1298,7 +1302,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         barBlock?.let { bar ->
             if (level.getBlockState(bar).isAir) { barBlock = null; clearedAt[bar] = tick; turned = false; motion = null; limiter = null; trace("secret: cleared ${bar.toShortString()}") }
             else {
-                val pt = reachablePoint(bar, e)
+                val pt = minePointKept(bar, e)
                 if (pt == null) {
                     // hidden from here as well: mine what's in front of it if the breaker can, otherwise this secret can't be had
                     val front = level.clip(net.minecraft.world.level.ClipContext(e, shapeCentre(bar), net.minecraft.world.level.ClipContext.Block.OUTLINE,
@@ -1347,11 +1351,13 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             if (!digs) { secretTarget = null; return } // out of view now; a ring that waits for it will dig
             // a cheap dig stops after two blocks, unless the route never gets any nearer to it (then five)
             if (!dig && dugForTarget >= (if (nearestRingTo(target)) 5 else 2)) { trace("secret: more than $dugForTarget blocks to ${target.toShortString()}; leaving it"); skippedHere += target; secretTarget = null; return }
-            if (hit.type == HitResult.Type.BLOCK && blocker != target && blocker !in minedBars && blocker !in underFeet && faceDistance(blocker, e) <= 4.5 &&
-                canInstantMine(level.getBlockState(blocker))) {
-                if (blocker in clearedAt) { boomBlock = blocker; boomAt = -100; turned = false; motion = null; limiter = null; trace("secret: ${level.getBlockState(blocker).block.name.string} at ${blocker.toShortString()} came back; superbooming it"); return }
-                barBlock = blocker; barSince = tick; dugForTarget++; turned = false; motion = null; limiter = null
-                trace("secret: mining ${level.getBlockState(barBlock!!).block.name.string} at ${barBlock!!.toShortString()} in the way")
+            // (only along a line that can be cleared all the way, the secret in reach once it is, and the one with the fewest
+            // blocks: never a block mined for nothing, like the stone before Quartz Knight's bedrock)
+            val toMine = if (hit.type == HitResult.Type.BLOCK && blocker != target) lineToMine(e, target, underFeet, targetReach = GO_NEARER_RANGE) else null
+            if (toMine != null) {
+                if (toMine in clearedAt) { boomBlock = toMine; boomAt = -100; turned = false; motion = null; limiter = null; trace("secret: ${level.getBlockState(toMine).block.name.string} at ${toMine.toShortString()} came back; superbooming it"); return }
+                barBlock = toMine; barSince = tick; dugForTarget++; turned = false; motion = null; limiter = null
+                trace("secret: mining ${level.getBlockState(toMine).block.name.string} at ${toMine.toShortString()} in the way")
             }
             // just out of reach, or behind something that isn't mined (the block under you, say): a step to where it's in
             // reach and in view
@@ -1389,15 +1395,22 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     }
 
     /**
-     * A chest right after a wither blade's teleport in place: a practice server hides its hidden chests and shows them
-     * again a few ticks after any teleport, and a click in between doesn't count (Pirate's chest by bat#18, clicked three
-     * ticks after the Hyperion). Waited out until the teleport is in and four ticks after.
+     * A secret right after a wither blade's teleport in place: a practice server hides its hidden secrets and sends them
+     * again a moment after any teleport (1 to 9 ticks), and a click in between doesn't count (Pirate's chest by bat#18,
+     * Market's wither essence). Waited out until the teleport is in and the secret has been sent again, ten ticks at most.
      */
     private fun bladeSettling(target: BlockPos): Boolean {
-        val b = mc.level?.getBlockState(target)?.block ?: return false
-        if (b != net.minecraft.world.level.block.Blocks.CHEST && b != net.minecraft.world.level.block.Blocks.TRAPPED_CHEST) return false
-        val pending = tick - bladeAt in 0..10 && bladeLanded < bladeAt
-        return pending || tick - bladeLanded in 0..4
+        if (tick - bladeAt in 0..10 && bladeLanded < bladeAt) return true
+        if (tick - bladeLanded !in 0..10) return false
+        return (secretSentAt[target] ?: -100) < bladeLanded
+    }
+
+    /** When the server last sent each secret block (a chest, skull or lever), to tell a hidden one shown again. */
+    private val secretSentAt = HashMap<BlockPos, Int>()
+    private fun secretSent(pos: BlockPos) {
+        val b = mc.level?.getBlockState(pos)?.block ?: return
+        if (b == net.minecraft.world.level.block.Blocks.CHEST || b == net.minecraft.world.level.block.Blocks.TRAPPED_CHEST || b == net.minecraft.world.level.block.Blocks.LEVER ||
+            b == net.minecraft.world.level.block.Blocks.PLAYER_HEAD || b == net.minecraft.world.level.block.Blocks.PLAYER_WALL_HEAD) secretSentAt[pos] = tick
     }
 
     /** The click on [target], with the crosshair ([hit], the vanilla pick within your reach) on it. */
@@ -1488,12 +1501,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             .filter { rise -> level.noCollision(p, box.move(0.0, rise, 0.0)) }
             .map { rise -> p.position().add(0.0, RsaEther.STAND_EYE_HEIGHT + rise, 0.0) }
             .filter { je -> faceDistance(secret, je) <= 4.3 }
-            .firstNotNullOfOrNull { je ->
-                val hit = level.clip(net.minecraft.world.level.ClipContext(je, shapeCentre(secret), net.minecraft.world.level.ClipContext.Block.OUTLINE,
-                    net.minecraft.world.level.ClipContext.Fluid.NONE, p))
-                hit.blockPos.immutable().takeIf { b -> hit.type == HitResult.Type.BLOCK && b != secret && b !in underFeet && b !in minedBars &&
-                    faceDistance(b, e) <= 4.5 && canInstantMine(level.getBlockState(b)) }
-            }
+            // (a line from up there that can be cleared all the way, mined from the ground: Purple Flags' bars were mined
+            // with stairs still in the way behind them)
+            .firstNotNullOfOrNull { je -> lineToMine(je, secret, underFeet, e) }
     }
 
     /**
@@ -1770,6 +1780,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private fun zeroPingFailed(why: String) {
         val f = inFlight.firstOrNull() ?: return
         trace("zero ping: ${name(f.ring)} didn't go ($why); going on from where you are")
+        // (it didn't do its thing, nor the ones sent after it: they run again when you're in them)
+        inFlight.forEach { ranThisRun -= it.ring }
         inFlight.clear()
         warpRetries.merge(f.ring, 1, Int::plus)
         if (current != null) stopAction("the warp before it didn't go")
@@ -1826,7 +1838,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private fun fallAim(list: List<RsaNode>, pos: Vec3): Boolean {
         val below = list.filter { n ->
             val dx = n.realPos.x - pos.x; val dz = n.realPos.z - pos.z
-            !n.triggered && dx * dx + dz * dz <= n.radius * n.radius && n.realPos.y < pos.y && pos.y - n.realPos.y < 8
+            !n.triggered && n !in ranThisRun && dx * dx + dz * dz <= n.radius * n.radius && n.realPos.y < pos.y && pos.y - n.realPos.y < 8
         }
         val top = below.maxOfOrNull { it.realPos.y } ?: run { fallAiming = false; return false }
         val next = below.filter { it.realPos.y >= top - 0.01 }.sortedByDescending { it.runPriority }
@@ -1905,6 +1917,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private fun stopAction(reason: String) {
         dropSecret()
         current?.let { trace("stop ${name(it)}: $reason (${actionTicks} ticks${breakdown(actionWhy)})") }
+        // (stopped before it did its thing: it may run again when you're back in it)
+        current?.let { ranThisRun -= it }
         if (current != null && nodes.indexOf(current!!) < 0) warpGoal = null // an abandoned recovery warp
         current = null; aim = null; motion = null; limiter = null; turned = false; restoreLook = null; jumpWarp = null
         releaseAttack(); mineBlock = null
@@ -2132,18 +2146,24 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             releaseAttack()
             // RSA: solid blocks within reach; done once there are none left
             mineQueue.removeAll { level.getBlockState(it).getShape(level, it).isEmpty || !canInstantMine(level.getBlockState(it)) || it in failedMines }
-            // the shortest turn first among blocks in view; a hidden one gets what's in front of it mined
+            // the shortest turn first among blocks in view, each by its point nearest the crosshair (a row of them goes in
+            // one sweep, the crosshair just stepping over the edge into the next); a hidden one gets what's in front of it
+            // mined
             val p0 = mc.player!!
             val inReach = mineQueue.filter { faceDistance(it, e) <= 4.5 }
-            val next = inReach.mapNotNull { b -> reachablePoint(b, e)?.let { pt -> b to RsaEther.angles(pt.x - e.x, pt.y - e.y, pt.z - e.z) } }
-                .minByOrNull { (_, a) -> yawDiff(p0.yRot, a.first) + abs(p0.xRot - a.second) }?.first ?: inReach.firstOrNull()
+            // (better still: the look that lines up the most of them one behind another, so there's no turn between them)
+            val lined = alignedLine(inReach, e)
+            val best = lined?.let { (b, pt) -> b to pt } ?: inReach.mapNotNull { b -> minePoint(b, e)?.let { pt -> Triple(b, pt, RsaEther.angles(pt.x - e.x, pt.y - e.y, pt.z - e.z)) } }
+                .minByOrNull { (_, _, a) -> yawDiff(p0.yRot, a.first) + abs(p0.xRot - a.second) }?.let { (b, pt, _) -> b to pt }
+            val next = best?.first ?: inReach.firstOrNull()
             if (next == null) { done("blocks broken"); return }
             mineQueue.remove(next)
-            mineBlock = next; mineTicks = 0; mineNoHit = 0; lastHitBlock = null; turned = false; motion = null; limiter = null
+            mineBlock = next; minePt = best?.second; minePtFor = next.takeIf { best != null }
+            mineTicks = 0; mineNoHit = 0; lastHitBlock = null; turned = false; motion = null; limiter = null
             trace("mine $next")
         }
         val block = mineBlock!!
-        val point = reachablePoint(block, e)
+        val point = minePointKept(block, e)
         if (point == null) {
             // hidden: mine what's in the way first (grass on top, a block in front), if the breaker can
             val p = mc.player!!
@@ -2203,25 +2223,148 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
      * A point of [block] the crosshair reaches from [eye] within reach: its middle if that's in view, otherwise the
      * nearest visible point (the block you stand on often hides the middle of the one being mined under it).
      */
-    private fun reachablePoint(block: BlockPos, eye: Vec3): Vec3? {
-        val level = mc.level ?: return null
-        val p = mc.player ?: return null
+    /**
+     * The crosshair from [eye] toward [pt] lands on [block] within your reach, with a margin: looks a little up, down, left
+     * and right of it land on it too, so a line that just grazes a corner (exact diagonals) doesn't count.
+     */
+    private fun inViewAt(block: BlockPos, eye: Vec3, pt: Vec3): Boolean {
+        val level = mc.level ?: return false
+        val p = mc.player ?: return false
         val reach = p.blockInteractionRange()
+        if (eye.distanceTo(pt) > reach) return false
         fun ray(dir: Vec3): Boolean {
             val hit = level.clip(net.minecraft.world.level.ClipContext(eye, eye.add(dir.scale(reach)), net.minecraft.world.level.ClipContext.Block.OUTLINE,
                 net.minecraft.world.level.ClipContext.Fluid.NONE, p))
             return hit.type == HitResult.Type.BLOCK && hit.blockPos == block
         }
-        // in view with a margin: looks a little up, down, left and right of it land on the block too, so a line
-        // that just grazes a corner (exact diagonals) doesn't count
-        fun hits(pt: Vec3): Boolean {
-            if (eye.distanceTo(pt) > reach) return false
-            val dir = pt.subtract(eye).normalize()
-            val side = dir.cross(Vec3(0.0, 1.0, 0.0)).let { if (it.lengthSqr() < 1e-6) Vec3(1.0, 0.0, 0.0) else it.normalize() }
-            val up = side.cross(dir).normalize()
-            val m = 0.004
-            return ray(dir) && listOf(up, up.scale(-1.0), side, side.scale(-1.0)).all { ray(dir.add(it.scale(m)).normalize()) }
+        val dir = pt.subtract(eye).normalize()
+        val side = dir.cross(Vec3(0.0, 1.0, 0.0)).let { if (it.lengthSqr() < 1e-6) Vec3(1.0, 0.0, 0.0) else it.normalize() }
+        val up = side.cross(dir).normalize()
+        val m = 0.004
+        return ray(dir) && listOf(up, up.scale(-1.0), side, side.scale(-1.0)).all { ray(dir.add(it.scale(m)).normalize()) }
+    }
+
+    /**
+     * Where on [block] to mine it: where the crosshair already is if that's on it (no turn at all), otherwise the point of
+     * it in view nearest the crosshair, a little in from its edges, so going from block to block is the smallest turn.
+     * Its reachable point if no face point is in view; null if none of it is.
+     */
+    private fun minePoint(block: BlockPos, eye: Vec3): Vec3? {
+        val level = mc.level ?: return null
+        val p = mc.player ?: return null
+        val reach = p.blockInteractionRange()
+        val look = lookDir(p.yRot, p.xRot)
+        val now = level.clip(net.minecraft.world.level.ClipContext(eye, eye.add(look.scale(reach)), net.minecraft.world.level.ClipContext.Block.OUTLINE,
+            net.minecraft.world.level.ClipContext.Fluid.NONE, p))
+        if (now.type == HitResult.Type.BLOCK && now.blockPos == block && inViewAt(block, eye, now.location)) return now.location
+        val shape = level.getBlockState(block).getShape(level, block)
+        val box = if (shape.isEmpty) AABB(block) else shape.bounds().move(block)
+        fun along(lo: Double, hi: Double): List<Double> { val m = minOf(0.12, (hi - lo) / 4); return (0..4).map { lo + m + (hi - lo - 2 * m) * it / 4.0 } }
+        // (the faces turned toward you)
+        val pts = ArrayList<Vec3>()
+        for (x in listOfNotNull(box.minX.takeIf { eye.x < it }, box.maxX.takeIf { eye.x > it })) along(box.minY, box.maxY).forEach { y -> along(box.minZ, box.maxZ).forEach { z -> pts += Vec3(x, y, z) } }
+        for (y in listOfNotNull(box.minY.takeIf { eye.y < it }, box.maxY.takeIf { eye.y > it })) along(box.minX, box.maxX).forEach { x -> along(box.minZ, box.maxZ).forEach { z -> pts += Vec3(x, y, z) } }
+        for (z in listOfNotNull(box.minZ.takeIf { eye.z < it }, box.maxZ.takeIf { eye.z > it })) along(box.minX, box.maxX).forEach { x -> along(box.minY, box.maxY).forEach { y -> pts += Vec3(x, y, z) } }
+        return pts.filter { eye.distanceTo(it) <= reach }.sortedByDescending { it.subtract(eye).normalize().dot(look) }
+            .firstOrNull { inViewAt(block, eye, it) } ?: reachablePoint(block, eye)
+    }
+
+    /**
+     * The look that runs through the most of [blocks] one behind another (nothing else in front of them, nothing it would
+     * mine that isn't one of them), ties to the smallest turn: the first block on it and the point to aim at. Mined front
+     * to back, each next one is already under the crosshair when the one in front of it goes (no turn between them).
+     * Null if none of them is in view.
+     */
+    private fun alignedLine(blocks: List<BlockPos>, eye: Vec3): Pair<BlockPos, Vec3>? {
+        val level = mc.level ?: return null
+        val p = mc.player ?: return null
+        val reach = p.blockInteractionRange()
+        val look = lookDir(p.yRot, p.xRot)
+        val set = blocks.toSet()
+        // the blocks a look meets in a row, all of them on the list, up to your reach
+        fun run(dir: Vec3): List<BlockPos> = blocksOnLine(eye, eye.add(dir.scale(reach)), BlockPos(0, -999, 0))?.takeWhile { it in set }.orEmpty()
+        // (where you look now first: free if it's on one already)
+        val dirs = listOf(look) + blocks.flatMap { b ->
+            val shape = level.getBlockState(b).getShape(level, b)
+            val box = if (shape.isEmpty) AABB(b) else shape.bounds().move(b)
+            fun along(lo: Double, hi: Double): List<Double> { val m = minOf(0.15, (hi - lo) / 4); return (0..3).map { lo + m + (hi - lo - 2 * m) * it / 3.0 } }
+            val pts = ArrayList<Vec3>()
+            for (x in listOfNotNull(box.minX.takeIf { eye.x < it }, box.maxX.takeIf { eye.x > it })) along(box.minY, box.maxY).forEach { y -> along(box.minZ, box.maxZ).forEach { z -> pts += Vec3(x, y, z) } }
+            for (y in listOfNotNull(box.minY.takeIf { eye.y < it }, box.maxY.takeIf { eye.y > it })) along(box.minX, box.maxX).forEach { x -> along(box.minZ, box.maxZ).forEach { z -> pts += Vec3(x, y, z) } }
+            for (z in listOfNotNull(box.minZ.takeIf { eye.z < it }, box.maxZ.takeIf { eye.z > it })) along(box.minX, box.maxX).forEach { x -> along(box.minY, box.maxY).forEach { y -> pts += Vec3(x, y, z) } }
+            pts.filter { eye.distanceTo(it) <= reach }.map { it.subtract(eye).normalize() }
         }
+        val best = dirs.map { it to run(it) }.filter { (_, r) -> r.isNotEmpty() }
+            .maxWithOrNull(compareBy<Pair<Vec3, List<BlockPos>>>({ (_, r) -> r.size }, { (d, _) -> d.dot(look) })) ?: return null
+        val first = best.second.first()
+        // (the point where that look meets the first block, in view with room either side)
+        val hit = level.clip(net.minecraft.world.level.ClipContext(eye, eye.add(best.first.scale(reach)), net.minecraft.world.level.ClipContext.Block.OUTLINE,
+            net.minecraft.world.level.ClipContext.Fluid.NONE, p))
+        val pt = hit.location.takeIf { hit.type == HitResult.Type.BLOCK && hit.blockPos == first && inViewAt(first, eye, it) } ?: return null
+        return first to pt
+    }
+
+    /** The point the block being mined is mined by, kept while it stays in view (not chased about as the camera turns). */
+    private var minePt: Vec3? = null
+    private var minePtFor: BlockPos? = null
+    private fun minePointKept(block: BlockPos, eye: Vec3): Vec3? {
+        minePt?.takeIf { minePtFor == block && inViewAt(block, eye, it) }?.let { return it }
+        return minePoint(block, eye).also { minePt = it; minePtFor = block }
+    }
+
+    /** The blocks between [from] and [to] that the line runs into, in order, up to [target]; null if it can't be told. */
+    private fun blocksOnLine(from: Vec3, to: Vec3, target: BlockPos): List<BlockPos>? {
+        val level = mc.level ?: return null
+        val p = mc.player ?: return null
+        val dir = to.subtract(from).normalize()
+        val out = ArrayList<BlockPos>()
+        var start = from
+        repeat(8) {
+            val hit = level.clip(net.minecraft.world.level.ClipContext(start, to, net.minecraft.world.level.ClipContext.Block.OUTLINE,
+                net.minecraft.world.level.ClipContext.Fluid.NONE, p))
+            if (hit.type != HitResult.Type.BLOCK) return out
+            val b = hit.blockPos.immutable()
+            if (b == target) return out
+            out += b
+            // (on from where the line leaves that block)
+            val box = AABB(b)
+            fun exit(o: Double, d: Double, lo: Double, hi: Double) = if (d > 1e-9) (hi - o) / d else if (d < -1e-9) (lo - o) / d else Double.MAX_VALUE
+            val t = minOf(exit(start.x, dir.x, box.minX, box.maxX), exit(start.y, dir.y, box.minY, box.maxY), exit(start.z, dir.z, box.minZ, box.maxZ))
+            if (t <= 0 || t == Double.MAX_VALUE) return null
+            start = start.add(dir.scale(t + 0.001))
+        }
+        return null
+    }
+
+    /**
+     * The block to mine first toward [target] from [eye]: the first on whichever line to it (its middle, the middles of its
+     * faces toward you) has the fewest blocks in the way, all of them ones the breaker takes in your reach (from [mineFrom],
+     * where you mine them: the ground, for a click from up a jump), with [target] within [targetReach] once they're gone
+     * (a little past your reach is a short step nearer after: Buttons' lever, 4.53 off). Null when no line can be cleared
+     * like that: then mining would be for nothing.
+     */
+    private fun lineToMine(eye: Vec3, target: BlockPos, underFeet: Set<BlockPos>, mineFrom: Vec3 = eye, targetReach: Double = 4.5): BlockPos? {
+        val level = mc.level ?: return null
+        val p = mc.player ?: return null
+        if (faceDistance(target, eye) > targetReach) return null
+        val shape = level.getBlockState(target).getShape(level, target)
+        val box = if (shape.isEmpty) AABB(target) else shape.bounds().move(target)
+        val c = shapeCentre(target)
+        val pts = listOf(c) + listOfNotNull(
+            Vec3(box.minX + 0.01, c.y, c.z).takeIf { eye.x < box.minX }, Vec3(box.maxX - 0.01, c.y, c.z).takeIf { eye.x > box.maxX },
+            Vec3(c.x, box.minY + 0.01, c.z).takeIf { eye.y < box.minY }, Vec3(c.x, box.maxY - 0.01, c.z).takeIf { eye.y > box.maxY },
+            Vec3(c.x, c.y, box.minZ + 0.01).takeIf { eye.z < box.minZ }, Vec3(c.x, c.y, box.maxZ - 0.01).takeIf { eye.z > box.maxZ })
+        return pts.filter { eye.distanceTo(it) <= p.blockInteractionRange() + (targetReach - 4.5) }
+            .mapNotNull { pt -> blocksOnLine(eye, pt, target) }
+            .filter { bs -> bs.isNotEmpty() && bs.all { b -> b !in underFeet && b !in minedBars && faceDistance(b, mineFrom) <= 4.5 && canInstantMine(level.getBlockState(b)) } }
+            .minByOrNull { it.size }?.first()
+    }
+
+    private fun reachablePoint(block: BlockPos, eye: Vec3): Vec3? {
+        val level = mc.level ?: return null
+        val p = mc.player ?: return null
+        val reach = p.blockInteractionRange()
+        fun hits(pt: Vec3) = inViewAt(block, eye, pt)
         val centre = shapeCentre(block)
         if (hits(centre)) return centre
         // points of the block's own model (a chest is smaller than its block), as far in as reach allows: at the
