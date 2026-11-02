@@ -144,7 +144,10 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private var navRing: RsaNode? = null
     /** The block a way to a secret the route left ends on (instead of a ring), and the secrets gone to like that. */
     private var navSpot: BlockPos? = null
+    /** When a lever was last pulled: a locked chest it opens is gone back to before any more of the route runs. */
+    private var leverAt = -1
     private val cleanupTried = mutableSetOf<BlockPos>()
+    private val cleanupSpotsUsed = HashMap<BlockPos, MutableSet<BlockPos>>()
     /** Where the items picked up this run lay (their markers may stay a moment). */
     private val pickedItems = mutableListOf<Vec3>()
     private var navSearching = false
@@ -306,10 +309,18 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         on<WorldEvent.Change> {
             frameRoom = null; clickedSecrets.clear(); minedBars.clear(); clearedAt.clear(); detoured.clear(); detourReturn = null; detourBack = false; jumpFailed.clear(); stopAction("world changed")
             teleportFrom = null; warpGoal = null; pendingOffRoute = null; fallAiming = false; ashfallLast = -1; inFlight.clear()
-            navHops = null; navRing = null; navSpot = null; cleanupTried.clear(); pickedItems.clear(); alignRing = null; alignedRing = null; aligner = null
+            navHops = null; navRing = null; navSpot = null; cleanupTried.clear(); cleanupSpotsUsed.clear(); pickedItems.clear(); alignRing = null; alignedRing = null; aligner = null
             stepTarget = null; stepAligner = null; stepSecret = null; steppedOff = null; stepped.clear(); jumpClick = null; jumpClicked.clear(); jumpNoted.clear(); ringStep = null; ringStepped.clear(); lastBreak = null; ranThisRun.clear(); partsTried.clear()
         }
-        on<DungeonEvent.Secret.Interact> { val r = creditRing(); r?.awaits?.let { it.collected++ }; counted(r, "clicked ${blockState.block.name.string} at ${blockPos.toShortString()}") }
+        on<DungeonEvent.Secret.Interact> {
+            val r = creditRing(); r?.awaits?.let { it.collected++ }
+            // (a lever opens the room's locked chest: one clicked or given up on while it was locked gets another go)
+            if (blockState.block == net.minecraft.world.level.block.Blocks.LEVER) {
+                leverAt = tick
+                mc.player?.let { p -> secretSpots(p.position(), 64.0).filter { it.second.contains("locked", true) }.forEach { (b, _) -> clickedSecrets -= b; skippedHere -= b; cleanupTried -= b } }
+            }
+            counted(r, "clicked ${blockState.block.name.string} at ${blockPos.toShortString()}")
+        }
         on<DungeonEvent.Secret.Item> { val r = creditRing(); r?.awaits?.let { it.collected++ }; pickedItems += entity.position(); counted(r, "picked up ${entity.item.hoverName.string}") }
         on<DungeonEvent.Secret.Bat> { val r = creditRing(); r?.awaits?.let { it.collected++ }; lastBatTick = tick; counted(r, "bat killed") }
         // the server's teleport for one of our warps: taken without letting it turn the camera (Noamm's no rotate)
@@ -441,6 +452,12 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 val moved = dist > 0.5
                 teleportFrom = null; landedTick = tick; landedMs = System.currentTimeMillis()
                 trace(if (moved) "landed at ${fmt(pos)}" else if (arrived) "warp put you back where you were" else "warp didn't move you")
+                // a warp of a way to a ring or a secret that didn't go: the rest of that way starts from where it would have
+                // landed, so it's dropped (the next try plans one from where you really are)
+                if (!moved && (navHops != null)) {
+                    trace("${if (navSpot != null) "go to secret" else "go to start"}: a warp of the way didn't go; dropping the way")
+                    navHops = null; navRing = null; navSpot = null
+                }
                 warpGoal?.let { (ring, goal) ->
                     warpGoal = null
                     // a warp that went nowhere runs again now; a short one is judged once you've settled onto something
@@ -497,6 +514,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             // the end of one part of the route with secrets still to get: on to the start ring of a part not run yet
             // (the counter lags a click by a few ticks: none for a moment before deciding there's still something to get)
             if (runStart >= 0 && !chaining && player.onGround() && stepTarget == null && tick - runLastAction > 8 && tick - clickedAt > 12 && (secretsLeft() ?: 1) > 0) {
+                // a lever pulled: a locked chest it opened is gone back to first, before any more of the route
+                if (leverAt >= 0 && goToSecret(pos) { it.contains("locked", true) }) return
                 nextPart(pos)?.let { s ->
                     partsTried += s
                     trace("this part is done; on to ${name(s)}, the start of a part not run yet")
@@ -629,18 +648,21 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
      * (for an item, the floor it lies on), and the grab off the rings takes it there. Once per secret; false if there's
      * none to go to.
      */
-    private fun goToSecret(pos: Vec3): Boolean {
+    private fun goToSecret(pos: Vec3, only: (String) -> Boolean = { true }): Boolean {
         if (navSearching) return true
         val p = mc.player ?: return false
         val level = mc.level ?: return false
         val left = secretSpots(pos, 48.0)
-            .filter { (b, label) -> b !in clickedSecrets && b !in cleanupTried && !label.contains("Bat", true) &&
+            .filter { (b, label) -> b !in clickedSecrets && b !in cleanupTried && !label.contains("Bat", true) && only(label) &&
                 pickedItems.none { it.distanceTo(Vec3.atCenterOf(b)) < 1.5 } }
             .sortedBy { (b, _) -> Vec3.atCenterOf(b).distanceTo(pos) }
         for ((secret, label) in left) {
-            cleanupTried += secret
+            // (three spots at most for one secret: a hidden one may show from the next spot when it didn't from this one)
+            val usedSpots = cleanupSpotsUsed.getOrPut(secret) { mutableSetOf() }
+            if (usedSpots.size >= 2) cleanupTried += secret
             val item = label.contains("Item", true)
-            val spots = cleanupSpots(secret, item, pos)
+            val spots = cleanupSpots(secret, item, pos).filter { it !in usedSpots }
+            if (item || spots.isEmpty()) cleanupTried += secret
             if (spots.isEmpty()) {
                 val stands = BlockPos.betweenClosed(secret.offset(-4, -6, -4), secret.offset(4, 2, 4)).count { it.etherwarpable }
                 trace("go to secret: nowhere to take ${secret.toShortString()} from (${level.getBlockState(secret).block.name.string} there; $stands blocks to land on near it, none with it in reach and view)")
@@ -658,7 +680,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                     .firstOrNull()
                 mc.execute {
                     navSearching = false
-                    val (end, path) = found ?: run { trace("go to secret: no way to ${secret.toShortString()} found"); return@execute }
+                    val (end, path) = found ?: run { cleanupTried += secret; trace("go to secret: no way to ${secret.toShortString()} found"); return@execute }
+                    usedSpots += end
                     navHops = ArrayDeque(path.indices.map { k -> (if (k + 1 < path.size) path[k + 1].pos else end) to (path[k].yaw to path[k].pitch) })
                     navRing = null; navSpot = end
                     trace("go to secret: ${path.size} warp(s) to ${end.toShortString()} for ${secret.toShortString()}")
@@ -682,8 +705,10 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             net.minecraft.world.level.ClipContext.Fluid.NONE, p)).let { it.type != HitResult.Type.BLOCK || it.blockPos == secret }
         // (one not shown yet shows once you land where it's seen from, and you land crouched: seen from that eye too)
         val hidden = hiddenSecret(secret)
+        // (truly open over it: a carpet or a slab counts as room for an etherwarp, but you land on top of it)
+        fun open(b: BlockPos) = level.getBlockState(b).getCollisionShape(level, b).isEmpty
         return BlockPos.betweenClosed(secret.offset(-4, -6, -4), secret.offset(4, 2, 4)).map { it.immutable() }
-            .filter { it.etherwarpable }
+            .filter { it.etherwarpable && open(it.above()) && open(it.above(2)) }
             .map { it to Vec3(it.x + 0.5, it.y + 1.0, it.z + 0.5) }
             .filter { (_, feet) -> nodes.none { n -> n.inNode(feet) } }
             .filter { (_, feet) ->
@@ -957,7 +982,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
 
     private fun startNode(n: RsaNode) {
         if (resyncItem && tick - lastActionTick > 100) resyncStep = 1
-        if (runStart < 0 && navHops == null) { ranThisRun.clear(); partsTried.clear(); cleanupTried.clear(); pickedItems.clear() }
+        if (runStart < 0 && navHops == null) { ranThisRun.clear(); partsTried.clear(); cleanupTried.clear(); cleanupSpotsUsed.clear(); pickedItems.clear(); leverAt = -1 }
         if (nodes.indexOf(n) >= 0) { ranThisRun += n; steppedOff = null }
         if (runStart < 0 && navHops == null) {
             runStart = tick; runLastAction = tick; runRoom = roomName(); runActions = 0; runWarps = 0; runSecrets = 0; runWhy.clear()
@@ -1170,7 +1195,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                     boomBlock = bar; boomAt = -100; barBlock = null; turned = false; motion = null; limiter = null
                     return
                 }
-                if (!hitIt && tick - barSince > 15) {
+                // (a busy client turns slower: a second and a bit before giving up on getting the crosshair there)
+                if (!hitIt && tick - barSince > 25) {
                     trace("secret: couldn't get the crosshair on ${bar.toShortString()}; skipping ${target.toShortString()}")
                     skippedHere += target; secretTarget = null; barBlock = null
                     return
@@ -1543,10 +1569,10 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         mc.level?.getEntitiesOfClass(net.minecraft.world.entity.Display.TextDisplay::class.java, marker.boundingBox.inflate(1.0, 2.0, 1.0))
             ?.firstOrNull()?.text?.string ?: ""
 
-    /** A marked secret that isn't a block yet (nothing solid there). */
+    /** A marked secret that isn't its secret block yet (the server hasn't shown it). */
     private fun hiddenSecret(pos: BlockPos): Boolean {
-        val level = mc.level ?: return false
-        return !isSecret(pos) && level.getBlockState(pos).getCollisionShape(level, pos).isEmpty
+        // (what stands in for it until it shows isn't always air: Overgrown Chains' is an oak slab)
+        return !isSecret(pos)
     }
 
     /** The room's own secret count (the action bar): secrets it still has to give, or null if it isn't known. */
