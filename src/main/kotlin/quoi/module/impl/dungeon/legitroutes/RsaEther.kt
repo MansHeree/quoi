@@ -14,8 +14,11 @@ import kotlin.math.sign
  */
 object RsaEther {
     const val SNEAK_EYE_HEIGHT = 1.27
-    /** The crouched eye height the server finds etherwarps from: 1.27 on modern servers, 1.54 on Hypixel's old crouch. */
-    @JvmStatic var warpEye = SNEAK_EYE_HEIGHT
+    /**
+     * The crouched eye height the server finds etherwarps from: 1.27, on Hypixel too (its old 1.54 crouch is gone).
+     * RSA still places its nodes with the 1.54 of 1.8, so its routes' own lines are followed from that height.
+     */
+    @JvmStatic val warpEye = SNEAK_EYE_HEIGHT
     const val STAND_EYE_HEIGHT = 1.6200000047683716
     const val EPSILON = 0.001f.toDouble()
 
