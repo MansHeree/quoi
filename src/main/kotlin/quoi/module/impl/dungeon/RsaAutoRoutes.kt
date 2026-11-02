@@ -206,6 +206,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private var stepDropFrom: Double? = null
     /** The bat ring a chase after its bat is for (chaseBat): the swing where the way ends, and that ring again if it misses. */
     private var batChaseFor: RsaNode? = null
+    /** The warp ring on the spot of the break ring running (its blocks are mined until that warp fits), and what of the break the rest of the route needs. */
+    private var breakWarp: RsaNode? = null
+    private var breakKeep: Set<BlockPos> = emptySet()
     /** This room's known crypt blocks (RsaCrypts): boomed straight away when in the way, never mined first. */
     private var crypts: Set<BlockPos> = emptySet()
     /** Dev: the start key counts as held (the test clients can't hold a key). */
@@ -1222,6 +1225,10 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             val needed = neededBreaks(n)
             if (needed.size < n.realBlocks.size) trace("${name(n)}: ${n.realBlocks.size - needed.size} of its ${n.realBlocks.size} blocks are on no warp line or landing; left standing (${n.realBlocks.filter { it !in needed }.joinToString { it.toShortString() }})")
             mineQueue = needed.toMutableList()
+            // (the warp ring on the same spot: what the break mostly opens. Its blocks are mined only until it lands and
+            // fits; what the rest of the route needs is mined whatever)
+            breakWarp = nodes.firstOrNull { it.type == RsaType.ETHERWARP && it.realTarget != null && it.inNode(n.realPos) }
+            breakKeep = breakWarp?.let { w -> neededBreaks(n, except = w).toSet() } ?: needed.toSet()
             arrivalLook = mc.player!!.yRot to mc.player!!.xRot
         }
         trace("start ${name(n)} at ${fmt(mc.player!!.position())}")
@@ -2284,6 +2291,42 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         return kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
     }
 
+    /**
+     * [w]'s warp from where you stand (the crouched eye at its target, the look its warp starts from) lands on the block it's
+     * meant to and you fit there, by Noamm's etherwarp check (quoi's Etherwarp Overlay: what a warp goes through, where it
+     * lands, whether you fit) and RSA's (what the warp search here goes by) both. Never when the warp is aimed into a block
+     * break ring [br] takes away: it's meant to go on through that hole (Grass Ruin).
+     */
+    private fun warpFitsNow(w: RsaNode, br: RsaNode): Boolean {
+        val p = mc.player ?: return false
+        val t = w.realTarget ?: return false
+        val eye = p.position().add(0.0, RsaEther.warpEye, 0.0)
+        val target = routeBlock(w, eye) ?: return false
+        val list = br.realBlocks.toSet()
+        if (BlockPos.containing(t) in list || target in list || RsaEther.landingBlock(eye, t) in list) return false
+        val end = eye.add(t.subtract(eye).normalize().scale(61.0))
+        val noamm = quoi.utils.skyblock.item.TeleportUtils.traverseVoxels(eye, end, true)
+        val (b, fits) = RsaEther.traverse(eye, end)
+        return noamm.succeeded && noamm.pos?.let { RsaEther.standBlock(it) } == target && b == target && fits
+    }
+
+    /**
+     * The block of break ring [br] that [w]'s warp from where you stand runs into first (Noamm's etherwarp check), or the
+     * one over where it lands that leaves you no room: the next to mine, so the warp is cleared before anything else.
+     */
+    private fun warpBlocker(w: RsaNode, br: RsaNode): BlockPos? {
+        val p = mc.player ?: return null
+        val level = mc.level ?: return null
+        val t = w.realTarget ?: return null
+        val eye = p.position().add(0.0, RsaEther.warpEye, 0.0)
+        val list = br.realBlocks.toSet()
+        val hit = quoi.utils.skyblock.item.TeleportUtils.traverseVoxels(eye, eye.add(t.subtract(eye).normalize().scale(61.0)), true).pos ?: return null
+        if (hit in list) return hit
+        val target = routeBlock(w, eye) ?: return null
+        if (RsaEther.standBlock(hit) != target) return null
+        return listOf(target.above(), target.above(2)).firstOrNull { it in list && !level.getBlockState(it).getCollisionShape(level, it).isEmpty }
+    }
+
     private fun runBreak(n: RsaNode) {
         val level = mc.level ?: return
         val e = eye()
@@ -2292,17 +2335,31 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             releaseAttack()
             // RSA: solid blocks within reach; done once there are none left
             mineQueue.removeAll { level.getBlockState(it).getShape(level, it).isEmpty || !canInstantMine(level.getBlockState(it)) || it in failedMines }
+            // the ring's own warp already goes through and you fit where it lands: the rest of its blocks stay
+            breakWarp?.takeIf { mineQueue.any { b -> b !in breakKeep } && warpFitsNow(it, n) }?.let { w ->
+                val left = mineQueue.filter { it !in breakKeep }
+                mineQueue.removeAll(left)
+                trace("${name(n)}: ${name(w)}'s warp already lands and fits; ${left.size} left standing (${left.joinToString { it.toShortString() }})")
+            }
             // the shortest turn first among blocks in view, each by its point nearest the crosshair (a row of them goes in
             // one sweep, the crosshair just stepping over the edge into the next); a hidden one gets what's in front of it
             // mined
             val p0 = mc.player!!
             val inReach = mineQueue.filter { faceDistance(it, e) <= 4.5 }
+            // (the block the ring's own warp runs into first, if it's in view: mined before the rest)
+            val blocker = breakWarp?.let { warpBlocker(it, n) }?.takeIf { it in inReach }?.let { b -> minePoint(b, e)?.let { pt -> b to pt } }
             // (better still: the look that lines up the most of them one behind another, so there's no turn between them)
-            val lined = alignedLine(inReach, e)
-            val best = lined?.let { (b, pt) -> b to pt } ?: inReach.mapNotNull { b -> minePoint(b, e)?.let { pt -> Triple(b, pt, RsaEther.angles(pt.x - e.x, pt.y - e.y, pt.z - e.z)) } }
+            val lined = if (blocker != null) null else alignedLine(inReach, e)
+            val best = blocker ?: lined?.let { (b, pt) -> b to pt } ?: inReach.mapNotNull { b -> minePoint(b, e)?.let { pt -> Triple(b, pt, RsaEther.angles(pt.x - e.x, pt.y - e.y, pt.z - e.z)) } }
                 .minByOrNull { (_, _, a) -> yawDiff(p0.yRot, a.first) + abs(p0.xRot - a.second) }?.let { (b, pt, _) -> b to pt }
             val next = best?.first ?: inReach.firstOrNull()
-            if (next == null) { done("blocks broken"); return }
+            if (next == null) {
+                // (all mined, and the ring's own warp from where you really stand still runs into one of its blocks: that
+                // one too, rather than a warp into it)
+                val extra = breakWarp?.let { warpBlocker(it, n) }?.takeIf { it !in failedMines && faceDistance(it, e) <= 4.5 && canInstantMine(level.getBlockState(it)) }
+                if (extra != null && extra !in mineQueue) { mineQueue += extra; trace("${name(n)}: ${breakWarp?.let(::name)}'s warp from here still runs into ${extra.toShortString()}; mining it too"); return }
+                done("blocks broken"); return
+            }
             mineQueue.remove(next)
             mineBlock = next; minePt = best?.second; minePtFor = next.takeIf { best != null }
             mineTicks = 0; mineNoHit = 0; lastHitBlock = null; turned = false; motion = null; limiter = null
@@ -2511,7 +2568,26 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
      * past its target through blocks the list takes away (aimed into a hole the break makes, it lands further on). All of
      * them when none of that matches, or an ender pearl ring is near (its arc isn't worked out).
      */
-    private fun neededBreaks(n: RsaNode): List<BlockPos> {
+    /**
+     * A warp's look from [eye] at [t], with the blocks of [gone] taken away, lands where it's meant and you fit there: on
+     * the block its target point is in (with room over it), or, aimed into one of [gone] (a hole the break makes), on
+     * whatever it reaches through it.
+     */
+    private fun centreLineLands(eye: Vec3, t: Vec3, gone: Set<BlockPos>): Boolean {
+        val level = mc.level ?: return false
+        fun open(b: BlockPos) = b in gone || RsaEther.passesThrough(b)
+        val meant = RsaEther.standBlock(RsaEther.landingBlock(eye, t))
+        val through = RsaEther.landingBlock(eye, t) in gone
+        for (c in cubesOnRay(eye, t.subtract(eye).normalize(), 61.0)) {
+            if (!level.hasChunk(c.x shr 4, c.z shr 4)) return false
+            if (open(c)) continue
+            val land = RsaEther.standBlock(c)
+            return (through || land == meant) && open(land.above()) && open(land.above(2))
+        }
+        return false
+    }
+
+    private fun neededBreaks(n: RsaNode, except: RsaNode? = null): List<BlockPos> {
         val list = n.realBlocks
         if (list.size <= 1) return list
         val level = mc.level ?: return list
@@ -2534,16 +2610,25 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         val spots = listOf(Vec3.ZERO, Vec3(0.3, 0.0, 0.3), Vec3(-0.3, 0.0, 0.3), Vec3(0.3, 0.0, -0.3), Vec3(-0.3, 0.0, -0.3))
         for (r in nodes) {
             if (r.type == RsaType.USE && r.itemID.equals("ENDER_PEARL", true) && r.realPos.distanceTo(n.realPos) < 16) return list
+            if (r === except) continue
             val t = r.realTarget
             if (r.type == RsaType.ETHERWARP && t != null) {
-                val own = t.subtract(r.realPos.add(0.0, 1.54, 0.0)).normalize()
-                for (s in spots) for (h in listOf(RsaEther.warpEye, 1.54) + JUMP_RISES.take(5).map { RsaEther.warpEye + it }) {
-                    val e = r.realPos.add(s).add(0.0, h, 0.0)
-                    warpLine(e, t.subtract(e).normalize())
-                    warpLine(e, own)
+                // the look its warp goes by: from the crouched eye at its ring's middle, at its target. When that lands it
+                // where it's meant with the list's blocks gone (what a warp goes through and fits as Noamm's etherwarp
+                // overlay shows it), only that line's blocks; every look it might take (other spots in the ring, up a jump,
+                // the route's own) only when it needs one of those
+                val e0 = r.realPos.add(0.0, RsaEther.warpEye, 0.0)
+                if (centreLineLands(e0, t, set)) warpLine(e0, t.subtract(e0).normalize())
+                else {
+                    val own = t.subtract(r.realPos.add(0.0, 1.54, 0.0)).normalize()
+                    for (s in spots) for (h in listOf(RsaEther.warpEye, 1.54) + JUMP_RISES.take(5).map { RsaEther.warpEye + it }) {
+                        val e = r.realPos.add(s).add(0.0, h, 0.0)
+                        warpLine(e, t.subtract(e).normalize())
+                        warpLine(e, own)
+                    }
+                    val land = routeBlock(r, r.realPos.add(0.0, 1.54, 0.0)) ?: BlockPos.containing(t)
+                    listOf(land.above(), land.above(2)).filter { it in set }.forEach { need += it }
                 }
-                val land = routeBlock(r, r.realPos.add(0.0, 1.54, 0.0)) ?: BlockPos.containing(t)
-                listOf(land.above(), land.above(2)).filter { it in set }.forEach { need += it }
             } else if ((r.type == RsaType.AOTV || r.type == RsaType.USE) && r.realDir != null) {
                 val d = r.realDir!!.normalize()
                 for (s in spots) for (h in listOf(0.1, 1.0, RsaEther.warpEye, RsaEther.STAND_EYE_HEIGHT))
@@ -2559,7 +2644,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         // (a hole to drop through: under the ring's floor, with a ring further down, down to the block that ring stands in)
         list.filter { b -> b.y < Math.floor(n.realPos.y).toInt() && kotlin.math.hypot(b.x + 0.5 - n.realPos.x, b.z + 0.5 - n.realPos.z) < 1.6 &&
             nodes.any { it.realPos.y < b.y + 1 && kotlin.math.hypot(it.realPos.x - (b.x + 0.5), it.realPos.z - (b.z + 0.5)) < 4 } }.forEach { need += it }
-        return if (need.isEmpty()) list else list.filter { it in need }
+        // (none matched: all of them; but with [except] left out, only what the rest of the route needs)
+        return if (need.isEmpty() && except == null) list else list.filter { it in need }
     }
 
     /** A line dug toward [target]: the look along it from where you dig, and the blocks on it, front to back. */
