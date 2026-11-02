@@ -58,6 +58,10 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         "Like Noamm's zero ping etherwarp: once a warp is sent, the route carries on from where it will land (the next warp can go " +
         "before the server has answered), and the server's teleport is taken without it turning your camera back (no rotate).")
     private val startEsp by switch("Start rings through walls", true, "Draw the route's green start rings through walls, so you can find them from anywhere.")
+    private val backups by switch("Backups", false,
+        "Extra steps for when RSA's route misses a secret (they cost time): going back for a bat, or after it; a detour to a " +
+        "ring nearer a hidden secret; waiting after a landing for a hidden secret to show; warping to secrets left at the end. " +
+        "Off, the route runs as RSA made it.")
     private val alignStart by switch("Align on start rings", true,
         "Before a route begins, step exactly onto the middle of its green start ring (the room recorder's start aligner).")
     private val startKey: quoi.module.settings.impl.KeybindComponent = register(keybind("Go to route start",
@@ -572,7 +576,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             // the route's last warp often lands where no ring is: RSA's aura still takes a secret there, so while a run is on,
             // whatever is already in reach (no digging) gets clicked; walk away and it lets go
             if (runStart >= 0 && !ashfall && !chaining && player.onGround()) {
-                if (revealPending(player)) { why = "secret: may show (just landed)"; return }
+                if (backups && revealPending(player)) { why = "secret: may show (just landed)"; return }
                 lastGrabDig = false; lastGrabCheap = (secretsLeft() ?: 0) > 0
                 grabSecret(dig = false, cheap = lastGrabCheap)
                 if (secretTarget != null) return
@@ -593,7 +597,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             // (the counter lags a click by a few ticks: none for a moment before deciding there's still something to get)
             if (runStart >= 0 && !chaining && player.onGround() && stepTarget == null && tick - runLastAction > 8 && tick - clickedAt > 12 && (secretsLeft() ?: 0) > 0) {
                 // a lever pulled: a locked chest it opened is gone back to first, before any more of the route
-                if (leverAt >= 0 && goToSecret(pos) { it.contains("locked", true) }) return
+                if (backups && leverAt >= 0 && goToSecret(pos) { it.contains("locked", true) }) return
                 nextPart(pos)?.let { s ->
                     partsTried += s
                     trace("this part is done; on to ${name(s)}, the start of a part not run yet")
@@ -601,7 +605,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                     return
                 }
                 // a bat ring no bat came near, with one still flying about there: back to it (it wanders back), twice at most
-                batMissed?.let { r ->
+                if (backups) batMissed?.let { r ->
                     batMissed = null
                     val bats = mc.level!!.getEntitiesOfClass(Bat::class.java, AABB(r.realPos, r.realPos).inflate(24.0)).filter { it.isAlive }
                     if (batReturns.merge(r, 1, Int::plus)!! <= 2 && bats.isNotEmpty()) {
@@ -619,7 +623,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                     }
                 }
                 // no part of the route left: to each secret it left, by the pathfinder
-                if (goToSecret(pos)) return
+                if (backups && goToSecret(pos)) return
             }
             if (player.onGround()) fallAiming = false
             val falling = !player.onGround() && fallAim(list, pos)
@@ -640,7 +644,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         // away on landing and 12 once a step for a lever was done, and it can spawn the very tick you land, after this)
         val batFirst = next.type == RsaType.BAT && !waits && secretTarget == null && stepTarget == null
         if (!chaining && (waits || !ashfall) && !batFirst) {
-            if (revealPending(player)) { why = "secret: may show (just landed)"; return }
+            if (backups && revealPending(player)) { why = "secret: may show (just landed)"; return }
             lastGrabDig = waits; lastGrabCheap = !waits && !ashfall && (secretsLeft() ?: 0) > 0
             grabSecret(dig = waits, cheap = lastGrabCheap)
             if (current != null) return // a detour to a ring nearer a hidden secret has started
@@ -1271,7 +1275,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         val pt = reachablePoint(block, e) ?: shapeCentre(block)
         aim = RsaEther.angles(pt.x - e.x, pt.y - e.y, pt.z - e.z)
         if (p.lastSentInput.shift) return true
-        if (turned) p.rotate(aim!!.first, aim!!.second)
+        holdAim(p)
         // the server already has a look on it, and so does the crosshair
         if (!sentRayHits(p, block)) return true
         val hit = p.pick(p.blockInteractionRange(), 1f, false) as? BlockHitResult ?: return true
@@ -1347,14 +1351,14 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                             secretTarget = far
                         } else {
                             skippedHere += far
-                            if (dig && detourFor(far)) { secretTarget = null; return }
+                            if (backups && dig && detourFor(far)) { secretTarget = null; return }
                         }
                     }
             }
             // practice servers show a secret only once you land somewhere it's shown from (digging to it never has): one
             // still hidden after the landing here is gone to from a ring nearer it, or left
             // (one just out of reach as well: from a spot nearer it, it's in reach once it shows)
-            if (secretTarget == null && dig) {
+            if (secretTarget == null && dig && backups) {
                 hiddenSecrets(e, range = GO_NEARER_RANGE).filter { it !in skippedHere && !later(it) }.minByOrNull { faceDistance(it, e) }?.let { hidden ->
                     skippedHere += hidden
                     if (detourFor(hidden)) { secretTarget = null; return }
@@ -1390,6 +1394,14 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                     // hidden from here as well: mine what's in front of it if the breaker can, otherwise this secret can't be had
                     val front = level.clip(net.minecraft.world.level.ClipContext(e, shapeCentre(bar), net.minecraft.world.level.ClipContext.Block.OUTLINE,
                         net.minecraft.world.level.ClipContext.Fluid.NONE, p)).takeIf { it.type == HitResult.Type.BLOCK }?.blockPos?.immutable()
+                    // (one already cleared that came back is a crypt block: superboomed, not mined again and again; Mossy's
+                    // slabs over the lever went round six times)
+                    if (front != null && front in clearedAt) {
+                        trace("secret: ${level.getBlockState(front).block.name.string} at ${front.toShortString()} came back; superbooming it")
+                        boomBlock = front; boomAt = -100; barBlock = null; turned = false; motion = null; limiter = null
+                        why = "secret: find a way"
+                        return
+                    }
                     if (front != null && front != bar && front !in underFeet && front !in minedBars && faceDistance(front, e) <= 4.5 && canInstantMine(level.getBlockState(front))) {
                         trace("secret: mining ${level.getBlockState(front).block.name.string} at ${front.toShortString()} first (in front of ${bar.toShortString()})")
                         barBlock = front; barSince = tick; turned = false; motion = null; limiter = null
@@ -1469,7 +1481,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 trace("secret: mining ${level.getBlockState(b).block.name.string} at ${b.toShortString()} to step toward ${target.toShortString()}")
                 barBlock = b; barSince = tick; dugForTarget++; turned = false; motion = null; limiter = null
             }
-            else if (barBlock == null && dig && hit.type == HitResult.Type.BLOCK && detourFor(target)) { skippedHere += target; secretTarget = null }
+            else if (barBlock == null && dig && backups && hit.type == HitResult.Type.BLOCK && detourFor(target)) { skippedHere += target; secretTarget = null }
             else if (barBlock == null) { trace("secret: can't see ${target.toShortString()} (the line ends at ${if (hit.type == HitResult.Type.BLOCK) "${level.getBlockState(blocker).block.name.string} at ${blocker.toShortString()}" else "nothing"}); skipping it"); skippedHere += target; secretTarget = null }
             why = "secret: find a way"
             return
@@ -1478,7 +1490,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         if (!breakerReady()) { why = "secret: swap breaker"; return }
         if (secretTicks % 20 == 19) trace("secret: waiting on ${target.toShortString()} turned=$turned shift=${p.lastSentInput.shift} pose=${p.pose} eye=${fmt(e)} aim=$aim sent=${p.yRotLast}/${p.xRotLast} hit=${(p.pick(p.blockInteractionRange(), 1f, false) as? BlockHitResult)?.blockPos}")
         if (p.lastSentInput.shift) { why = if (turned) "secret: uncrouch" else "secret: turn"; return }
-        if (turned) p.rotate(aim!!.first, aim!!.second)
+        holdAim(p)
         // click once the rotation the server already has lands on the secret, and the crosshair does too (a push from a
         // mob, or the last bit of a turn, doesn't hold it up then)
         if (!sentRayHits(p, target)) { why = if (turned) "secret: send rotation" else "secret: turn"; return }
@@ -1611,8 +1623,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         if (jc.at < 0) {
             if (!ready) { why = "secret: swap breaker"; return }
             if (p.lastSentInput.shift) { why = "secret: jump click: uncrouch"; return }
-            if (!turned) { why = "secret: jump click: turn"; return }
-            p.rotate(jc.look.first, jc.look.second)
+            if (!holdAim(p, jc.look)) { why = "secret: jump click: turn"; return }
             if (yawDiff(p.yRotLast, jc.look.first) > 0.001f || abs(p.xRotLast - jc.look.second) > 0.001f) { why = "secret: jump click: send rotation"; return }
             if (!p.onGround()) { why = "secret: jump click: settle"; return }
             jc.at = tick
@@ -1857,7 +1868,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         if (n.type != RsaType.ETHERWARP || n.shouldAwait() || (warpRetries[n] ?: 0) > 0 || tick - boomAt <= 10) return false
         val level = mc.level ?: return false
         val e = at.add(0.0, RsaEther.STAND_EYE_HEIGHT, 0.0)
-        if (hiddenSecrets(e, all = true).isNotEmpty()) return false
+        // (one the practice server may show at the real landing: waited for there with Backups on)
+        if (backups && hiddenSecrets(e, all = true).isNotEmpty()) return false
         val here = BlockPos.containing(e)
         return BlockPos.betweenClosed(here.offset(-5, -5, -5), here.offset(5, 5, 5)).none {
             it !in clickedSecrets && isSecret(it) && faceDistance(it, e) <= 4.5
@@ -2115,8 +2127,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         // after mining, back to the look you arrived with first
         if (restoring) restoreLook?.let { back ->
             aim = back
-            if (!turned) { why = "look back: turn"; return }
-            player.rotate(back.first, back.second)
+            if (!holdAim(player, back)) { why = "look back: turn"; return }
             if (yawDiff(player.yRotLast, back.first) > 0.001f || abs(player.xRotLast - back.second) > 0.001f) { why = "look back: send"; return }
             trace("look restored to $back")
             restoreLook = null; turned = false; motion = null; limiter = null
@@ -2152,8 +2163,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         // clicking the moment the crosshair is on it; anything else waits for its exact look to be sent
         val onIt = n.type == RsaType.ETHERWARP && sentWarpLands(player, n)
         if (!onIt) {
-            if (!turned) { why = "turn"; return }
-            player.rotate(want.first, want.second)
+            if (!holdAim(player, want)) { why = "turn"; return }
             if (yawDiff(player.yRotLast, want.first) > 0.001f || abs(player.xRotLast - want.second) > 0.001f) { why = "send rotation"; return }
         }
 
@@ -2307,7 +2317,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, p))
             if (sent.type != HitResult.Type.BLOCK || sent.blockPos != block) { releaseAttack(); return }
         }
-        aim?.let { if (turned) p.rotate(it.first, it.second) }
+        holdAim(p)
         mc.hitResult = p.pick(p.blockInteractionRange(), 1f, false)
         val hit = mc.hitResult as? BlockHitResult
         if (hit?.type != HitResult.Type.BLOCK || hit.blockPos != block) { releaseAttack(); return }
@@ -2946,6 +2956,24 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         if (jumpWarp?.n !== n) return false
         val dx = pos.x - n.realPos.x; val dz = pos.z - n.realPos.z
         return dx * dx + dz * dz <= (n.radius + 0.5) * (n.radius + 0.5) && pos.y - n.realPos.y in -0.2..1.5
+    }
+
+    /**
+     * Holds the camera exactly on [a] (the aim) once a turn has got it there; true if it's held. [turned] only says the
+     * camera got to the aim it had when a frame last turned it: an aim picked since (a dig's next block, a fallback's new
+     * look, a click point picked again, the eye rising as you uncrouch) that's more than a hair off is turned to over the
+     * next frames, never jumped to (a dig toward a secret jumped the camera up to 179 degrees in one tick).
+     */
+    private fun holdAim(p: net.minecraft.client.player.LocalPlayer, a: Pair<Float, Float>? = aim): Boolean {
+        if (!turned || a == null) return false
+        if (yawDiff(p.yRot, a.first) > 0.5f || abs(p.xRot - a.second) > 0.5f) {
+            val off = maxOf(yawDiff(p.yRot, a.first), abs(p.xRot - a.second))
+            if (off > 5f) trace("camera: the aim moved ${"%.1f".format(off)} degrees; turning to it, not jumping")
+            turned = false
+            return false
+        }
+        p.rotate(a.first, a.second)
+        return true
     }
 
     /** Natural turn toward the current aim, every frame; [turned] once it's there. */
