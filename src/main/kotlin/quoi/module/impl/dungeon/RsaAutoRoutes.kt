@@ -26,6 +26,7 @@ import quoi.module.impl.dungeon.legitroutes.RsaEther
 import quoi.module.impl.dungeon.legitroutes.RsaRoutes
 import quoi.module.impl.dungeon.recorder.Recorders
 import quoi.module.impl.dungeon.rsaroutes.RsaAwaits
+import quoi.module.impl.dungeon.rsaroutes.RsaCrypts
 import quoi.module.impl.dungeon.rsaroutes.RsaFrame
 import quoi.module.impl.dungeon.rsaroutes.RsaNode
 import quoi.module.impl.dungeon.rsaroutes.RsaSecrets
@@ -62,6 +63,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         "Extra steps for when RSA's route misses a secret (they cost time): going back for a bat, or after it; a detour to a " +
         "ring nearer a hidden secret; waiting after a landing for a hidden secret to show; warping to secrets left at the end. " +
         "Off, the route runs as RSA made it.")
+    private val holdKey by keybind("Hold to start", Keybinds.KEY_LEFT_ALT,
+        "A route only starts while you hold this down, standing in one of its green start rings. Once going it runs on by itself.")
     private val alignStart by switch("Align on start rings", true,
         "Before a route begins, step exactly onto the middle of its green start ring (the room recorder's start aligner).")
     private val startKey: quoi.module.settings.impl.KeybindComponent = register(keybind("Go to route start",
@@ -203,6 +206,17 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private var stepDropFrom: Double? = null
     /** The bat ring a chase after its bat is for (chaseBat): the swing where the way ends, and that ring again if it misses. */
     private var batChaseFor: RsaNode? = null
+    /** This room's known crypt blocks (RsaCrypts): boomed straight away when in the way, never mined first. */
+    private var crypts: Set<BlockPos> = emptySet()
+    /** Dev: the start key counts as held (the test clients can't hold a key). */
+    @JvmStatic var debugStartHeld = false
+
+    /** A block the breaker couldn't take (it came back, or won't break): a crypt block, remembered for this room. */
+    private fun cryptFound(b: BlockPos) {
+        val room = Dungeon.currentRoom ?: return
+        RsaCrypts.record(room, b)
+        crypts = RsaCrypts.of(room)
+    }
     private val stepped = mutableSetOf<BlockPos>()
     /**
      * A secret in view but out of your reach from the ground, in it from partway up a jump: the secret, the look that
@@ -320,6 +334,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         val f = RsaFrame.of(room) ?: return emptyList()
         if (frameRoom != room.name || frame?.cx != f.cx || frame?.cz != f.cz || frame?.turn != f.turn) {
             frameRoom = room.name; frame = f
+            crypts = RsaCrypts.of(room)
             nodes = withFixes(room.name, data[room.name].orEmpty(), f, room)
             skippedHere.clear(); secretTarget = null; barBlock = null; boomBlock = null; jumpClick = null
             warpGoal = null; warpRetries.clear(); pendingOffRoute = null; ashfallLast = -1; restoreLook = null; inFlight.clear(); detourReturn = null; detourBack = false
@@ -568,6 +583,14 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         if (navHops != null || navSearching) { tickNav(player, pos); return }
 
         val next = pick(list.filter { it.inNode(pos) && !it.triggered && it !in ranThisRun })
+        // a route starts only in one of its green start rings (its first ring if it has none), and only while the start
+        // key is held; once going it runs on by itself. (Another ring on the same spot may go first: Locked Away's start is
+        // a use ring under a boom ring)
+        if (next != null && runStart < 0) {
+            val starts = list.filter { it.start }.ifEmpty { list.take(1) }
+            if (starts.none { it.inNode(pos) }) { why = "not a start ring"; return }
+            if (!holdKey.isDown() && !debugStartHeld) { why = "hold the start key"; return }
+        }
         if (next == null) {
             // what was left at the ring you came from gets another look from where you are now
             if (inNode != null) skippedHere.clear()
@@ -1386,6 +1409,13 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         // something in the way? mine it (bars in front of a chest)
         barBlock?.let { bar ->
             if (level.getBlockState(bar).isAir) { barBlock = null; clearedAt[bar] = tick; turned = false; motion = null; limiter = null; trace("secret: cleared ${bar.toShortString()}") }
+            // (a crypt block: a real server never lets the breaker take it, so it's superboomed straight away, not mined first)
+            else if (bar in crypts) {
+                trace("secret: ${level.getBlockState(bar).block.name.string} at ${bar.toShortString()} is a crypt block; superbooming it")
+                boomBlock = bar; boomAt = -100; barBlock = null; turned = false; motion = null; limiter = null
+                why = "secret: superboom"
+                return
+            }
             else {
                 // (along the line being dug when it's on it: the next one is then already under the crosshair; a block the
                 // line only grazes is mined at its point nearest the line, not wherever the camera happens to be)
@@ -1398,6 +1428,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                     // slabs over the lever went round six times)
                     if (front != null && front in clearedAt) {
                         trace("secret: ${level.getBlockState(front).block.name.string} at ${front.toShortString()} came back; superbooming it")
+                        cryptFound(front)
                         boomBlock = front; boomAt = -100; barBlock = null; turned = false; motion = null; limiter = null
                         why = "secret: find a way"
                         return
@@ -1417,6 +1448,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 if (hitIt && tick - lastHitTick > 6) {
                     // hit with the breaker and still standing: a crypt wall (or something it can't take); superboom it
                     trace("secret: ${bar.toShortString()} won't break; superbooming it")
+                    cryptFound(bar)
                     boomBlock = bar; boomAt = -100; barBlock = null; turned = false; motion = null; limiter = null
                     return
                 }
@@ -1461,7 +1493,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             digLine = if (hit.type == HitResult.Type.BLOCK && blocker != target) kept ?: digLineTo(e, target, underFeet, targetReach = GO_NEARER_RANGE) else null
             val toMine = digLine?.blocks?.first()
             if (toMine != null) {
-                if (toMine in clearedAt) { boomBlock = toMine; boomAt = -100; turned = false; motion = null; limiter = null; trace("secret: ${level.getBlockState(toMine).block.name.string} at ${toMine.toShortString()} came back; superbooming it"); return }
+                if (toMine in clearedAt) { cryptFound(toMine); boomBlock = toMine; boomAt = -100; turned = false; motion = null; limiter = null; trace("secret: ${level.getBlockState(toMine).block.name.string} at ${toMine.toShortString()} came back; superbooming it"); return }
                 barBlock = toMine; barSince = tick; dugForTarget++; turned = false; motion = null; limiter = null
                 trace("secret: mining ${level.getBlockState(toMine).block.name.string} at ${toMine.toShortString()} in the way")
             }
@@ -2556,7 +2588,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         return pts.filter { eye.distanceTo(it) <= p.blockInteractionRange() + (targetReach - 4.5) }
             .mapNotNull { pt -> blocksOnLine(eye, pt, target)?.let { pt to it } }
             .filter { (_, bs) -> bs.isNotEmpty() && bs.all { b -> b !in underFeet && b !in minedBars && faceDistance(b, mineFrom) <= 4.5 && canInstantMine(level.getBlockState(b)) } }
-            .minByOrNull { (_, bs) -> bs.size }?.let { (pt, bs) -> DigLine(target, pt.subtract(eye).normalize(), bs) }
+            // (a crypt block on the way takes a superboom: a line without one first when it's no more than a few blocks longer)
+            .minByOrNull { (_, bs) -> bs.size + 3 * bs.count { it in crypts } }?.let { (pt, bs) -> DigLine(target, pt.subtract(eye).normalize(), bs) }
     }
 
     private fun lineToMine(eye: Vec3, target: BlockPos, underFeet: Set<BlockPos>, mineFrom: Vec3 = eye, targetReach: Double = 4.5): BlockPos? =
