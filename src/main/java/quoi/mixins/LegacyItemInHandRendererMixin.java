@@ -17,13 +17,25 @@ import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import quoi.module.impl.render.ItemAnimations;
+import quoi.module.impl.render.VisualBlocking;
 
 @Mixin(ItemInHandRenderer.class)
 public abstract class LegacyItemInHandRendererMixin {
+
+    @ModifyArg(
+            method = "renderHandsWithItems",
+            at = @At(value = "INVOKE", target = "Lcom/mojang/math/Axis;rotationDegrees(F)Lorg/joml/Quaternionf;"),
+            index = 0,
+            require = 2
+    )
+    private float quoi$itemAnimationsHandMovement(float angle) {
+        return ItemAnimations.disableHandMovement() ? 0f : angle;
+    }
 
     @WrapOperation(
             method = "renderHandsWithItems",
@@ -91,6 +103,7 @@ public abstract class LegacyItemInHandRendererMixin {
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/item/ItemStackRenderState;submit(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;III)V")
     )
     private void quoi$itemAnimationsItemScale(LivingEntity livingEntity, ItemStack itemStack, ItemDisplayContext itemDisplayContext, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int i, CallbackInfo ci) {
+        VisualBlocking.applyFirstPerson(poseStack, itemStack, itemDisplayContext);
         ItemAnimations.applyScale(poseStack, itemStack, itemDisplayContext);
     }
 

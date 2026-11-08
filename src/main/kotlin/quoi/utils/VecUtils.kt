@@ -67,9 +67,8 @@ inline val Vec3.floored: Vec3 get() = Vec3(floor(x), floor(y), floor(z))
 inline val BlockPos.aabb: AABB get() = AABB(this)
 inline val BlockPos.vec3: Vec3 get() = Vec3(x.toDouble(), y.toDouble(), z.toDouble())
 
-//? if >=26.2 {
-/*inline val BlockPos.center: Vec3 get() = Vec3(x + 0.5, y + 0.5, z + 0.5)
-*///?}
+@Suppress("EXTENSION_SHADOWED_BY_MEMBER")
+inline val BlockPos.center: Vec3 get() = Vec3(x + 0.5, y + 0.5, z + 0.5)
 inline val BlockPos.bounds: AABB?
     get() {
         return level.let { level ->
@@ -332,7 +331,6 @@ fun getArrowDirection(from: Vec3, to: BlockPos, isTerminator: Boolean = false): 
         var good = false
 
         for (tick in 0..100) {
-
             val hit = rayCast(px, py, pz, mx, my, mz)
 
             if (hit.pos != null) {
@@ -538,6 +536,5 @@ private fun Vec3.intermediateWithZValue(goal: Vec3, z: Double): Vec3? {
     ) else null
 }
 
-fun dot(x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double): Double {
-    return (x0 * x1) + (y0 * y1) + (z0 * z1)
-}
+fun dot(x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double): Double =
+    (x0 * x1) + (y0 * y1) + (z0 * z1)

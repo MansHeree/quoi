@@ -1,6 +1,5 @@
 package quoi.module.impl.dungeon.puzzlesolvers.impl
 
-import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.decoration.ArmorStand
@@ -17,7 +16,6 @@ import quoi.api.events.WorldEvent
 import quoi.api.events.core.Event
 import quoi.api.events.core.on
 import quoi.api.input.Keyboard
-import quoi.api.input.Mouse
 import quoi.api.skyblock.dungeon.Dungeon
 import quoi.api.skyblock.dungeon.enums.Puzzle
 import quoi.api.skyblock.dungeon.enums.PuzzleStatus
@@ -261,8 +259,8 @@ object BlazeSolver : SettingGroup(PuzzleSolvers, "Blaze"), Repositionable { // t
         val target = hitboxes.firstOrNull { it.isTarget } ?: return sideArrow
         val center = target.aabb.center
 
-        val dist = if (sideArrow) hitboxes.maxOf { (it.aabb.center.x - from.x).sq + (it.aabb.center.z - from.z).sq }
-            else (center.x - from.x).sq + (center.z - from.z).sq
+        val dist = if (sideArrow) hitboxes.maxOf { it.aabb.center.distanceTo2DSqr(from) }
+            else center.distanceTo2DSqr(from)
 
         var (px, py, pz) = from
         val yawRad = yaw.rad
@@ -298,7 +296,7 @@ object BlazeSolver : SettingGroup(PuzzleSolvers, "Blaze"), Repositionable { // t
             py = nextY
             pz = nextZ
 
-            val currDist = (px - from.x).sq + (pz - from.z).sq
+            val currDist = nextPos.distanceTo2DSqr(from)
             if (currDist > dist + 30.0) break
 
             mx *= 0.99
@@ -368,16 +366,7 @@ object BlazeSolver : SettingGroup(PuzzleSolvers, "Blaze"), Repositionable { // t
         repositionTicker = null
         if (sneakingForReposition) {
             val key = mc.options.keyShift.key
-            val physicallyDown = key.value >= 0 && when (key.type) {
-                //? if <26.3 {
-                InputConstants.Type.MOUSE -> Mouse.isButtonDown(key.value)
-                InputConstants.Type.KEYSYM -> Keyboard.isKeyDown(key.value)
-                InputConstants.Type.SCANCODE -> false
-                //?} else {
-                /*InputConstants.Type.MOUSE -> Mouse.isSDLButtonDown(key.value)
-                InputConstants.Type.KEYBOARD -> Keyboard.isKeyDown(key.value)
-                *///?}
-            }
+            val physicallyDown = key.value >= 0 && Keyboard.isKeyDown(key)
             if (mc.options.keyShift.isDown != physicallyDown) {
                 mc.options.keyShift.isDown = physicallyDown || mc.options.toggleCrouch().get()
             }

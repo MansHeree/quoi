@@ -115,12 +115,9 @@ object Config : EventListener {
                     })
                 }
             }
-            // Write a temp file and swap it in, so a crash mid-save can't leave an empty or half-written config;
-            // the previous good config is kept as a backup.
-            val tmpFile = File(configFile.parentFile, "${configFile.name}.tmp")
-            tmpFile.bufferedWriter().use { it.write(gson.toJson(jsonArray)) }
+            // the previous good config is kept as a backup
             if (readModules(configFile) != null) Files.copy(configFile.toPath(), backupFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            Files.move(tmpFile.toPath(), configFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            writeConfigAtomically(configFile) { gson.toJson(jsonArray, it) }
         } catch (e: Exception) {
             println("Error saving config.\n${e.message}")
             logger.error("Error saving config.", e)

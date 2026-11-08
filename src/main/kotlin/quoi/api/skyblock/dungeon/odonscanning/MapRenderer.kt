@@ -7,18 +7,13 @@ import quoi.api.abobaui.dsl.*
 import quoi.api.abobaui.elements.Element
 import quoi.api.abobaui.elements.ElementScope
 import quoi.api.abobaui.elements.impl.Block.Companion.outline
-import quoi.api.abobaui.elements.impl.Text
-import quoi.api.abobaui.elements.impl.Text.Companion.maxWidth
 import quoi.api.abobaui.elements.impl.Text.Companion.shadow
 import quoi.api.abobaui.elements.impl.Text.Companion.string
 import quoi.api.animations.Animation
 import quoi.api.colour.*
 import quoi.api.skyblock.dungeon.Dungeon
 import quoi.api.skyblock.dungeon.ScoreCalculation
-import quoi.api.skyblock.dungeon.odonscanning.tiles.OdonDoor
-import quoi.api.skyblock.dungeon.odonscanning.tiles.OdonRoom
-import quoi.api.skyblock.dungeon.odonscanning.tiles.RoomTile
-import quoi.api.skyblock.dungeon.odonscanning.tiles.RoomType
+import quoi.api.skyblock.dungeon.odonscanning.tiles.*
 import quoi.api.vec.Vec2i
 import quoi.module.impl.dungeon.DungeonMap
 import quoi.module.impl.dungeon.autoclear.impl.InteractiveMap
@@ -28,6 +23,7 @@ import quoi.utils.StringUtils.noControlCodes
 import quoi.utils.StringUtils.width
 import quoi.utils.ui.rendering.Font
 import quoi.utils.ui.rendering.NVGRenderer
+import quoi.utils.ui.rendering.NVGRenderer.image
 import quoi.utils.ui.watch
 
 object MapRenderer {
@@ -63,10 +59,13 @@ object MapRenderer {
             val roomViews = mutableMapOf<OdonRoom, RoomView>()
             val doorViews = mutableMapOf<OdonDoor, Element>()
             var previousScale = Float.NaN
+            var previousOverlay: OverlaySettings? = null
 
             if (DungeonMap.showInfo) renderInfo(config, mapHeight)
 
-            watch({ layoutRevision }, immediate = true) {
+            watch({ layoutRevision to OverlaySettings() }, immediate = true) { (_, overlay) ->
+                val overlayChanged = previousOverlay != overlay
+                previousOverlay = overlay
                 val baseW = (mapSize.x * 16 + (mapSize.x - 1) * 4).toFloat().coerceAtLeast(1f)
                 val baseH = (mapSize.z * 16 + (mapSize.z - 1) * 4).toFloat().coerceAtLeast(1f)
                 val newScale = size / maxOf(baseW, baseH)
@@ -96,17 +95,32 @@ object MapRenderer {
                 for (room in ScanUtils.scannedRooms) {
                     val view = roomViews.getOrPut(room) { RoomView(rooms.group(size(Copying, Copying)).element) }
                     val label = buildList {
-                        addAll((if (room.identified) room.name else "?").split(" "))
-                        if (DungeonMap.showSecretCount && room.identified) add("${room.secretsFound ?: 0}/${room.data.secrets}")
+                        if (room.identified && room.data.type !in unlabelledTypes) {
+                            val secrets = if (room.data.secrets == 0) "0" else "${room.secretsFound ?: 0}/${room.data.secrets}"
+                            when (overlay.style) {
+                                "Secrets" -> add(secrets)
+                                "Room Name" -> addAll(room.name.split(" "))
+                                "Room Name + Secrets" -> {
+                                    addAll(room.name.split(" "))
+                                    if (room.data.secrets > 0) add(secrets)
+                                }
+                                "Secrets + Puzzle Name" -> {
+                                    if (room.data.type == RoomType.PUZZLE || room.data.secrets == 0) addAll(room.name.split(" "))
+                                    else add(secrets)
+                                }
+                            }
+                        }
                     }
-                    if (!resized && view.tiles == room.tiles && view.label == label) continue
+                    if (!resized && !overlayChanged && view.tiles == room.tiles && view.label == label && view.state == room.data.state) continue
                     view.element.removeAll()
                     ElementScope(view.element).apply {
                         renderTiles(new, room)
+                        if (overlay.style == "Checkmarks") renderCheckmark(new, room)
                         renderName(new, room, label)
                     }
                     view.tiles = room.tiles.toSet()
                     view.label = label
+                    view.state = room.data.state
                 }
                 if (ui.initialised) {
                     element.size()
@@ -120,26 +134,33 @@ object MapRenderer {
 
     // based on: https://github.com/Noamm9/NoammAddons/blob/1bca286c77939638c13029b1b6d7f387cf92b3f4/src/main/kotlin/com/github/noamm9/features/impl/dungeon/map/MapRenderer.kt
     private fun ElementScope<*>.renderInfo(config: MapConfig, y: Float) {
-        val textSize = 6.3f * config.scale * config.fontScale
+        val textSize = 6.3f * config.scale
+        val maxWidth = 116f * config.scale
         for (index in 0..1) {
             val label = text(
                 "",
                 font = config.font,
-                pos = at(Centre, (y + config.scale * (-2f + index * 7f * config.fontScale)).px),
+                pos = at(Centre, (y + config.scale * (-2f + index * 7f)).px),
                 size = textSize.px
             ) {
-                maxWidth(Copying - (12f * config.scale).px)
                 shadow = config.shadow
             }
             watch({ infoLines()[index] }, immediate = true) { line ->
+                val size = MapTextLayout.fitSize(listOf(line), textSize, maxWidth, textSize) { text, size ->
+                    textWidth(text, size, config.font)
+                }
+                val width = textWidth(line, size, config.font)
                 label.string = line
-                val width = if (config.font.name == "Minecraft") line.width(textSize / mc.font.lineHeight)
-                    else NVGRenderer.textWidth(line.noControlCodes, textSize, config.font)
-                label.element.constraints.width = width.coerceAtMost(116f * config.scale).px
-                label.element.constraints.height = textSize.px
+                label.element.constraints.x = ((128f * config.scale - width) / 2f).px
+                label.element.constraints.width = width.px
+                label.element.constraints.height = size.px
             }
         }
     }
+
+    private fun textWidth(line: String, size: Float, font: Font): Float =
+        if (font.name == "Minecraft") line.width(size / mc.font.lineHeight)
+        else NVGRenderer.textWidth(line.noControlCodes, size, font)
 
     private fun infoLines(): List<String> {
         val secrets = "§6Secrets: §b${Dungeon.secretCount}§f/§b${ScoreCalculation.secretsUntil300}§f/§e${ScoreCalculation.totalSecrets}"
@@ -158,7 +179,14 @@ object MapRenderer {
     private class RoomView(val element: Element) {
         var tiles: Set<RoomTile> = emptySet()
         var label: List<String>? = null
+        var state: RoomState? = null
     }
+
+    private data class OverlaySettings(
+        val style: String = DungeonMap.checkmarkStyle.selected,
+        val limitTextSize: Boolean = DungeonMap.limitRoomNameSize,
+        val checkmarkScale: Float = DungeonMap.checkmarkScale,
+    )
 
     private fun ElementScope<*>.renderDoor(config: MapConfig, door: OdonDoor): Element {
         val pos = door.placement
@@ -331,20 +359,42 @@ object MapRenderer {
     }
 
     private fun ElementScope<*>.renderName(config: MapConfig, room: OdonRoom, lines: List<String>) {
+        if (room.tiles.isEmpty() || lines.isEmpty()) return
         val (scale, _, font, fontScale, shadow) = config
-        val textSize = 18f * fontScale * (scale / 5f)
+        val bounds = MapTextLayout.roomBounds(room.tiles.map { it.placement })
+        val preferredSize = 3.6f * fontScale * scale
+        val textSize = if (DungeonMap.limitRoomNameSize) {
+            MapTextLayout.fitSize(lines, preferredSize, bounds.x * scale, bounds.z * scale) { line, size ->
+                textWidth(line, size, font)
+            }
+        } else preferredSize
+        val placement = room.textPlacement
+        val centerX = (placement.x + 8f) * scale
+        val top = (placement.z + 8f) * scale - lines.size * textSize / 2f
 
         lines.forEachIndexed { i, line ->
-            val tw = if (font.name == "Minecraft") line.width(textSize / mc.font.lineHeight) else NVGRenderer.textWidth(line, textSize, font)
-            val x = room.textPlacement.x * scale + 8f * scale - tw / 2f
-            val y = room.textPlacement.z * scale + 8f * scale - lines.size * textSize / 2f + i * textSize
-
-            object : Text(line, font, colour { room.textColour.rgb }, at(x.px, y.px), textSize.px) {
-                override fun draw() {
-                    if (room.data.type !in unlabelledTypes) super.draw()
-                }
-            }.scope {}.shadow = shadow
+            val width = textWidth(line, textSize, font)
+            text(line, font, colour { room.textColour.rgb }, at((centerX - width / 2f).px, (top + i * textSize).px), textSize.px) {
+                element.constraints.width = width.px
+                this.shadow = shadow
+            }
         }
+    }
+
+    private fun ElementScope<*>.renderCheckmark(config: MapConfig, room: OdonRoom) {
+        if (room.tiles.isEmpty() || room.data.type in setOf(RoomType.ENTRANCE, RoomType.FAIRY)) return
+        val texture = when (room.data.state) {
+            RoomState.GREEN -> "green_check.png"
+            RoomState.CLEARED -> "white_check.png"
+            RoomState.FAILED -> "cross.png"
+            else -> return
+        }
+        val size = 10f * config.scale * DungeonMap.checkmarkScale
+        val placement = room.textPlacement
+        image(
+            "dungeonmap/$texture".image(),
+            constrain(((placement.x + 8f) * config.scale - size / 2f).px, ((placement.z + 8f) * config.scale - size / 2f).px, size.px, size.px)
+        )
     }
 
     private val unlabelledTypes = setOf(RoomType.ENTRANCE, RoomType.FAIRY, RoomType.BLOOD)
@@ -359,7 +409,7 @@ object MapRenderer {
         val icon: IconConfig = IconConfig(),
         val autoClear: Boolean = false,
     ) {
-        val height: Float get() = (128f + if (DungeonMap.showInfo) 15f * fontScale else 0f) * scale
+        val height: Float get() = (128f + if (DungeonMap.showInfo) 15f else 0f) * scale
     }
 
     data class IconConfig(

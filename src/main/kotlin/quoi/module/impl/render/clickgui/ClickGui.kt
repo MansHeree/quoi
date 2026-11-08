@@ -1,5 +1,7 @@
+//~ desktop_platform
 package quoi.module.impl.render.clickgui
 
+import net.minecraft.util.Util
 import quoi.annotations.AlwaysActive
 import quoi.annotations.Internal
 import quoi.api.abobaui.AbobaUI
@@ -32,9 +34,7 @@ import quoi.module.ModuleManager
 import quoi.module.impl.misc.Test
 import quoi.module.impl.render.clickgui.impl.Data
 import quoi.module.impl.render.clickgui.impl.PathSettings
-import quoi.module.impl.render.clickgui.impl.PrefixSettings
 import quoi.module.impl.render.clickgui.impl.VisualsSettings
-import quoi.module.impl.render.clickgui.impl.VisualsSettings.moduleSorting
 import quoi.module.settings.UIComponent
 import quoi.module.settings.UIComponent.Companion.childOf
 import quoi.module.settings.impl.SelectorComponent
@@ -48,11 +48,10 @@ import quoi.utils.ui.rendering.NVGRenderer.defaultFont
 import quoi.utils.ui.screens.UIScreen.Companion.open
 import java.net.URI
 
-//? if <26.3 {
-import net.minecraft.util.Util
-//?} else {
-/*import com.mojang.blaze3d.Blaze3D
-*///?}
+/**
+ * TODO:
+ *  - add proper debug
+ */
 
 @AlwaysActive
 @OptIn(Internal::class)
@@ -60,7 +59,6 @@ object ClickGui : Module(
     "Click GUI",
     key = Keybinds.KEY_RIGHT_SHIFT
 ) {
-    val debug by switch("Debug", desc = "Writes leap and container diagnostics to latest.log.") // TODO: make actual debug or smth
     val forceSkyblock by switch("Force skyblock")
     val forceDungeons by switch("Force dungeon").onValueChanged { _, new -> if (new) Dungeon.setFloor(dungeonFloor.selected) }
     val dungeonFloor: SelectorComponent<Floor> by selector("Floor", Floor.F7).childOf(::forceDungeons).onValueChanged { _, new ->
@@ -70,7 +68,6 @@ object ClickGui : Module(
     @Suppress("unused")
     private val sett = listOf(
         VisualsSettings,
-        PrefixSettings,
         PathSettings,
         Data
     )
@@ -339,7 +336,13 @@ object ClickGui : Module(
     }
 
     private fun modulesFor(category: Category): List<Module> =
-        ModuleManager.modules.filter { it.category == category }.sortedWith(moduleSorting.selected.comparator)
+        ModuleManager.modules
+            .filter { it.category == category }
+            .sortedWith(
+                compareByDescending<Module> {
+                    NVGRenderer.textWidth(it.name, MODULE_TEXT_SIZE, defaultFont)
+                }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+            )
 
     fun reopen() {
         mc.setScreen(null)

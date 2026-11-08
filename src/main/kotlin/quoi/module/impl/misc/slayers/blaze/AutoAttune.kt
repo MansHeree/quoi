@@ -1,3 +1,5 @@
+//~ swing_packet
+
 package quoi.module.impl.misc.slayers.blaze
 
 import net.minecraft.world.InteractionHand
@@ -8,28 +10,20 @@ import quoi.api.events.core.once
 import quoi.module.impl.misc.slayers.QuestState
 import quoi.module.impl.misc.slayers.Slayers
 import quoi.module.settings.group.ToggleableGroup
-import quoi.utils.StringUtils.noControlCodes
-import quoi.utils.skyblock.item.ItemUtils.lore
+import quoi.utils.skyblock.item.ItemUtils.getCleanLore
 import quoi.utils.skyblock.player.PlayerUtils.rightClick
 import quoi.utils.skyblock.player.SwapManager
 
-//? if <26.3 {
 import net.minecraft.network.protocol.game.ServerboundSwingPacket
-//?} else {
-/*import net.minecraft.network.protocol.game.ServerboundPunchPacket
-*///?}
 
 object AutoAttune : ToggleableGroup(BlazeSlayer, "Auto attune") {
     private var swapTask: Subscription<TickEvent.Start>? = null
     private val pendingAttunements = mutableMapOf<String, Pair<Attunement, Long>>()
 
     init {
-        //? if <26.3 {
         on<PacketEvent.Sent, ServerboundSwingPacket> {
+            //? if <26.3
             if (packet.hand != InteractionHand.MAIN_HAND) return@on
-            //?} else {
-            /*on<PacketEvent.Sent, ServerboundPunchPacket> {
-            *///?}
             if (swapTask != null) return@on
             if (BlazeSlayer.attune == null) return@on
 
@@ -40,9 +34,8 @@ object AutoAttune : ToggleableGroup(BlazeSlayer, "Auto attune") {
 
                 if (!result.success) return@once
 
-                val attuned = player.mainHandItem.lore
-                    ?.map { it.noControlCodes }
-                    ?.firstOrNull { it.startsWith("Attuned: ") }
+                val attuned = player.mainHandItem.getCleanLore()
+                    .firstOrNull { it.startsWith("Attuned: ") }
                     ?.removePrefix("Attuned: ")
                     ?.trim()
                     ?.uppercase()

@@ -7,7 +7,7 @@ plugins {
     kotlin("jvm")
 }
 
-val mcVersion = sc.current.version
+val mcVersion = findProperty("minecraft_version")?.toString() ?: sc.current.version
 val modVersion = providers.gradleProperty("mod_version").get()
 val archivesBaseName = providers.gradleProperty("archives_base_name").get()
 val usesSharedSources = sc.current.isActive
@@ -51,6 +51,8 @@ sourceSets.named("main") {
                 "quoi/mixins/FirstPersonHandsAndItemsMixin.java",
                 "quoi/mixins/OverlayLevelRendererMixin.java",
                 "quoi/mixins/OverlayQuadSortingMixin.java",
+                "quoi/mixins/OverlaySubmitNodeCollectionMixin.java",
+                "quoi/mixins/LevelExtractorMixin.java",
             )
             sc.current.parsed < "26.3" -> listOf(
                 "quoi/mixins/LegacyGuiMixin.java",
@@ -58,6 +60,7 @@ sourceSets.named("main") {
                 "quoi/mixins/ItemInHandRendererMixin.java",
                 "quoi/mixins/OverlayLevelRendererMixin.java",
                 "quoi/mixins/OverlayQuadSortingMixin.java",
+                "quoi/mixins/LevelExtractorMixin.java",
             )
             else -> listOf("quoi/mixins/LegacyGuiMixin.java", "quoi/mixins/LegacyItemInHandRendererMixin.java")
         }
@@ -128,8 +131,7 @@ loom {
             runDirectory.set(layout.projectDirectory.dir(providers.gradleProperty("run_directory").orElse("run").get()))
             jvmArguments.addAll(
                 "-Dmixin.debug.export=true",
-                "-Ddevauth.enabled=${providers.gradleProperty("devauth_enabled").orElse("true").get()}",
-                "-Ddevauth.account=${providers.gradleProperty("devauth_account").orElse("main").get()}",
+                "-Ddevauth.configDir=${rootProject.file(".devauth").absolutePath}",
                 "-XX:+AllowEnhancedClassRedefinition",
                 "-XX:+IgnoreUnrecognizedVMOptions",
             )

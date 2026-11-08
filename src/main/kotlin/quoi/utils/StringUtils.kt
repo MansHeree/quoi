@@ -2,15 +2,16 @@
 
 package quoi.utils
 
-import java.util.*
-import kotlin.math.max
-import kotlin.math.min
 import net.minecraft.ChatFormatting
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.MutableComponent
 import net.minecraft.network.chat.Style
+import net.minecraft.network.chat.TextColor
 import net.minecraft.network.chat.contents.PlainTextContents
 import quoi.QuoiMod.mc
+import java.util.*
+import kotlin.math.max
+import kotlin.math.min
 
 object StringUtils {
 
@@ -21,30 +22,23 @@ object StringUtils {
 
     private val rgbMap by lazy {
         ChatFormatting.entries
-            //? if <26.2 {
-            .mapNotNull { it.color?.let { color -> color to it } }
-            //?} else {
-            /*.mapNotNull { formatting -> net.minecraft.network.chat.TextColor.fromLegacyFormat(formatting)?.getValue()?.let { it to formatting } }
-            *///?}
+            .mapNotNull { formatting -> TextColor.fromLegacyFormat(formatting)?.value?.let { it to formatting } }
             .toMap()
     }
 
-    val Component.formattedString: String get() = buildString {
-        visit<Unit>({ style, content ->
-            //? if <26.2 {
-            style.color?.value?.let { rgbMap[it]?.let(::append) }
-            //?} else {
-            /*style.getColor()?.value?.let { rgbMap[it]?.let(::append) }
-            *///?}
-            if (style.isBold) append(ChatFormatting.BOLD)
-            if (style.isItalic) append(ChatFormatting.ITALIC)
-            if (style.isUnderlined) append(ChatFormatting.UNDERLINE)
-            if (style.isStrikethrough) append(ChatFormatting.STRIKETHROUGH)
-            if (style.isObfuscated) append(ChatFormatting.OBFUSCATED)
-            append(content)
-            Optional.empty()
-        }, Style.EMPTY)
-    }
+    val Component.formattedString: String
+        get() = buildString {
+            visit<Unit>({ style, content ->
+                style.color?.value?.let { rgbMap[it]?.let(::append) }
+                if (style.isBold) append(ChatFormatting.BOLD)
+                if (style.isItalic) append(ChatFormatting.ITALIC)
+                if (style.isUnderlined) append(ChatFormatting.UNDERLINE)
+                if (style.isStrikethrough) append(ChatFormatting.STRIKETHROUGH)
+                if (style.isObfuscated) append(ChatFormatting.OBFUSCATED)
+                append(content)
+                Optional.empty()
+            }, Style.EMPTY)
+        }
 
     fun MutableComponent.trim(): MutableComponent {
         val sibs = siblings
@@ -102,9 +96,8 @@ object StringUtils {
      * Safer implementation of [substring], which doesn't crash.
      */
     fun String.substringSafe(from: Int, to: Int): String {
-        val f = min(from, to).coerceAtLeast(0)
-        val t = max(to, from)
-        if (t > length) return substring(f)
+        val f = min(from, to).coerceIn(0, length)
+        val t = max(to, from).coerceIn(0, length)
         return substring(f, t)
     }
 
@@ -112,8 +105,8 @@ object StringUtils {
      * Safer implementation of [removeRange], which doesn't crash.
      */
     fun String.removeRangeSafe(from: Int, to: Int): String {
-        val f = min(from, to)
-        val t = max(to, from)
+        val f = min(from, to).coerceIn(0, length)
+        val t = max(to, from).coerceIn(0, length)
         return removeRange(f, t)
     }
 
@@ -138,12 +131,12 @@ object StringUtils {
         if (time == 0L) return "0s"
         var remaining = time
 
-        val daysVal = (remaining / 86_400_000).toInt()
-        remaining -= daysVal * 86_400_000
-        val hoursVal = (remaining / 3_600_000).toInt()
-        remaining -= hoursVal * 3_600_000
-        val minutesVal = (remaining / 60_000).toInt()
-        remaining -= minutesVal * 60_000
+        val daysVal = remaining / 86_400_000
+        remaining %= 86_400_000
+        val hoursVal = remaining / 3_600_000
+        remaining %= 3_600_000
+        val minutesVal = remaining / 60_000
+        remaining %= 60_000
         val secondsVal = remaining / 1000f
 
         val days = daysVal.let { if (showDays && it > 0) "${it}d " else "" }
@@ -156,30 +149,10 @@ object StringUtils {
 
         return when {
             secondsVal > 0f -> "${secondsVal.toFixed(decimalPlaces)}s"
-            minutesVal > 0  -> "${minutesVal}m"
-            hoursVal > 0    -> "${hoursVal}h"
-            daysVal > 0     -> "${daysVal}d"
+            minutesVal > 0 -> "${minutesVal}m"
+            hoursVal > 0 -> "${hoursVal}h"
+            daysVal > 0 -> "${daysVal}d"
             else -> "0s"
-        }
-    }
-
-    fun formatNumber(numStr: String): String {
-        val num = numStr.replace(",", "").toDoubleOrNull() ?: return numStr
-        return when {
-            num >= 1_000_000_000 -> "%.2fB".format(num / 1_000_000_000)
-            num >= 1_000_000 -> "%.2fM".format(num / 1_000_000)
-            num >= 1_000 -> "%.2fK".format(num / 1_000)
-            else -> "%.0f".format(num)
-        }
-    }
-
-    fun parseNumber(str: String): Double {
-        val s = str.trim().uppercase()
-        return when {
-            s.endsWith("B") -> s.dropLast(1).toDoubleOrNull()?.times(1_000_000_000) ?: 0.0
-            s.endsWith("M") -> s.dropLast(1).toDoubleOrNull()?.times(1_000_000) ?: 0.0
-            s.endsWith("K") -> s.dropLast(1).toDoubleOrNull()?.times(1_000) ?: 0.0
-            else -> s.replace(",", "").toDoubleOrNull() ?: 0.0
         }
     }
 

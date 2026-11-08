@@ -4,17 +4,16 @@ import quoi.api.abobaui.constraints.impl.positions.Centre
 import quoi.api.abobaui.dsl.constrain
 import quoi.api.abobaui.dsl.minus
 import quoi.api.abobaui.dsl.px
-import quoi.api.abobaui.elements.impl.Text.Companion.shadow
-import quoi.api.abobaui.elements.impl.Text.Companion.textSupplied
 import quoi.api.colour.Colour
 import quoi.api.colour.colour
 import quoi.api.events.ChatEvent
 import quoi.api.events.core.on
-import quoi.api.skyblock.SkyblockPlayer
+import quoi.api.skyblock.SkyblockPlayer.InvincibilityType
 import quoi.api.skyblock.dungeon.Dungeon.inBoss
 import quoi.api.skyblock.location.Island
 import quoi.api.skyblock.location.Location.inSkyblock
 import quoi.module.Module
+import quoi.utils.ui.textPair
 import quoi.utils.ChatUtils.command as sendCommand
 
 object InvincibilityTimer : Module(
@@ -29,7 +28,7 @@ object InvincibilityTimer : Module(
     private val hud by textHud("Invincibility timer", Colour.PINK, toggleable = false) {
         visibleIf { inSkyblock && (!bossOnly || inBoss) }
         column {
-            SkyblockPlayer.InvincibilityType.entries.forEach { type ->
+            InvincibilityType.entries.forEach { type ->
                 val displayTime = {
                     type.getTime().let { if (font.name == "Minecraft" || !it.endsWith("✔")) it else "${it.dropLast(1)}√" }
                 }
@@ -38,20 +37,14 @@ object InvincibilityTimer : Module(
                         constraints = constrain(y = Centre - 5.px, w = 10.px, h = 10.px),
                         colour = colour { if (type.shouldDot()) colour.rgb else Colour.TRANSPARENT.rgb },
                     )
-                    row {
-                        text(
-                            string = "${type.displayName}: ",
-                            font = font,
-                            size = 18.px,
-                            colour = colour
-                        ).shadow = shadow
-                        textSupplied(
-                            supplier = displayTime,
-                            font = font,
-                            size = 18.px,
-                            colour = colour
-                        ).shadow = shadow
-                    }
+                    textPair(
+                        string = "${type.displayName}:",
+                        supplier = displayTime,
+                        labelColour = colour,
+                        valueColour = colour,
+                        shadow = shadow,
+                        font = font
+                    )
                 }
             }
         }
@@ -61,11 +54,11 @@ object InvincibilityTimer : Module(
         on<ChatEvent.Packet> {
             if (bossOnly && !inBoss) return@on
 
-            val type = SkyblockPlayer.InvincibilityType.entries.firstOrNull { unformatted.matches(it.regex) } ?: return@on
+            val type = InvincibilityType.entries.firstOrNull { unformatted.matches(it.regex) } ?: return@on
             type.proc()
 
-            val used = SkyblockPlayer.InvincibilityType.entries.count { it.currentCooldown > 0 }
-            if (invincibilityAnnounce) sendCommand("pc ${type.displayName} Procced! ($used/${SkyblockPlayer.InvincibilityType.entries.size})")
+            val used = InvincibilityType.entries.count { it.currentCooldown > 0 }
+            if (invincibilityAnnounce) sendCommand("pc ${type.displayName} Procced! ($used/${InvincibilityType.entries.size})")
         }
     }
 }
