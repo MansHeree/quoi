@@ -3559,6 +3559,41 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
      * in RSA's room coordinates, for an RsaFixes detour. [done] gets the text (on the client thread). With [fromLocal], from
      * there instead of the rings, and back to where you stand at [toLocal] (else [fromLocal]).
      */
+    /**
+     * Dev: AOTV looks from where you stand whose landing (by the predictor, [dist] blocks) has the secret at [local] (RSA room
+     * coordinates) in reach and view, one per landing block, the ones landing on something first: for an RsaFixes look
+     * in place of one that leaves you falling.
+     */
+    fun debugAotvScan(local: Vec3, dist: Double, done: (String) -> Unit) {
+        val level = mc.level ?: return done("no level")
+        val p = mc.player ?: return done("no player")
+        val f = frame ?: return done("no frame")
+        val secret = BlockPos.containing(f.real(local))
+        val from = p.position()
+        val seen = HashSet<BlockPos>()
+        class Hit(val at: Vec3, val yaw: Float, val pitch: Float, val ground: Boolean)
+        val hits = ArrayList<Hit>()
+        var yaw = -180f
+        while (yaw < 180f) {
+            var pitch = -90f
+            while (pitch <= 45f) {
+                val r = quoi.utils.skyblock.item.TeleportUtils.predictTransmission(from, yaw, pitch, dist)
+                if (r.succeeded && seen.add(BlockPos.containing(r.vec)) && reachablePoint(secret, r.vec.add(0.0, RsaEther.STAND_EYE_HEIGHT, 0.0)) != null) {
+                    val under = BlockPos.containing(r.vec.x, r.vec.y - 0.5, r.vec.z)
+                    hits += Hit(r.vec, yaw, pitch, !level.getBlockState(under).getCollisionShape(level, under).isEmpty)
+                }
+                pitch += 1.5f
+            }
+            yaw += 1.5f
+        }
+        val text = StringBuilder("aotvscan ${secret.toShortString()} from ${fmt(from)}: ${seen.size} landing blocks, ${hits.size} with it in reach and view").append(System.lineSeparator())
+        hits.sortedByDescending { it.ground }.take(12).forEach { h ->
+            val v = f.rotateRelativeFixed(lookDir(h.yaw, h.pitch))
+            text.append("  ${if (h.ground) "ground" else "air"} ${fmt(f.relative(h.at))} look ${h.yaw}/${h.pitch} vec ${"%.4f, %.4f, %.4f".format(v.x, v.y, v.z)}").append(System.lineSeparator())
+        }
+        done(text.toString())
+    }
+
     /** Dev: as [debugFixPaths]' toLocal, a way out only (the room is done once the secret is: nothing to get back to). */
     val NO_WAY_BACK = Vec3(0.0, -1000.0, 0.0)
 
