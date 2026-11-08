@@ -11,7 +11,6 @@ import quoi.api.events.*
 import quoi.api.events.core.Priority
 import quoi.api.events.core.on
 import quoi.api.skyblock.dungeon.Dungeon
-import quoi.api.skyblock.dungeon.Floor7
 import quoi.api.skyblock.dungeon.enums.Floor
 import quoi.api.skyblock.dungeon.enums.Phase
 import quoi.api.skyblock.location.Island
@@ -20,9 +19,11 @@ import quoi.module.Module
 import quoi.module.settings.UIComponent.Companion.childOf
 import quoi.utils.EntityUtils.getEntities
 import quoi.utils.StringUtils.noControlCodes
+import quoi.utils.distanceTo2DSqr
 import quoi.utils.getDirection
 import quoi.utils.getHitResult
 import quoi.utils.render.drawLine
+import quoi.utils.skyblock.item.ItemUtils.cleanName
 import quoi.utils.skyblock.player.PlayerUtils.rightClick
 import quoi.utils.skyblock.player.RotationUtils
 import quoi.utils.skyblock.player.RotationUtils.rotate
@@ -38,12 +39,12 @@ import kotlin.math.sin
 object Relics : Module(
     "Relics",
     desc = "Relic pickup, placement and movement helpers for M7.",
-    area = Island.Dungeon(7, inBoss = true)
+    area = Island.Dungeon(7, inBoss = true, phase = Phase.P5)
 ) {
     private val relicLook by switch("Relic look", desc = "Turns toward the cauldron when you pick up a red or orange relic.")
     private val relicLookTime by slider("Relic look time", 150, 10, 300, 1, unit = "ms").childOf(::relicLook)
     private val relicRun by switch("Relic run", desc = "Runs red and orange relics from the marked start spots toward their cauldrons.").childOf(::relicLook).asParent()
-    private val relicTriggerbot by switch("Relic triggerbot", desc = "Picks up nearby relics and places your carried relic when aiming at its cauldron. Automatically selects hotbar slot 9 for placement.")
+    private val relicTriggerbot by switch("Relic triggerbot", desc = "Picks up nearby relics and places your carried relic when aiming at its cauldron or the anvil below it. Automatically selects hotbar slot 9 for placement.")
     private val relicAura by switch("Relic aura", desc = "Automatically picks up and places relics within the configured range. Selects hotbar slot 9 for placement.")
     private val auraRange by slider("Aura range", 4.5, 1.0, 4.5, 0.1, unit = " blocks", desc = "Maximum distance for relic pickup and placement.").childOf(::relicAura)
 
@@ -52,7 +53,6 @@ object Relics : Module(
     private var runningRelic: Relic? = null
     private var runTicks = 0
 
-    private val inP5: Boolean get() = Dungeon.floor == Floor.M7 && Floor7.inPhase(Phase.P5)
     private val carriedRelic: Relic? get() = Relic.fromItem(player.inventory.getItem(8))
     private val redRunSpot = AABB(22.3, 6.0, 58.0, 23.0, 6.02, 58.7)
     private val orangeRunSpot = AABB(90.0, 6.0, 55.0, 90.7, 6.02, 55.7)
@@ -61,7 +61,7 @@ object Relics : Module(
         on<WorldEvent.Change> { reset() }
 
         on<RenderEvent.World> {
-            if (!inP5 || !relicLook || !relicRun) return@on
+            if (Dungeon.floor != Floor.M7 || !relicLook || !relicRun) return@on
             listOf(redRunSpot, orangeRunSpot).forEach { spot ->
                 val colour = if (atRunSpot(spot)) Colour.GREEN else Colour.RED
                 val center = spot.center
@@ -74,7 +74,7 @@ object Relics : Module(
         }
 
         on<TickEvent.Start> {
-            if (!inP5 || Dungeon.isDead || mc.screen != null) {
+            if (Dungeon.floor != Floor.M7 || Dungeon.isDead || mc.screen != null) {
                 runningRelic = null
                 return@on
             }
@@ -108,7 +108,7 @@ object Relics : Module(
 
         on<KeyEvent.Input>(Priority.LOWEST - 1) {
             val relic = runningRelic ?: return@on
-            if (!inP5 || !relicLook || !relicRun || Dungeon.isDead || mc.screen != null || carriedRelic != relic || reachedCauldron(relic)) {
+            if (Dungeon.floor != Floor.M7 || !relicLook || !relicRun || Dungeon.isDead || mc.screen != null || carriedRelic != relic || reachedCauldron(relic)) {
                 runningRelic = null
                 return@on
             }
@@ -171,14 +171,12 @@ object Relics : Module(
 
     private fun reachedCauldron(relic: Relic): Boolean {
         val target = Vec3.atCenterOf(relic.cauldronPos)
-        val dx = player.x - target.x
-        val dz = player.z - target.z
-        return dx * dx + dz * dz <= 3.0 * 3.0
+        return player.position().distanceTo2DSqr(target) <= 3.0 * 3.0
     }
 
     private fun isRelicStand(stand: ArmorStand): Boolean =
         !stand.isRemoved && stand.isAlive &&
-                stand.getItemBySlot(EquipmentSlot.HEAD).hoverName.string.noControlCodes.contains("Relic")
+                stand.getItemBySlot(EquipmentSlot.HEAD).cleanName.contains("Relic")
 
     private fun canPickUp(stand: ArmorStand, range: Double = 3.0): Boolean =
         stand.position().distanceToSqr(player.position()) <= range * range && Relic.entries.none { it.isAtCauldron(stand.position()) }
@@ -195,7 +193,7 @@ object Relics : Module(
         BLUE("Corrupted Blue Relic", BlockPos(59, 7, 44), 60, 45),
         PURPLE("Corrupted Purple Relic", BlockPos(54, 7, 41), 55, 42);
 
-        fun isPlacementTarget(pos: BlockPos): Boolean = pos == cauldronPos || pos == cauldronPos.above()
+        fun isPlacementTarget(pos: BlockPos): Boolean = pos == cauldronPos || pos == cauldronPos.below()
 
         fun isAtCauldron(pos: Vec3): Boolean {
             val dx = pos.x - placedX

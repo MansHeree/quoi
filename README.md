@@ -1,5 +1,6 @@
 [![discord badge](https://img.shields.io/discord/1371490329508839455?label=discord&color=9089DA&logo=discord&style=for-the-badge)](https://discord.gg/QCWgrQ57pN)
 ![minecraft-version](https://img.shields.io/badge/Minecraft-26.1.x%20%7C%2026.2%20%7C%2026.3%20%7C%2026.4%20snapshot-6BAA57?style=for-the-badge&logoColor=white)
+[![GitHub downloads](https://img.shields.io/github/downloads/jcnlk/quoi/total?label=downloads&color=6BAA57&logo=github&logoColor=white&style=for-the-badge)](https://github.com/jcnlk/quoi/releases)
 
 Download the JAR for your Minecraft version from [Releases](https://github.com/jcnlk/quoi/releases/latest).
 
@@ -21,17 +22,16 @@ Download the JAR for your Minecraft version from [Releases](https://github.com/j
 - `/quoi equip <item>` - Equips items from your inventory.
 - `/quoi leap <name|class>` - Leaps to a dungeon teammate.
 - `/quoi order [p1] [p2] [p3] [p4]` - Shows or sets the Leap Menu order.
-- `/quoi clearaura` - Clears Secret Aura state.
 - `/quoi ct` - Opens the Custom Triggers editor.
 - `/quoi autocroesus <go|forcego|api|reset|copylog|loot|alwaysbuy|worthless> ...` - Controls Auto Croesus.
 - `/quoi autosell <add|remove|clear|list> [item]` - Manages the Auto Sell list.
 - `/quoi autoclicker <add|remove|clear> <left|right>` - Manages Auto Clicker whitelists.
+- `/quoi blocking <whitelist|blacklist> <add|remove|toggle|list|clear> ...` - Manages Visual Blocking item lists.
 - `/quoi hotbar <save|load|list|delete|setmsg|setfloor|setclass> ...` - Manages Auto Hotbar presets.
 - `/quoi petkeybinds <add|get|list|remove|clear|addfromuuidname|removefromuuidname> ...` - Manages pet keybind entries.
 - `/quoi antiafk <delay>` - Runs the anti-AFK helper.
 - `/quoi findlobby <area> <day|server|player> <value>` - Searches for matching lobbies.
 - `/route <em|add|rm|restore|clear|edit|editdb|chain|convert|reload> ...` - Edits and runs Auto Routes.
-- `/grieferpro` or `/gp <add|update|remove|get|list|donotgrief> ...` - Manages the Griefer Tracker list.
 - `/clearchat` - Clears the in-game chat.
 - `/ptr` - Transfers the party to a random member.
 - `/quoi <ep|ij|sl|sb|dd|tap|twap> [amount]` - Refills dungeon items from sacks.
@@ -104,7 +104,8 @@ Download the JAR for your Minecraft version from [Releases](https://github.com/j
 - **Auto Invincibility**
   - Swaps to an available invincibility mask or Phoenix Pet after a proc.
 - **Auto Leap**
-  - Leaps to configured teammates at clear, boss, device, and relic triggers.
+  - **Fast Leap** - Left-click a Spirit Leap to leap to the target for your location.
+  - **Auto Leap** - Leaps to configured teammates at clear, boss, device, and relic triggers.
 - **Barrier Boom**
   - Uses Superboom when you aim at Goldor's gates.
 - **Crystals**
@@ -183,7 +184,7 @@ Download the JAR for your Minecraft version from [Releases](https://github.com/j
 - **Titles**
   - Shows configurable titles or subtitles for AutoPet rules, invincibility procs, and Shadow Assassin alerts.
 - **Tweaks**
-  - Adjusts sneaking and sounds, and fixes SkyBlock cooldowns, interactions, fog, and cursor resets.
+  - Fixes camera bounce when sneaking, mutes sounds, and fixes SkyBlock cooldowns, interactions, fog, and cursor resets.
 - **Wardrobe Keybinds**
   - Adds Wardrobe slot, page, and unequip keybinds.
 
@@ -241,7 +242,7 @@ Download the JAR for your Minecraft version from [Releases](https://github.com/j
 - **Click GUI**
   - Configures modules, themes, keybinds, and HUDs.
 - **Custom Main Menu**
-  - Replaces the vanilla menu with server shortcuts.
+  - Replaces the vanilla menu with custom backgrounds, colours, and server shortcuts.
 - **Etherwarp Overlay**
   - Shows the predicted Etherwarp destination.
 - **Hide Players**
@@ -263,6 +264,11 @@ Download the JAR for your Minecraft version from [Releases](https://github.com/j
   - Restores the old red Master Star display.
 - **Trajectories**
   - Shows bow and Ender Pearl paths, with optional impact boxes and planes.
+- **Visual Blocking**
+  - Shows a visual blocking pose while holding use, with optional third-person rendering.
+  - Adds item whitelists and blacklists with Minecraft item, tag, and SkyBlock ID support.
+- **Trail**
+  - Draws a trail behind you
 - **Waypoints**
   - Creates temporary waypoints from coordinates in chat.
 
@@ -279,8 +285,6 @@ Download the JAR for your Minecraft version from [Releases](https://github.com/j
   - Shows players, structures, and route blocks on a map.
 - **Crystal Hollows Scanner**
   - Finds structures and mining route blocks in loaded chunks.
-- **Griefer Tracker**
-  - Tracks saved players and encounter details in Crystal Hollows through `/grieferpro` or `/gp`.
 - **Ghost ESP**
   - Highlights or hides Ghosts in the Mist.
 - **Glacite Tunnels**

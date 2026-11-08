@@ -1,6 +1,5 @@
 package quoi.module.impl.misc
 
-import kotlin.math.max
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.world.entity.EquipmentSlot
@@ -9,25 +8,26 @@ import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.phys.Vec3
 import quoi.api.colour.Colour
-import quoi.api.events.ChatEvent
-import quoi.api.events.EntityEvent
-import quoi.api.events.PacketEvent
-import quoi.api.events.RenderEvent
-import quoi.api.events.TickEvent
-import quoi.api.events.WorldEvent
+import quoi.api.events.*
 import quoi.api.events.core.on
 import quoi.api.skyblock.location.Island
 import quoi.api.skyblock.location.Location
 import quoi.module.Module
 import quoi.utils.ChatUtils.literal
 import quoi.utils.StringUtils.containsOneOf
-import quoi.utils.StringUtils.noControlCodes
 import quoi.utils.aabb
 import quoi.utils.render.drawText
 import quoi.utils.render.drawWireFrameBox
 import quoi.utils.romanToInt
-import quoi.utils.skyblock.item.ItemUtils.lore
+import quoi.utils.skyblock.item.ItemUtils.cleanName
+import quoi.utils.skyblock.item.ItemUtils.getCleanLore
 import quoi.utils.skyblock.item.ItemUtils.texture
+import kotlin.math.max
+
+/**
+ * TODO:
+ *  - make this less shit
+ */
 
 /**
  * modified OdinLegacy (BSD 3-Clause)
@@ -281,21 +281,18 @@ object ChocolateFactory : Module(
     }
 
     private fun parseUpgradeCost(item: ItemStack?): Long? {
-        val lore = item?.lore ?: return null
-        val costIndex = lore.indexOfFirst { it.noControlCodes.contains("Cost") }
+        val lore = item.getCleanLore()
+        val costIndex = lore.indexOfFirst { it.contains("Cost") }
             .takeIf { it != -1 }
             ?: return null
         return lore.getOrNull(costIndex + 1)
-            ?.noControlCodes
             ?.replace(Regex("\\D"), "")
             ?.toLongOrNull()
     }
 
     private fun parseChocolatePerSecond(item: ItemStack): Double? {
-        return item.lore
-            ?.asSequence()
-            ?.map { it.noControlCodes }
-            ?.firstNotNullOfOrNull { line ->
+        return item.getCleanLore()
+            .firstNotNullOfOrNull { line ->
                 chocolatePerSecondPattern.find(line)?.groupValues?.getOrNull(1)
                     ?.replace(",", "")
                     ?.toDoubleOrNull()
@@ -303,25 +300,21 @@ object ChocolateFactory : Module(
     }
 
     private fun parseTotalMultiplier(item: ItemStack): Double? {
-        return item.lore
-            ?.asSequence()
-            ?.map { it.noControlCodes }
-            ?.firstNotNullOfOrNull { line ->
+        return item.getCleanLore()
+            .firstNotNullOfOrNull { line ->
                 totalMultiplierPattern.find(line)?.groupValues?.getOrNull(1)?.toDoubleOrNull()
             }
     }
 
     private fun parseUpgradeTier(item: ItemStack?): Int {
-        val cleanName = item?.hoverName?.string?.noControlCodes ?: return 0
+        val cleanName = item.cleanName
         val tier = cleanName.substringAfterLast(' ', "").takeIf(String::isNotBlank) ?: return 0
-        return runCatching { romanToInt(tier) }.getOrDefault(0)
+        return romanToInt(tier) ?: 0
     }
 
     private fun isTimeTowerActive(item: ItemStack?): Boolean {
-        return (item?.lore
-            ?.asSequence()
-            ?.map { it.noControlCodes }
-            ?.firstNotNullOfOrNull { line -> timeTowerStatusPattern.find(line)?.groupValues?.getOrNull(1) }) == "ACTIVE"
+        return (item.getCleanLore()
+            .firstNotNullOfOrNull { line -> timeTowerStatusPattern.find(line)?.groupValues?.getOrNull(1) }) == "ACTIVE"
     }
 
     private fun shouldActivateTimeTower(item: ItemStack?): Boolean {
@@ -330,10 +323,8 @@ object ChocolateFactory : Module(
     }
 
     private fun parseTimeTowerCurrentCharges(item: ItemStack?): Int? {
-        return item?.lore
-            ?.asSequence()
-            ?.map { it.noControlCodes }
-            ?.firstNotNullOfOrNull { line ->
+        return item.getCleanLore()
+            .firstNotNullOfOrNull { line ->
                 timeTowerChargesPattern.find(line)?.groupValues?.getOrNull(1)?.toIntOrNull()
             }
     }
@@ -344,8 +335,8 @@ object ChocolateFactory : Module(
         pendingEggs.keys.toList().forEach { type ->
             val replacement = eggCandidates.values.firstOrNull { candidate ->
                 candidate.texture == type.texture &&
-                    candidate.entity.id !in assignedEntityIds &&
-                    candidate.entity.id != pendingEggs[type]
+                        candidate.entity.id !in assignedEntityIds &&
+                        candidate.entity.id != pendingEggs[type]
             } ?: return@forEach
 
             eggs.add(Egg(replacement.entity, type))

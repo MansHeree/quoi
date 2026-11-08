@@ -18,12 +18,24 @@ import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import quoi.module.impl.render.ItemAnimations;
+import quoi.module.impl.render.VisualBlocking;
 
 @Mixin(FirstPersonHandsAndItemsRenderer.class)
 public abstract class ItemInHandRendererMixin {
+
+    @ModifyArg(
+            method = "submitHandsWithItems",
+            at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;rotateDegrees(Lcom/mojang/math/Axis;F)V"),
+            index = 1,
+            require = 2
+    )
+    private float quoi$itemAnimationsHandMovement(float angle) {
+        return ItemAnimations.disableHandMovement() ? 0f : angle;
+    }
 
     @ModifyExpressionValue(
             method = "submitHandsWithItems",
@@ -89,6 +101,7 @@ public abstract class ItemInHandRendererMixin {
         AvatarRenderState avatar = playerState.avatarRenderState;
         HumanoidArm arm = hand == net.minecraft.world.InteractionHand.MAIN_HAND ? avatar.mainArm : avatar.mainArm.getOpposite();
         ItemDisplayContext displayContext = arm == HumanoidArm.RIGHT ? ItemDisplayContext.FIRST_PERSON_RIGHT_HAND : ItemDisplayContext.FIRST_PERSON_LEFT_HAND;
+        if (hand == InteractionHand.MAIN_HAND) VisualBlocking.applyFirstPerson(poseStack, itemStack, displayContext);
         ItemAnimations.applyScale(poseStack, itemStack, displayContext);
     }
 

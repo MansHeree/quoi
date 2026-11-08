@@ -18,8 +18,6 @@ import quoi.utils.ChatUtils
 import quoi.utils.ChatUtils.modMessage
 import java.io.File
 import java.lang.reflect.Type
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import kotlin.properties.ReadOnlyProperty
 import kotlin.reflect.KClass
 import kotlin.reflect.full.createInstance
@@ -68,14 +66,7 @@ object ConfigSystem {
         check(file.absoluteFile.normalize() !in failedLoads) {
             "Saving ${file.absolutePath} is blocked because loading failed. Fix the config and reload it first."
         }
-        val tmpFile = File(file.parent, "${file.name}.tmp") // should prevent corruption on err
-        tmpFile.writer().use { gson.toJson(data, it) }
-        Files.move(
-            tmpFile.toPath(),
-            file.toPath(),
-            StandardCopyOption.REPLACE_EXISTING,
-            StandardCopyOption.ATOMIC_MOVE
-        )
+        writeConfigAtomically(file) { gson.toJson(data, it) }
     }.onFailure {
         modMessage(
             ChatUtils.button(
@@ -142,7 +133,31 @@ class ConfigMap<K, V>(
     fun reload() = onReload()
 
     override val size: Int get() = map.size
-    override val entries get() = map.entries
+    override val entries: MutableSet<MutableMap.MutableEntry<K, V>> = object : AbstractMutableSet<MutableMap.MutableEntry<K, V>>() {
+        override val size: Int get() = map.size
+
+        override fun iterator(): MutableIterator<MutableMap.MutableEntry<K, V>> {
+            val iterator = map.entries.iterator()
+            return object : MutableIterator<MutableMap.MutableEntry<K, V>> {
+                override fun hasNext() = iterator.hasNext()
+
+                override fun next(): MutableMap.MutableEntry<K, V> {
+                    val entry = iterator.next()
+                    return object : MutableMap.MutableEntry<K, V> by entry {
+                        override fun setValue(newValue: V): V = modify { entry.setValue(newValue) }
+                        override fun equals(other: Any?) = entry == other
+                        override fun hashCode() = entry.hashCode()
+                        override fun toString() = entry.toString()
+                    }
+                }
+
+                override fun remove() = modify { iterator.remove() }
+            }
+        }
+
+        override fun add(element: MutableMap.MutableEntry<K, V>): Boolean = throw UnsupportedOperationException()
+        override fun clear() = this@ConfigMap.clear()
+    }
 
     private inline fun <R> modify(block: () -> R): R {
         val result = block()

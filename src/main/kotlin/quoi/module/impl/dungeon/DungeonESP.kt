@@ -17,9 +17,10 @@ import quoi.api.events.RenderEvent
 import quoi.api.events.WorldEvent
 import quoi.api.events.core.Priority
 import quoi.api.events.core.on
-import quoi.api.skyblock.dungeon.Dungeon
-import quoi.api.skyblock.dungeon.Dungeon.floor
-import quoi.api.skyblock.dungeon.Dungeon.inBoss
+import quoi.api.skyblock.dungeon.Dungeon.dungeonTeammates
+import quoi.api.skyblock.dungeon.Dungeon.inClear
+import quoi.api.skyblock.dungeon.Dungeon.inDungeons
+import quoi.api.skyblock.dungeon.Floor7.inF7Boss
 import quoi.api.skyblock.dungeon.odonscanning.ScanUtils
 import quoi.api.skyblock.dungeon.odonscanning.tiles.OdonRoom
 import quoi.api.skyblock.dungeon.odonscanning.tiles.RoomState
@@ -38,6 +39,11 @@ import quoi.utils.Scheduler.scheduleLoop
 import quoi.utils.StringUtils.noControlCodes
 import quoi.utils.equalsOneOf
 import quoi.utils.removeIf
+
+/**
+ * TODO:
+ *  - better default colors or whatever
+ */
 
 @AlwaysActive
 object DungeonESP : Module(
@@ -60,12 +66,12 @@ object DungeonESP : Module(
 
     private val starHighlight = highlight(colour = null, fillColour = null, aabbOffset = true).childOf(::starEsp)
 
-    private val colourDropdown by text("Colours").childOf(::starEsp)
+    private val colourDropdown by text("Colours").childOf(::starEsp).visibleIf { starHighlight.style != "Filled" }
     private val colourStar by colourPicker("Star", Colour.RED, true, "ESP color for star mobs.").childOf(::colourDropdown)
     private val colourSA by colourPicker("Shadow assassin", Colour.RED, true, "ESP color for shadow assassins.").childOf(::colourDropdown)
     private val colourBat by colourPicker("Bat", Colour.RED, true, "ESP color for bats.").childOf(::colourDropdown)
 
-    private val fillDropdown by text("Fill colours").childOf(::starEsp).visibleIf { starHighlight.style == "Filled box" }
+    private val fillDropdown by text("Fill colours").childOf(::starEsp).visibleIf { starHighlight.style.equalsOneOf("Filled box", "Filled") }
     private val colourStarFill by colourPicker("Star", Colour.RED.withAlpha(60), true, "ESP color for star mobs.").json("Star fill").childOf(::fillDropdown)
     private val colourSAFill by colourPicker("Shadow assassin", Colour.RED.withAlpha(60), true, "ESP color for shadow assassins.").json("Shadow assassin fill").childOf(::fillDropdown)
     private val colourBatFill by colourPicker("Bat", Colour.RED.withAlpha(60), true, "ESP color for bats.").json("Bat fill").childOf(::fillDropdown)
@@ -78,7 +84,7 @@ object DungeonESP : Module(
 
     init {
         scheduleLoop(10) {
-            if (!Dungeon.inDungeons) return@scheduleLoop
+            if (!inClear) return@scheduleLoop
             updateEntities()
             Test.collectMobs()
         }
@@ -100,7 +106,7 @@ object DungeonESP : Module(
             currentEntities.removeIf { _, mob ->
                 val entity = mob.entity
 
-                if (entity.isDeadOrDying || entity.isRemoved) return@removeIf true
+                if (!inClear || entity.isDeadOrDying || entity.isRemoved) return@removeIf true
                 if (!enabled || !starEsp) return@removeIf false
 
                 starHighlight.draw(
@@ -112,7 +118,7 @@ object DungeonESP : Module(
                 false
             }
 
-            if (enabled && bossEsp && inBoss && floor?.floorNumber == 7) getEntities<WitherBoss>()
+            if (enabled && bossEsp && inF7Boss) getEntities<WitherBoss>()
                 .filter { it.isWitherBoss }
                 .forEach { bossHighlight.draw(ctx, it.interpolatedBox) }
         }
@@ -120,15 +126,14 @@ object DungeonESP : Module(
         on<EntityEvent.ForceGlow>(Priority.LOWEST) {
             if (!enabled) return@on
             getDungeonPlayerColour(entity)?.let { colour ->
-                if (teammateHighlight.style == "Glow") {
-                    if (entity != player) teammateHighlight.draw(this, colour = colour)
-                } else if (teammateHideGlow) {
+                if (entity != player) teammateHighlight.draw(this, colour = colour)
+                if (teammateHighlight.style != "Glow" && teammateHideGlow) {
                     cancel()
                     return@on
                 }
             }
 
-            if (starEsp) {
+            if (starEsp && inClear) {
                 getColour(entity)?.let {
                     starHighlight.draw(this, overrideColour = it.first)
                     return@on
@@ -139,7 +144,7 @@ object DungeonESP : Module(
                 }
             }
 
-            if (bossEsp && inBoss && floor?.floorNumber == 7 && entity.isWitherBoss) {
+            if (bossEsp && inF7Boss && entity.isWitherBoss) {
                 bossHighlight.draw(this)
             }
         }
@@ -204,8 +209,8 @@ object DungeonESP : Module(
     }
 
     private fun getDungeonPlayerColour(entity: Entity): Colour? {
-        if (!teammateEsp || !Dungeon.inDungeons || entity !is Player) return null
-        return Dungeon.dungeonTeammates.find { it.name == entity.name.string }?.clazz?.colour
+        if (!teammateEsp || !inDungeons || entity !is Player) return null
+        return dungeonTeammates.find { it.name == entity.name.string }?.clazz?.colour
     }
 
     val OdonRoom.starredMobs: List<LivingEntity>
