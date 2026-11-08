@@ -9,6 +9,7 @@ import net.minecraft.network.protocol.game.ClientboundMapItemDataPacket
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.chunk.LevelChunk
 import quoi.QuoiMod.logger
+import quoi.api.events.ChatEvent
 import quoi.api.events.DungeonEvent
 import quoi.api.events.PacketEvent
 import quoi.api.events.TickEvent
@@ -46,6 +47,11 @@ object ScanUtils : EventListener, Shortcuts {
     private val mutableBlockPos = BlockPos.MutableBlockPos()
     private val horizontals = Direction.entries.filter { it.axis.isHorizontal }
     private var lastScanTime = 0L
+    /** A practice server said it's put you in a room: the scan starts over on the next tick. */
+    private var resetPending = false
+    /** Till when scanned tiles are looked at again: a practice server's next room can go where the last one was, in the same world. */
+    private var recheckUntil = 0L
+    private val rechecking get() = System.currentTimeMillis() < recheckUntil
 
     val grid = Array<Any?>(121) { null }
     private val uniqueRooms = mutableMapOf<String, OdonRoom>()
@@ -75,7 +81,13 @@ object ScanUtils : EventListener, Shortcuts {
     }
 
     fun init() {
+        on<ChatEvent.Packet> {
+            // (a practice server's "Practicing Slime from the east door": no new world, so nothing else says the rooms scanned are gone)
+            if (unformatted.startsWith("Practicing ") && " from the " in unformatted) resetPending = true
+        }
+
         on<TickEvent.End> {
+            if (resetPending) { resetPending = false; resetScan(); recheckUntil = System.currentTimeMillis() + 30_000 }
             if ((!Dungeon.inDungeons && !Location.currentArea.isArea(Island.SinglePlayer)) || Dungeon.inBoss) {
                 currentRoom?.let { DungeonEvent.Room.Enter(null).post() }
                 return@on
@@ -116,18 +128,53 @@ object ScanUtils : EventListener, Shortcuts {
             if (x in 0..10 && z in 0..10) scanGridTile(x, z, chunk)
         }
 
-        on<WorldEvent.Change> {
-            passedRooms.clear()
-            scannedRooms.clear()
-            scannedDoors.clear()
-            uniqueRooms.clear()
-            grid.fill(null)
-            currentRoom = null
-            mimicRoom = null
-            lastScanTime = 0L
-            MapScan.reset()
-            MapRenderer.refresh()
-        }
+        on<WorldEvent.Change> { resetScan() }
+    }
+
+    private fun resetScan() {
+        passedRooms.clear()
+        scannedRooms.clear()
+        scannedDoors.clear()
+        uniqueRooms.clear()
+        grid.fill(null)
+        currentRoom = null
+        mimicRoom = null
+        lastScanTime = 0L
+        MapScan.reset()
+        MapRenderer.refresh()
+    }
+
+    /** Takes [room] off the grid: what's there now is another room. */
+    private fun forgetRoom(room: OdonRoom) {
+        grid.indices.filter { grid[it] === room }.forEach { grid[it] = null }
+        uniqueRooms.entries.removeAll { it.value === room }
+        scannedRooms.remove(room)
+        passedRooms.remove(room)
+        if (mimicRoom === room) mimicRoom = null
+        MapRenderer.refresh()
+    }
+
+    /** The core of the tile at ([x], [z]) as it is now; 0 if there's nothing there. */
+    private fun tileCore(x: Int, z: Int, chunk: LevelChunk): Int {
+        val position = Vec2i(x, z)
+        val height = getTopLayerOfRoom(position, chunk)
+        if (height <= 0) return 0
+        val legacyCore = getRoomCore(position, chunk, height)
+        return legacyCore.takeIf { it in coreToRoomData } ?: getRoomCore(position, chunk)
+    }
+
+    /**
+     * While a practice room is new: the tile at ([x], [z]) is of a room already scanned too far off for one room (a go at the
+     * same room placed somewhere else). The one you're nearer stays: true if that's the one already scanned.
+     */
+    private fun otherPlacement(data: RoomData, x: Int, z: Int): Boolean {
+        val room = uniqueRooms[data.name] ?: return false
+        val span = when (data.shape) { "1x1" -> 0; "1x3" -> 64; "1x4" -> 96; else -> 32 }
+        if (room.tiles.none { kotlin.math.abs(it.x - x) > span || kotlin.math.abs(it.z - z) > span }) return false
+        fun away(tx: Int, tz: Int) = kotlin.math.hypot(tx - player.x, tz - player.z)
+        if (room.tiles.minOf { away(it.x, it.z) } <= away(x, z)) return true
+        forgetRoom(room)
+        return false
     }
 
     private fun scanDungeon() {
@@ -152,7 +199,14 @@ object ScanUtils : EventListener, Shortcuts {
         val existing = grid[index]
         if (existing != null) {
             if (x % 2 != 0 || z % 2 != 0 || existing !is OdonRoom) return
-            if (existing.tiles.any { it.x == wx && it.z == wz && it.core != 0 }) return
+            val scanned = existing.tiles.find { it.x == wx && it.z == wz && it.core != 0 }
+            if (scanned != null) {
+                if (!rechecking) return
+                // (still the same room there, or something not known yet, half built say: left as it is)
+                val now = tileCore(wx, wz, chunk)
+                if (now == scanned.core || now != 0 && coreToRoomData[now].let { it == null || it.name == existing.data.name }) return
+                forgetRoom(existing)
+            }
         }
         val height = getTopLayerOfRoom(Vec2i(wx, wz), chunk)
         if (height <= 0) return
@@ -170,6 +224,7 @@ object ScanUtils : EventListener, Shortcuts {
                 val legacyCore = getRoomCore(position, chunk, height)
                 val core = legacyCore.takeIf { it in coreToRoomData } ?: getRoomCore(position, chunk)
                 val data = coreToRoomData[core] ?: return null
+                if (rechecking && otherPlacement(data, x, z)) return null
                 addWorldRoom(x, z, data, core, height)
             }
 
@@ -383,7 +438,8 @@ object ScanUtils : EventListener, Shortcuts {
         for (col in 0..10 step 2) for (row in 0..10 step 2) {
             val wx = START + col * 16; val wz = START + row * 16
             if (kotlin.math.abs(wx - x) > radius || kotlin.math.abs(wz - z) > radius) continue
-            val chunk = level.chunkSource.getChunk(wx shr 4, wz shr 4, false) ?: continue
+            val chunk = level.chunkSource.getChunk(wx shr 4, wz shr 4, false)
+            if (chunk == null) { appendLine("tile $wx $wz no chunk"); continue }
             val h = getTopLayerOfRoom(Vec2i(wx, wz), chunk)
             if (h <= 0) { append("tile $wx $wz height $h (nothing to scan; grid ${grid[row * 11 + col]?.let { (it as? OdonRoom)?.data?.name ?: it.javaClass.simpleName }})\n"); continue }
             val legacy = getRoomCore(Vec2i(wx, wz), chunk, h); val plain = getRoomCore(Vec2i(wx, wz), chunk)
