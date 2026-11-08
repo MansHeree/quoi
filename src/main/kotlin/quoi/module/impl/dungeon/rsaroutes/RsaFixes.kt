@@ -54,6 +54,12 @@ object RsaFixes {
         "Rails" to listOf(Detour(Vec3(1.5, 51.0, 41.5), Vec3(11.771, 49.0, 37.050), listOf(
             Vec3(9.5, 49.0, 39.5) to Vec3(9.5, 49.0, 39.5),
             Vec3(11.5, 49.0, 37.5) to Vec3(11.5, 49.0, 37.5)), -1)),
+        // (the chest at 26.5, 52.5, 6.5, in an alcove off the corridor #8 is in, that no ring of the route comes within 11
+        // of: along the corridor to in front of it, back to #8's spot, and #8's own warp from there; 2 more warps)
+        "Bridges" to listOf(Detour(Vec3(36.5, 52.0, 0.5), Vec3(37.759, 57.0, 3.684), listOf(
+            Vec3(26.5, 52.0, 3.5) to Vec3(26.5, 52.0, 3.5),
+            Vec3(36.5, 52.0, 0.5) to Vec3(36.5, 52.0, 0.5),
+            Vec3(38.5, 58.0, 4.5) to Vec3(37.759, 57.0, 3.684)), 0)),
     )
 
     /**
