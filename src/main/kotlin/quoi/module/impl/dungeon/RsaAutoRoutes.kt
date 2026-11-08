@@ -61,7 +61,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private val startEsp by switch("Start rings through walls", true, "Draw the route's green start rings through walls, so you can find them from anywhere.")
     private val backups by switch("Backups", false,
         "Extra steps for when RSA's route misses a secret (they cost time): going back for a bat, or after it; a detour to a " +
-        "ring nearer a hidden secret; waiting after a landing for a hidden secret to show; warping to secrets left at the end. " +
+        "ring nearer a hidden secret; warping to secrets left at the end. " +
         "Off, the route runs as RSA made it.")
     private val crouchEye by selector("Crouch eye", "Animated", listOf("Instant", "Animated"),
         desc = "The eye an etherwarp goes from as you crouch. Instant: 1.27 from the tick you crouch (Clear's practice server, Odin's " +
@@ -229,6 +229,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
      * only then (where no look lands by our model the route's own often still does: Quad Lava's #4 on Clear).
      */
     private val ownFailed = HashSet<RsaNode>()
+    /** Dropped items a step was already made for (entity ids). */
+    private val itemsStepped = HashSet<Int>()
     /** The warp ring on the spot of the break ring running (its blocks are mined until that warp fits), and what of the break the rest of the route needs. */
     private var breakWarp: RsaNode? = null
     private var breakKeep: Set<BlockPos> = emptySet()
@@ -398,7 +400,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         cmd.register()
 
         on<WorldEvent.Change> {
-            frameRoom = null; clickedSecrets.clear(); minedBars.clear(); clearedAt.clear(); detoured.clear(); detourReturn = null; detourBack = false; jumpFailed.clear(); crouchTried.clear(); ownFailed.clear(); secretSentAt.clear(); digLine = null; stopAction("world changed")
+            frameRoom = null; clickedSecrets.clear(); minedBars.clear(); clearedAt.clear(); detoured.clear(); detourReturn = null; detourBack = false; jumpFailed.clear(); crouchTried.clear(); ownFailed.clear(); itemsStepped.clear(); secretSentAt.clear(); digLine = null; stopAction("world changed")
             teleportFrom = null; warpGoal = null; pendingOffRoute = null; fallAiming = false; ashfallLast = -1; inFlight.clear()
             navHops = null; navRing = null; navSpot = null; navSecret = null; cleanupLever = null; leversSeen.clear(); hasRedstoneKey = false; keyPlacedAt = null; noDigRoom = null; batMissed = null; batReturns.clear(); cleanupTried.clear(); cleanupSpotsUsed.clear(); boomsMade.clear(); boomsChecked.clear(); pickedItems.clear(); alignRing = null; alignedRing = null; aligner = null
             stepTarget = null; stepAligner = null; stepDropFrom = null; batChaseFor = null; stepSecret = null; stepGoal = null; steppedOff = null; stepped.clear(); jumpClick = null; jumpClicked.clear(); jumpNoted.clear(); ringStep = null; ringStepped.clear(); lastBreak = null; ranThisRun.clear(); partsTried.clear()
@@ -648,7 +650,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             // the route's last warp often lands where no ring is: RSA's aura still takes a secret there, so while a run is on,
             // whatever is already in reach (no digging) gets clicked; walk away and it lets go
             if (runStart >= 0 && !ashfall && !chaining && player.onGround()) {
-                if (backups && revealPending(player)) { why = "secret: may show (just landed)"; return }
+                // (a practice server shows a hidden secret a tick after a landing: on Hypixel there are none, this never waits)
+                if (revealPending(player)) { why = "secret: may show (just landed)"; return }
                 lastGrabDig = false; lastGrabCheap = (secretsLeft() ?: 0) > 0
                 grabSecret(dig = false, cheap = lastGrabCheap)
                 if (secretTarget != null) return
@@ -716,7 +719,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         // away on landing and 12 once a step for a lever was done, and it can spawn the very tick you land, after this)
         val batFirst = next.type == RsaType.BAT && !waits && secretTarget == null && stepTarget == null
         if (!chaining && (waits || !ashfall) && !batFirst) {
-            if (backups && revealPending(player)) { why = "secret: may show (just landed)"; return }
+            if (revealPending(player)) { why = "secret: may show (just landed)"; return }
             lastGrabDig = waits; lastGrabCheap = !waits && !ashfall && (secretsLeft() ?: 0) > 0
             grabSecret(dig = waits, cheap = lastGrabCheap)
             if (current != null) return // a detour to a ring nearer a hidden secret has started
@@ -728,6 +731,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             // nothing that could still count here (no secret in reach, no item to pick up, no bat about): RSA's aura
             // reaches further than you can, so don't stand here waiting for it. Something pending gets a second.
             val pending = secretMightCount()
+            // (an item the ring waits on, lying a step or two off and out of pickup range: walked onto, it's picked up.
+            // Overgrown Chains' shows up a diagonal block from where you drop into its hole)
+            if (a != null && a.secrets > a.collected && stepTarget == null && player.onGround() && stepToItem(player)) { why = "secret: step"; return }
             if (a != null && a.secrets > a.collected && secretsLeft() == 0) { trace("await secrets skipped at ${name(next)}: the room has given all its secrets"); a.collected = a.secrets }
             // (an item you land on is picked up a tick or two after the landing: give that a moment)
             if (a != null && a.secrets > a.collected && (tick - awaitSince > 20 || (tick - landedTick >= 2 && System.currentTimeMillis() - landedMs >= 250 && tick - clickedAt > 4 && !pending))) {
@@ -1993,8 +1999,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         if (n.type != RsaType.ETHERWARP || n.shouldAwait() || (warpRetries[n] ?: 0) > 0 || tick - boomAt <= 10) return false
         val level = mc.level ?: return false
         val e = at.add(0.0, RsaEther.STAND_EYE_HEIGHT, 0.0)
-        // (one the practice server may show at the real landing: waited for there with Backups on)
-        if (backups && hiddenSecrets(e, all = true).isNotEmpty()) return false
+        // (one the practice server may show at the real landing: waited for there, as it's shown a tick after the landing,
+        // and a warp sent on before then went past Supertall's three chests over #39; on Hypixel there are no hidden ones)
+        if (hiddenSecrets(e, all = true).isNotEmpty()) return false
         val here = BlockPos.containing(e)
         return BlockPos.betweenClosed(here.offset(-5, -5, -5), here.offset(5, 5, 5)).none {
             it !in clickedSecrets && isSecret(it) && faceDistance(it, e) <= 4.5
@@ -2064,10 +2071,29 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 SwapManager.ensureSelectedSlot(slot); trace("swapping ahead for ${name(next)}")
             }
         }
-        if (next.type == RsaType.BREAK) return
-        aim = angles(next, at) ?: return
-        trace("turning ahead for ${name(next)}")
+        // (a break with an AOTV or item use after it on the same spot: that one's look, so the camera is there before the
+        // mining moves it and goes back to it after, for the AOTV: Cathedral's #54/#55, Overgrown Chains' #9/#10)
+        val look = if (next.type == RsaType.BREAK) useAfterBreak(next, at) ?: return else next
+        aim = angles(look, at) ?: return
+        trace("turning ahead for ${name(look)}")
     }
+
+    /** A step onto the nearest dropped item a couple of blocks off, if the way to it is clear; once for each item. */
+    private fun stepToItem(p: net.minecraft.client.player.LocalPlayer): Boolean {
+        val level = mc.level ?: return false
+        val item = level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity::class.java, p.boundingBox.inflate(3.0, 1.5, 3.0))
+            .filter { it.isAlive && it.id !in itemsStepped }.minByOrNull { it.distanceToSqr(p) } ?: return false
+        itemsStepped += item.id
+        val q = Vec3(item.x, p.y, item.z)
+        val flip = stepSide(p.position(), q) ?: return false
+        trace("secret: ${item.item.hoverName.string} lying ${"%.2f".format(q.distanceTo(p.position()))} away; stepping onto it")
+        beginStep(q, flip); steppedOff = inNode
+        return true
+    }
+
+    /** The AOTV or item use ring on [br]'s spot that runs after it, if any. */
+    private fun useAfterBreak(br: RsaNode, at: Vec3): RsaNode? =
+        nodes.firstOrNull { it !== br && (it.type == RsaType.AOTV || it.type == RsaType.USE) && !it.triggered && it !in ranThisRun && it.inNode(at) && it.realDir != null }
 
     /**
      * Dropping (a boom under your feet, an AOTV into a hole) with a ring in the column below: turn for its look on the
@@ -2109,7 +2135,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     /** The next aimed ring at [at] (not [except], not a wait or a dig), its look from there: turn for it ahead of time. */
     private fun nextAimAt(at: Vec3, except: RsaNode?): Pair<Float, Float>? {
         val next = pick(nodes.filter { it !== except && !it.triggered && it.inNode(at) && it.type != RsaType.WAIT && it.type != RsaType.WAIT_BAT }) ?: return null
-        if (next.type == RsaType.BREAK) return null
+        if (next.type == RsaType.BREAK) return useAfterBreak(next, at)?.let { angles(it, at) }
         return angles(next, at)
     }
 
@@ -3533,6 +3559,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
      * in RSA's room coordinates, for an RsaFixes detour. [done] gets the text (on the client thread). With [fromLocal], from
      * there instead of the rings, and back to where you stand at [toLocal] (else [fromLocal]).
      */
+    /** Dev: as [debugFixPaths]' toLocal, a way out only (the room is done once the secret is: nothing to get back to). */
+    val NO_WAY_BACK = Vec3(0.0, -1000.0, 0.0)
+
     fun debugFixPaths(local: Vec3, item: Boolean, fromLocal: Vec3? = null, toLocal: Vec3? = null, done: (String) -> Unit) {
         val level = mc.level ?: return done("no level")
         val p = mc.player ?: return done("no player")
@@ -3585,7 +3614,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 val own = r.own
                 val out = path(r.pos, s) ?: run { noOut++; null } ?: continue
                 if (best != null && out.size + 1 >= best.second.size + 1) continue
-                val back = (if (feet(s) == feet(own)) emptyList() else path(feet(s), own)) ?: run { noBack++; null } ?: continue
+                val back = (if (feet(s) == feet(own) || toLocal == NO_WAY_BACK) emptyList() else path(feet(s), own)) ?: run { noBack++; null } ?: continue
                 // (each stop: where you stand after it, and the point warped at to get there from the stop before)
                 val stops = ArrayList<Pair<Vec3, Vec3>>()
                 var at = r.pos
