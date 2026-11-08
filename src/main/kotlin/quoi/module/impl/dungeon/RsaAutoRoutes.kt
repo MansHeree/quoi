@@ -2067,7 +2067,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         // its item in hand while the warp is in the air (the warp's own use went out already): no tick of its own for the
         // swap once you land. The breaker for a break ring, TNT for a boom, the Hyperion for a bat; a warp keeps the AOTV
         itemFor(next)?.takeIf { !holding(it) }?.let { item ->
-            (0..8).firstOrNull { matches(item, mc.player!!.inventory.getItem(it).skyblockId) }?.let { slot ->
+            (0..8).firstOrNull { isItem(item, mc.player!!.inventory.getItem(it)) }?.let { slot ->
                 SwapManager.ensureSelectedSlot(slot); trace("swapping ahead for ${name(next)}")
             }
         }
@@ -2248,7 +2248,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         // item first, like RSA's reserveSwap
         val item = itemFor(n)
         if (item != null && !holding(item)) {
-            val slot = (0..8).firstOrNull { matches(item, player.inventory.getItem(it).skyblockId) }
+            val slot = (0..8).firstOrNull { isItem(item, player.inventory.getItem(it)) }
                 ?: run { modMessage("RSA Routes: no ${item.joinToString("/")} in your hotbar for ${name(n)}."); done("missing item"); return }
             why = "swap item"
             SwapManager.ensureSelectedSlot(slot)
@@ -3304,6 +3304,10 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     }
 
     private fun matches(item: List<String>, id: String?) = id != null && item.any { it.equals(id, true) }
+    /** By its SkyBlock id or the game's own (a plain ender pearl has only that). */
+    private fun isItem(item: List<String>, stack: net.minecraft.world.item.ItemStack) =
+        matches(item, stack.skyblockId) || matches(item, net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.item).toString())
+
     private fun holding(item: List<String>): Boolean {
         val stack = mc.player!!.mainHandItem
         return matches(item, stack.skyblockId) || matches(item, net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.item).toString())
