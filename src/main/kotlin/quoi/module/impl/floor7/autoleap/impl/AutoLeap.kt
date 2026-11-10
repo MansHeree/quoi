@@ -1,5 +1,6 @@
 package quoi.module.impl.floor7.autoleap.impl
 
+import net.minecraft.client.player.AbstractClientPlayer
 import quoi.QuoiMod.logger
 import quoi.api.events.BossBarEvent
 import quoi.api.events.ChatEvent
@@ -13,6 +14,7 @@ import quoi.api.skyblock.dungeon.enums.Stage
 import quoi.module.Module
 import quoi.module.impl.floor7.autoleap.LeapSettings
 import quoi.module.impl.floor7.autoleap.LeapTarget
+import quoi.module.impl.floor7.autoleap.Leaps
 import quoi.module.settings.UIComponent.Companion.childOf
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 
@@ -30,6 +32,13 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
         this, "Storm enrage leap", "Leap when Storm becomes enraged while P2 is active."
     ) { Floor7.inPhase(Phase.P2) }
     private val whenBlown by switch("Only when gate blown", desc = "Also waits for the gate, or the Core entrance in section 4.").childOf(p3)
+    private val recore by switch(
+        "Recore",
+        desc = "Once section 4 is done, leap to whichever teammate is in the core, as soon as one gets in. " +
+            "Doesn't leap if you're in the core already. Takes over from the S4 leap."
+    )
+    private var recoreArmed = false
+    private var recoreWaiting = false
     private var crystalCount = 0
     private var crushCount = 0
     private var p4Leaped = false
@@ -39,10 +48,12 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
     init {
         on<DungeonEvent.StageComplete> {
             logSection("objectives done", stage)
+            if (stage == Stage.S4) armRecore()
             if (!whenBlown) completeSection(stage)
         }
         on<DungeonEvent.StageComplete.Full> {
             logSection("objectives done + gate blown", stage)
+            if (stage == Stage.S4) armRecore()
             if (whenBlown) completeSection(stage)
         }
 
@@ -78,13 +89,42 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
             pickedUpRelic = relic.leap()
         }
 
+        // Recore: nobody is in the core until it opens, so this watches from the end of section 4 until a teammate gets in
+        on<TickEvent.End> {
+            if (!recoreWaiting) return@on
+            if (!recore || !Floor7.inPhase(Phase.P3)) {
+                recoreWaiting = false
+                return@on
+            }
+            if (Floor7.getStageAt() == Stage.S5) {
+                recoreWaiting = false
+                logger.info("[AutoLeap] recore skipped: you are in the core already")
+                return@on
+            }
+            if (Dungeon.isDead) return@on
+            val target = Dungeon.dungeonTeammatesNoSelf.firstOrNull { teammate ->
+                !teammate.isDead && (teammate.entity as? AbstractClientPlayer)?.let { Floor7.getStageAt(it) } == Stage.S5
+            } ?: return@on
+            recoreWaiting = false
+            logger.info("[AutoLeap] recore: leaping to {} in the core from {}", target.name, player.blockPosition())
+            Leaps.leap(target.name)
+        }
+
         on<DungeonEvent.DoorOpen> {
             if (!Dungeon.inBoss) leapToDoorOpener(opener)
         }
     }
 
     private fun completeSection(stage: Stage) {
+        if (stage == Stage.S4 && recore) return // Recore leaps into the core instead
         if (p3.value && Floor7.inPhaseAt(Phase.P3) && !i4Handles()) leapToSection(stage)
+    }
+
+    private fun armRecore() {
+        if (!recore || recoreArmed) return
+        recoreArmed = true
+        recoreWaiting = true
+        logger.info("[AutoLeap] recore: waiting for a teammate in the core")
     }
 
     private fun logSection(what: String, stage: Stage) = logger.info(
@@ -102,5 +142,7 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
         crushCount = 0
         p4Leaped = false
         pickedUpRelic = false
+        recoreArmed = false
+        recoreWaiting = false
     }
 }
