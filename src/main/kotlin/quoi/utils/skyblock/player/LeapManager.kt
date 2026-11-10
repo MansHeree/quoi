@@ -1,10 +1,13 @@
 package quoi.utils.skyblock.player
 
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 import quoi.QuoiMod.logger
 import quoi.QuoiMod.mc
 import quoi.annotations.Init
 import quoi.api.events.ChatEvent
+import quoi.api.events.PacketEvent
 import quoi.api.events.TickEvent
 import quoi.api.events.WorldEvent
 import quoi.api.events.core.EventListener
@@ -33,9 +36,23 @@ object LeapManager : EventListener {
         val settings: IContainerSettings,
         val swapBack: Boolean,
         val menuRetries: Int = 0,
+        val timing: LeapTiming = LeapTiming(),
     )
 
+    /** When each step of a leap happened, in ms after it was asked for (a retry keeps the first ask's). */
+    private class LeapTiming {
+        private val askedAt = System.nanoTime()
+        var started = -1L
+        var used = -1L
+        var menu = -1L
+        var loaded = -1L
+        var clicked = -1L
+        fun now() = (System.nanoTime() - askedAt) / 1_000_000
+    }
+
     private var activeLeap: LeapRequest? = null
+    // (a leap whose target was clicked, until its teleport comes in)
+    @Volatile private var teleportWatch: LeapRequest? = null
     private var pendingLeap: LeapRequest? = null
     private var task: ContainerTask? = null
     private var useInputSuppressed = false
@@ -72,8 +89,27 @@ object LeapManager : EventListener {
 
         on<WorldEvent.Change> {
             pendingLeap = null
+            teleportWatch = null
             task?.cancel()
             resetActiveLeap()
+        }
+
+        on<PacketEvent.Received, ClientboundOpenScreenPacket> {
+            val timing = activeLeap?.timing ?: return@on
+            if (timing.menu < 0 && packet.title.string.contains("Spirit Leap")) timing.menu = timing.now()
+        }
+
+        on<PacketEvent.Received, ClientboundPlayerPositionPacket> {
+            val leap = teleportWatch ?: return@on
+            teleportWatch = null
+            logTiming(leap, "teleported +${leap.timing.now()}ms")
+        }
+
+        on<TickEvent.End> {
+            val leap = teleportWatch ?: return@on
+            if (leap.timing.now() - leap.timing.clicked < 3000) return@on
+            teleportWatch = null
+            logTiming(leap, "no teleport within 3 s of the click")
         }
 
         on<TickEvent.Start>(Priority.HIGHEST) {
@@ -174,6 +210,7 @@ object LeapManager : EventListener {
         } else null
 
         activeLeap = leap
+        leap.timing.started = leap.timing.now()
         val newTask = containerTask(
             name = "Leap to ${leap.target.name}",
             settings = leap.settings,
@@ -182,13 +219,17 @@ object LeapManager : EventListener {
                 check("could not select a Spirit Leap before use. Try again.") {
                     SwapManager.swapById("INFINITE_SPIRIT_LEAP", "SPIRIT_LEAP").success
                 }
-                action { PlayerUtils.interact() }
+                action {
+                    PlayerUtils.interact()
+                    leap.timing.used = leap.timing.now()
+                }
                 awaitContainer(
                     "Spirit Leap",
                     waitForItems = true,
                     timeout = MENU_TIMEOUT_TICKS,
                     failureMessage = "Spirit Leap menu did not open in time. Try again.",
                 )
+                action { leap.timing.loaded = leap.timing.now() }
             }
             pickup(
                 item { it.displayName.string.contains(leap.target.name) }.menu,
@@ -211,10 +252,16 @@ object LeapManager : EventListener {
                 lastLeap = System.currentTimeMillis()
                 leapCD = 48 * getMageCooldownMultiplier()
                 modMessage("&aLeaping to ${formatName(leap.target)}")
+                leap.timing.clicked = leap.timing.now()
+                teleportWatch = leap
             }
-            ContainerTaskResult.Busy -> modMessage("&cFailed to leap: another container action is active")
-            ContainerTaskResult.Cancelled -> Unit
+            ContainerTaskResult.Busy -> {
+                modMessage("&cFailed to leap: another container action is active")
+                logTiming(leap, "busy")
+            }
+            ContainerTaskResult.Cancelled -> logTiming(leap, "cancelled")
             is ContainerTaskResult.Failure -> {
+                logTiming(leap, "failed")
                 logger.info("[LeapManager] leap to {} failed: {} (retries={})", leap.target.name, result.message, leap.menuRetries)
                 // the leap menu sometimes doesn't open when the click lands right after another menu closed; try once more
                 if (result.message.startsWith("Timed out waiting for container") && leap.menuRetries == 0 && pendingLeap == null) {
@@ -229,6 +276,15 @@ object LeapManager : EventListener {
         previousSlot?.let(SwapManager::swapToSlot)
 
         resetActiveLeap()
+    }
+
+    private fun logTiming(leap: LeapRequest, end: String) {
+        val t = leap.timing
+        fun at(ms: Long) = if (ms < 0) "-" else "+${ms}ms"
+        logger.info(
+            "[LeapManager] leap to {} timing: started {}, used {}, menu {}, heads loaded {}, clicked {}, {}",
+            leap.target.name, at(t.started), at(t.used), at(t.menu), at(t.loaded), at(t.clicked), end
+        )
     }
 
     private fun formatName(name: String): String {
