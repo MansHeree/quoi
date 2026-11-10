@@ -1,10 +1,12 @@
 package quoi.module.impl.floor7.autoleap.impl
 
 import net.minecraft.client.player.AbstractClientPlayer
+import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
 import quoi.QuoiMod.logger
 import quoi.api.events.BossBarEvent
 import quoi.api.events.ChatEvent
 import quoi.api.events.DungeonEvent
+import quoi.api.events.PacketEvent
 import quoi.api.events.TickEvent
 import quoi.api.events.core.on
 import quoi.api.skyblock.dungeon.Dungeon
@@ -42,11 +44,12 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
     private var recoreWaiting = false
     private val s2Stack = LeapTarget(
         this, "S2 stack leap",
-        "In section 2, after your first terminal (Melody too), leap to the target to stack their terminal if the section " +
-            "isn't done yet. The section leaps carry on as normal after it.",
+        "In section 2, after your first terminal, leap to the target to stack their terminal. Doesn't leap if you had " +
+            "Melody or that terminal finished the section. The section leaps carry on as normal after it.",
         defaultClass = DungeonClass.Berserk
     ) { Floor7.inPhase(Phase.P3) }
     private var s2StackDone = false
+    private var hadMelody = false
     private var crystalCount = 0
     private var crushCount = 0
     private var p4Leaped = false
@@ -92,7 +95,16 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
             // (section 2 is the only one with 8 objectives; the stage itself can still read section 1 until its gate goes)
             if (Floor7.getStageAt() != Stage.S2 && total != "8") return@on
             s2StackDone = true
+            if (hadMelody) {
+                logger.info("[AutoLeap] S2 stack skipped: you had Melody in section 2")
+                return@on
+            }
             stackTerminal(done.toInt(), total.toInt())
+        }
+
+        // (Melody opening for you in section 2 means you stay: the completion message doesn't say which terminal it was)
+        on<PacketEvent.Received, ClientboundOpenScreenPacket> {
+            if (packet.title.string.contains("Click the button on time!") && Floor7.getStageAt() == Stage.S2) hadMelody = true
         }
 
         on<BossBarEvent.Update> {
@@ -175,5 +187,6 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
         recoreArmed = false
         recoreWaiting = false
         s2StackDone = false
+        hadMelody = false
     }
 }
