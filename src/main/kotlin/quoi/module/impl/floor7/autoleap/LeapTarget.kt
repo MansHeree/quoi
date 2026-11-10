@@ -1,7 +1,9 @@
 package quoi.module.impl.floor7.autoleap
 
 import quoi.api.skyblock.dungeon.Dungeon.allTeammatesNoSelf
+import quoi.api.skyblock.dungeon.Dungeon.dungeonTeammatesNoSelf
 import quoi.api.skyblock.dungeon.enums.DungeonClass
+import quoi.api.skyblock.dungeon.enums.DungeonPlayer
 import quoi.module.settings.Setting
 import quoi.module.settings.Setting.Companion.json
 import quoi.module.settings.SettingsDSL
@@ -15,6 +17,7 @@ class LeapTarget(
     desc: String,
     autoDesc: String? = null,
     defaultName: String = "",
+    defaultClass: DungeonClass = DungeonClass.Unknown,
     parent: SwitchComponent? = null,
     private val nameOverride: () -> String? = { null },
     val matches: () -> Boolean = { true },
@@ -24,7 +27,7 @@ class LeapTarget(
     private val label = if (parent == null) "Target" else name
     private val targetName by textInput(label, defaultName, length = 16, desc = "Target player name. Leave empty to skip.")
         .json("$prefix.Name").childOf(toggle).visibleIf { Leaps.byName }.suggests { allTeammatesNoSelf }
-    private val targetClass by selector(label, DungeonClass.Unknown, desc = "Target class. Unknown skips this target.")
+    private val targetClass by selector(label, defaultClass, desc = "Target class. Unknown skips this target.")
         .json("$prefix.Class").childOf(toggle).visibleIf { !Leaps.byName }
 
     val enabled get() = toggle.value
@@ -42,5 +45,13 @@ class LeapTarget(
             Leaps.leap(targetClass.selected)
         }
         return true
+    }
+
+    /** The living teammate [leap] would go to right now, if there is one. */
+    fun teammate(): DungeonPlayer? {
+        val name = nameOverride() ?: targetName.takeIf { Leaps.byName }
+        if (name != null) return dungeonTeammatesNoSelf.firstOrNull { !it.isDead && it.name == name }
+        val clazz = targetClass.selected.takeIf { it != DungeonClass.Unknown } ?: return null
+        return dungeonTeammatesNoSelf.firstOrNull { !it.isDead && it.clazz == clazz }
     }
 }
