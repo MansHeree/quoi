@@ -1,5 +1,6 @@
 package quoi.module
 
+import com.google.gson.JsonObject
 import quoi.annotations.AlwaysActive
 import quoi.api.commands.QuoiCommand
 import quoi.api.events.core.AreaBoundListener
@@ -80,6 +81,9 @@ abstract class Module(
 
     fun getSettingByName(name: String?): Setting<*>? =
         settings.firstOrNull { it.jsonName.equals(name, true) }
+
+    /** Saved settings under older names, turned into today's before they're read. */
+    open fun upgradeSettings(settings: JsonObject): JsonObject = settings
 
     enum class Tag(val desc: String = "") {
         NONE,

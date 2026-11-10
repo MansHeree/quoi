@@ -1,6 +1,8 @@
 package quoi.module.impl.floor7.autoleap
 
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import quoi.QuoiMod.logger
 import quoi.api.events.PartyEvent
 import quoi.api.events.WorldEvent
 import quoi.api.events.core.on
@@ -8,6 +10,7 @@ import quoi.api.skyblock.dungeon.Dungeon.dungeonTeammatesNoSelf
 import quoi.api.skyblock.dungeon.enums.DungeonClass
 import quoi.api.skyblock.location.Island
 import quoi.config.configMap
+import quoi.config.configPath
 import quoi.module.Module
 import quoi.module.impl.floor7.autoleap.impl.AutoLeap
 import quoi.module.impl.floor7.autoleap.impl.FastLeap
@@ -15,6 +18,7 @@ import quoi.module.settings.Saving
 import quoi.utils.ChatUtils.modMessage
 import quoi.utils.skyblock.player.LeapManager
 import quoi.utils.skyblock.player.container.ContainerSettings
+import java.io.File
 
 object Leaps : Module(
     "Auto Leap",
@@ -30,6 +34,7 @@ object Leaps : Module(
     private var presetName by textInput("Preset name", length = 32, desc = "Preset to save or load.", placeholder = "My preset").suggests { presets.keys.sorted() }
 
     init {
+        importOldPresets()
         +button("Save preset", desc = "Saves current settings. Overwrites presets with the same name.") { preset(save = true) }
         +button("Load preset", desc = "Loads the selected preset.") { preset(save = false) }
 
@@ -75,7 +80,7 @@ object Leaps : Module(
             }
         } else {
             val preset = presets[key] ?: return modMessage("&cAuto Leap preset &e$name &cdoesn't exist.")
-            preset.entrySet().forEach { (settingName, value) -> (getSettingByName(settingName) as? Saving)?.read(value) }
+            upgradeSettings(preset).entrySet().forEach { (settingName, value) -> (getSettingByName(settingName) as? Saving)?.read(value) }
         }
         presetName = key
         modMessage("&a${if (save) "Saved" else "Loaded"} Auto Leap preset &e$key&a.")
@@ -84,6 +89,20 @@ object Leaps : Module(
     private fun reset() {
         melodyTarget = null
         autoLeap.reset()
+    }
+
+    // (Auto Leap's settings before it was split into Fast Leap and Auto Leap, in quoi-config.json or a preset)
+    override fun upgradeSettings(settings: JsonObject): JsonObject = OldLeapSettings.convert(settings)
+
+    // Presets from before the split are in the old file under the old names: bring over the ones this file doesn't have.
+    private fun importOldPresets() {
+        val old = runCatching { JsonParser.parseString(File(configPath, "auto_leap_presets.json").readText()).asJsonObject }.getOrNull() ?: return
+        val missing = old.entrySet()
+            .filter { (name, preset) -> preset.isJsonObject && presets.keys.none { it.equals(name, ignoreCase = true) } }
+            .associate { (name, preset) -> name to OldLeapSettings.convert(preset.asJsonObject) }
+        if (missing.isEmpty()) return
+        presets.putAll(missing)
+        logger.info("[AutoLeap] brought {} preset(s) over from auto_leap_presets.json: {}", missing.size, missing.keys)
     }
 
     @Suppress("unused")
