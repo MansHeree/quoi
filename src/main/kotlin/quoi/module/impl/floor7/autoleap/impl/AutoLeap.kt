@@ -2,6 +2,7 @@ package quoi.module.impl.floor7.autoleap.impl
 
 import net.minecraft.client.player.AbstractClientPlayer
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
+import net.minecraft.world.phys.AABB
 import quoi.QuoiMod.logger
 import quoi.api.events.BossBarEvent
 import quoi.api.events.ChatEvent
@@ -37,11 +38,13 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
     private val whenBlown by switch("Only when gate blown", desc = "Also waits for the gate, or the Core entrance in section 4.").childOf(p3)
     private val recore by switch(
         "Recore",
-        desc = "Once section 4 is done, leap to whichever teammate is in the core, as soon as one gets in. " +
-            "Doesn't leap if you're in the core already. Takes over from the S4 leap."
+        desc = "Once section 4 is done, leap to whichever teammate is in the core or waiting at its door, as soon as one is. " +
+            "Doesn't leap if you're there already. Takes over from the S4 leap."
     )
     private var recoreArmed = false
     private var recoreWaiting = false
+    // (in front of the core's door on section 4's side, where people wait for it to open (54.5, 115, 50.5), and its entrance)
+    private val coreDoor = AABB(50.0, 110.0, 48.0, 59.0, 121.0, 59.0)
     private val s2Stack = LeapTarget(
         this, "S2 stack leap",
         "In section 2, after your first terminal, leap to the target to stack their terminal. Doesn't leap if you had " +
@@ -120,24 +123,24 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
             pickedUpRelic = relic.leap()
         }
 
-        // Recore: nobody is in the core until it opens, so this watches from the end of section 4 until a teammate gets in
+        // Recore: from the end of section 4 until a teammate is in the core, or at its door waiting for it to open
         on<TickEvent.End> {
             if (!recoreWaiting) return@on
             if (!recore || !Floor7.inPhase(Phase.P3)) {
                 recoreWaiting = false
                 return@on
             }
-            if (Floor7.getStageAt() == Stage.S5) {
+            if (Floor7.getStageAt() == Stage.S5 || coreDoor.contains(player.position())) {
                 recoreWaiting = false
-                logger.info("[AutoLeap] recore skipped: you are in the core already")
+                logger.info("[AutoLeap] recore skipped: you are at the core already")
                 return@on
             }
             if (Dungeon.isDead) return@on
-            val target = Dungeon.dungeonTeammatesNoSelf.firstOrNull { teammate ->
-                !teammate.isDead && (teammate.entity as? AbstractClientPlayer)?.let { Floor7.getStageAt(it) } == Stage.S5
-            } ?: return@on
+            val alive = Dungeon.dungeonTeammatesNoSelf.filter { !it.isDead }
+            val inCore = alive.firstOrNull { (it.entity as? AbstractClientPlayer)?.let { e -> Floor7.getStageAt(e) } == Stage.S5 }
+            val target = inCore ?: alive.firstOrNull { it.entity?.let { e -> coreDoor.contains(e.position()) } == true } ?: return@on
             recoreWaiting = false
-            logger.info("[AutoLeap] recore: leaping to {} in the core from {}", target.name, player.blockPosition())
+            logger.info("[AutoLeap] recore: leaping to {} {} from {}", target.name, if (inCore != null) "in the core" else "at the core door", player.blockPosition())
             Leaps.leap(target.name)
         }
 
@@ -166,7 +169,7 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
         if (!recore || recoreArmed) return
         recoreArmed = true
         recoreWaiting = true
-        logger.info("[AutoLeap] recore: waiting for a teammate in the core")
+        logger.info("[AutoLeap] recore: waiting for a teammate at the core")
     }
 
     private fun logSection(what: String, stage: Stage) = logger.info(
