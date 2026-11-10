@@ -40,12 +40,13 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
     )
     private var recoreArmed = false
     private var recoreWaiting = false
-    private val bersStack by switch(
-        "Bers stack leap",
-        desc = "In section 2, after your first terminal (Melody too), leap to the Berserker to stack his terminal if the section " +
-            "isn't done yet. The section leaps carry on as normal after it."
-    )
-    private var bersStackDone = false
+    private val s2Stack = LeapTarget(
+        this, "S2 stack leap",
+        "In section 2, after your first terminal (Melody too), leap to the target to stack their terminal if the section " +
+            "isn't done yet. The section leaps carry on as normal after it.",
+        defaultClass = DungeonClass.Berserk
+    ) { Floor7.inPhase(Phase.P3) }
+    private var s2StackDone = false
     private var crystalCount = 0
     private var crushCount = 0
     private var p4Leaped = false
@@ -83,15 +84,15 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
             }
         }
 
-        // Bers stack leap: only your first terminal in section 2 counts, whatever it was and however long it took
+        // S2 stack leap: only your first terminal in section 2 counts, whatever it was and however long it took
         on<ChatEvent.Packet> {
-            if (!bersStack || bersStackDone || !Floor7.inPhase(Phase.P3)) return@on
+            if (!s2Stack.enabled || s2StackDone || !s2Stack.matches()) return@on
             val (done, total) = Regex("^${Regex.escape(player.name.string)} (?:activated|completed) (?:a )?terminal! \\((\\d)/(\\d)\\)")
                 .find(unformatted)?.destructured ?: return@on
             // (section 2 is the only one with 8 objectives; the stage itself can still read section 1 until its gate goes)
             if (Floor7.getStageAt() != Stage.S2 && total != "8") return@on
-            bersStackDone = true
-            stackBers(done.toInt(), total.toInt())
+            s2StackDone = true
+            stackTerminal(done.toInt(), total.toInt())
         }
 
         on<BossBarEvent.Update> {
@@ -138,15 +139,15 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
         if (p3.value && Floor7.inPhaseAt(Phase.P3) && !i4Handles()) leapToSection(stage)
     }
 
-    private fun stackBers(done: Int, total: Int) {
-        if (done >= total) return logger.info("[AutoLeap] bers stack skipped: section 2 is done ({}/{})", done, total)
-        val bers = Dungeon.dungeonTeammatesNoSelf.firstOrNull { it.clazz == DungeonClass.Berserk && !it.isDead }
-            ?: return logger.info("[AutoLeap] bers stack skipped: no living Berserker besides you")
-        if (bers.entity?.let { player.distanceTo(it) < 5f } == true) {
-            return logger.info("[AutoLeap] bers stack skipped: you are next to {} already", bers.name)
+    private fun stackTerminal(done: Int, total: Int) {
+        if (done >= total) return logger.info("[AutoLeap] S2 stack skipped: section 2 is done ({}/{})", done, total)
+        val mate = s2Stack.teammate()
+            ?: return logger.info("[AutoLeap] S2 stack skipped: no living teammate matches its target")
+        if (mate.entity?.let { player.distanceTo(it) < 5f } == true) {
+            return logger.info("[AutoLeap] S2 stack skipped: you are next to {} already", mate.name)
         }
-        logger.info("[AutoLeap] bers stack: leaping to {} after your first section 2 terminal ({}/{})", bers.name, done, total)
-        Leaps.leap(bers.name)
+        logger.info("[AutoLeap] S2 stack: leaping to {} after your first section 2 terminal ({}/{})", mate.name, done, total)
+        Leaps.leap(mate.name)
     }
 
     private fun armRecore() {
@@ -173,6 +174,6 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
         pickedUpRelic = false
         recoreArmed = false
         recoreWaiting = false
-        bersStackDone = false
+        s2StackDone = false
     }
 }
