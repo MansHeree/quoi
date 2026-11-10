@@ -9,6 +9,7 @@ import quoi.api.events.TickEvent
 import quoi.api.events.core.on
 import quoi.api.skyblock.dungeon.Dungeon
 import quoi.api.skyblock.dungeon.Floor7
+import quoi.api.skyblock.dungeon.enums.DungeonClass
 import quoi.api.skyblock.dungeon.enums.Phase
 import quoi.api.skyblock.dungeon.enums.Stage
 import quoi.module.Module
@@ -39,6 +40,12 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
     )
     private var recoreArmed = false
     private var recoreWaiting = false
+    private val bersStack by switch(
+        "Bers stack leap",
+        desc = "In section 2, after your first terminal (Melody too), leap to the Berserker to stack his terminal if the section " +
+            "isn't done yet. The section leaps carry on as normal after it."
+    )
+    private var bersStackDone = false
     private var crystalCount = 0
     private var crushCount = 0
     private var p4Leaped = false
@@ -74,6 +81,17 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
                     i4.leap()
                 }
             }
+        }
+
+        // Bers stack leap: only your first terminal in section 2 counts, whatever it was and however long it took
+        on<ChatEvent.Packet> {
+            if (!bersStack || bersStackDone || !Floor7.inPhase(Phase.P3)) return@on
+            val (done, total) = Regex("^${Regex.escape(player.name.string)} (?:activated|completed) (?:a )?terminal! \\((\\d)/(\\d)\\)")
+                .find(unformatted)?.destructured ?: return@on
+            // (section 2 is the only one with 8 objectives; the stage itself can still read section 1 until its gate goes)
+            if (Floor7.getStageAt() != Stage.S2 && total != "8") return@on
+            bersStackDone = true
+            stackBers(done.toInt(), total.toInt())
         }
 
         on<BossBarEvent.Update> {
@@ -120,6 +138,17 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
         if (p3.value && Floor7.inPhaseAt(Phase.P3) && !i4Handles()) leapToSection(stage)
     }
 
+    private fun stackBers(done: Int, total: Int) {
+        if (done >= total) return logger.info("[AutoLeap] bers stack skipped: section 2 is done ({}/{})", done, total)
+        val bers = Dungeon.dungeonTeammatesNoSelf.firstOrNull { it.clazz == DungeonClass.Berserk && !it.isDead }
+            ?: return logger.info("[AutoLeap] bers stack skipped: no living Berserker besides you")
+        if (bers.entity?.let { player.distanceTo(it) < 5f } == true) {
+            return logger.info("[AutoLeap] bers stack skipped: you are next to {} already", bers.name)
+        }
+        logger.info("[AutoLeap] bers stack: leaping to {} after your first section 2 terminal ({}/{})", bers.name, done, total)
+        Leaps.leap(bers.name)
+    }
+
     private fun armRecore() {
         if (!recore || recoreArmed) return
         recoreArmed = true
@@ -144,5 +173,6 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
         pickedUpRelic = false
         recoreArmed = false
         recoreWaiting = false
+        bersStackDone = false
     }
 }
