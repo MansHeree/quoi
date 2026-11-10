@@ -80,7 +80,7 @@ object Config : EventListener {
                         }
 
                         settingsElement.isJsonObject -> {
-                            val settingObj = settingsElement.asJsonObject.entrySet()
+                            val settingObj = module.upgradeSettings(settingsElement.asJsonObject).entrySet()
                             for ((key, value) in settingObj) {
                                 val setting = module.getSettingByName(key) ?: continue
                                 if (setting is Saving) setting.read(value)
