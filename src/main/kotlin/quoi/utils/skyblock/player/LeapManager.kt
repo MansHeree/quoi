@@ -6,6 +6,7 @@ import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 import quoi.QuoiMod.logger
 import quoi.QuoiMod.mc
 import quoi.annotations.Init
+import quoi.api.ServerInfo
 import quoi.api.events.ChatEvent
 import quoi.api.events.PacketEvent
 import quoi.api.events.TickEvent
@@ -29,15 +30,15 @@ import quoi.utils.skyblock.player.container.task.*
 // TODO: redo?
 @Init
 object LeapManager : EventListener {
-    // A use Hypixel refuses (the leap still on cooldown there) opens no menu at all, so rather than one long wait the
-    // leap is used again when a menu hasn't come back within a round trip or so, up to 60 ticks in all.
-    private const val MENU_TIMEOUT_TICKS = 12
-    private const val MENU_TRIES = 5
+    private const val MENU_TIMEOUT_TICKS = 20
+    // (one more go if the menu never came: the use can get lost right after another menu closed)
+    private const val MENU_TRIES = 2
     private const val MENU_TIMEOUT_MESSAGE = "Spirit Leap menu did not open in time. Try again."
-    // (quoi counts the cooldown from the click, Hypixel from when the click reaches it: a little on top keeps them apart)
-    private const val COOLDOWN_MARGIN_TICKS = 2
+    private const val LEAP_COOLDOWN_MS = 2400.0
+    // (Hypixel gets to a use at its next tick: one on top so the next use never lands just before the cooldown is up)
+    private const val COOLDOWN_MARGIN_MS = 50L
     // a leap asked for this close to the end of the cooldown waits for it instead of failing
-    private const val COOLDOWN_QUEUE_TICKS = 20
+    private const val COOLDOWN_QUEUE_MS = 1000L
 
     private data class LeapRequest(
         val target: DungeonPlayer,
@@ -68,8 +69,16 @@ object LeapManager : EventListener {
     var lastLeap = 0L
         private set
 
-    var leapCD = 0.0
-        private set
+    // When a leap can be used again (System.currentTimeMillis). Hypixel starts the cooldown when your click on a head gets
+    // to it and teleports you then, which reaches you half a ping later, and your next use takes half a ping to get there:
+    // so from the teleport, the cooldown less your ping (and a tick on top).
+    @Volatile private var readyAt = 0L
+
+    /** Ticks until a leap can be used again. */
+    val leapCD: Double
+        get() = (readyAt - System.currentTimeMillis()).coerceAtLeast(0L) / 50.0
+
+    private fun cooldownMs() = (LEAP_COOLDOWN_MS * getMageCooldownMultiplier()).toLong()
 
     private val inProgress: Boolean
         get() = activeLeap != null
@@ -98,6 +107,7 @@ object LeapManager : EventListener {
         on<WorldEvent.Change> {
             pendingLeap = null
             teleportWatch = null
+            readyAt = 0L
             task?.cancel()
             resetActiveLeap()
         }
@@ -110,7 +120,8 @@ object LeapManager : EventListener {
         on<PacketEvent.Received, ClientboundPlayerPositionPacket> {
             val leap = teleportWatch ?: return@on
             teleportWatch = null
-            logTiming(leap, "teleported +${leap.timing.now()}ms")
+            readyAt = System.currentTimeMillis() + cooldownMs() - ServerInfo.medianPing.toLong() + COOLDOWN_MARGIN_MS
+            logTiming(leap, "teleported +${leap.timing.now()}ms, next leap in ${readyAt - System.currentTimeMillis()}ms")
         }
 
         on<TickEvent.End> {
@@ -135,10 +146,6 @@ object LeapManager : EventListener {
                 }
                 LeapStartResult.Retry -> Unit
             }
-        }
-
-        on<TickEvent.Server> {
-            if (leapCD > 0) leapCD -= 1
         }
     }
 
@@ -197,9 +204,10 @@ object LeapManager : EventListener {
 
     private fun doLeap(leap: LeapRequest, preOpened: Boolean = false): LeapStartResult {
         if (inProgress) return LeapStartResult.Retry
-        if (leapCD > 0) {
-            if (leapCD <= COOLDOWN_QUEUE_TICKS) return LeapStartResult.Retry
-            modMessage("&cFailed to leap! On cooldown: ${(leapCD / 20.0).toFixed(1)}s")
+        val cooldownLeft = readyAt - System.currentTimeMillis()
+        if (cooldownLeft > 0) {
+            if (cooldownLeft <= COOLDOWN_QUEUE_MS) return LeapStartResult.Retry
+            modMessage("&cFailed to leap! On cooldown: ${(cooldownLeft / 1000.0).toFixed(1)}s")
             return LeapStartResult.Rejected
         }
 
@@ -259,7 +267,8 @@ object LeapManager : EventListener {
         when (result) {
             ContainerTaskResult.Success -> {
                 lastLeap = System.currentTimeMillis()
-                leapCD = 48 * getMageCooldownMultiplier() + COOLDOWN_MARGIN_TICKS
+                // (until the teleport says when Hypixel started it)
+                readyAt = System.currentTimeMillis() + cooldownMs() + COOLDOWN_MARGIN_MS
                 modMessage("&aLeaping to ${formatName(leap.target)}")
                 leap.timing.clicked = leap.timing.now()
                 teleportWatch = leap
@@ -272,10 +281,10 @@ object LeapManager : EventListener {
             is ContainerTaskResult.Failure -> {
                 logTiming(leap, "failed")
                 logger.info("[LeapManager] leap to {} failed: {} (retries={})", leap.target.name, result.message, leap.menuRetries)
-                // no menu: Hypixel refused the use (still on cooldown there) or it got lost, so use it again (a newer leap
-                // asked for meanwhile goes instead)
+                // the leap menu sometimes doesn't open when the click lands right after another menu closed; try once more
                 if (result.message == MENU_TIMEOUT_MESSAGE && leap.menuRetries < MENU_TRIES - 1 && pendingLeap == null) {
                     pendingLeap = leap.copy(menuRetries = leap.menuRetries + 1)
+                    modMessage("&eLeap menu didn't open, retrying leap to ${formatName(leap.target)}")
                 } else {
                     modMessage("&cFailed to leap to ${formatName(leap.target)}&c: ${result.message}")
                 }
