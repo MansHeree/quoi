@@ -29,7 +29,15 @@ import quoi.utils.skyblock.player.container.task.*
 // TODO: redo?
 @Init
 object LeapManager : EventListener {
-    private const val MENU_TIMEOUT_TICKS = 60
+    // A use Hypixel refuses (the leap still on cooldown there) opens no menu at all, so rather than one long wait the
+    // leap is used again when a menu hasn't come back within a round trip or so, up to 60 ticks in all.
+    private const val MENU_TIMEOUT_TICKS = 12
+    private const val MENU_TRIES = 5
+    private const val MENU_TIMEOUT_MESSAGE = "Spirit Leap menu did not open in time. Try again."
+    // (quoi counts the cooldown from the click, Hypixel from when the click reaches it: a little on top keeps them apart)
+    private const val COOLDOWN_MARGIN_TICKS = 2
+    // a leap asked for this close to the end of the cooldown waits for it instead of failing
+    private const val COOLDOWN_QUEUE_TICKS = 20
 
     private data class LeapRequest(
         val target: DungeonPlayer,
@@ -190,6 +198,7 @@ object LeapManager : EventListener {
     private fun doLeap(leap: LeapRequest, preOpened: Boolean = false): LeapStartResult {
         if (inProgress) return LeapStartResult.Retry
         if (leapCD > 0) {
+            if (leapCD <= COOLDOWN_QUEUE_TICKS) return LeapStartResult.Retry
             modMessage("&cFailed to leap! On cooldown: ${(leapCD / 20.0).toFixed(1)}s")
             return LeapStartResult.Rejected
         }
@@ -227,7 +236,7 @@ object LeapManager : EventListener {
                     "Spirit Leap",
                     waitForItems = true,
                     timeout = MENU_TIMEOUT_TICKS,
-                    failureMessage = "Spirit Leap menu did not open in time. Try again.",
+                    failureMessage = MENU_TIMEOUT_MESSAGE,
                 )
                 action { leap.timing.loaded = leap.timing.now() }
             }
@@ -250,7 +259,7 @@ object LeapManager : EventListener {
         when (result) {
             ContainerTaskResult.Success -> {
                 lastLeap = System.currentTimeMillis()
-                leapCD = 48 * getMageCooldownMultiplier()
+                leapCD = 48 * getMageCooldownMultiplier() + COOLDOWN_MARGIN_TICKS
                 modMessage("&aLeaping to ${formatName(leap.target)}")
                 leap.timing.clicked = leap.timing.now()
                 teleportWatch = leap
@@ -263,10 +272,10 @@ object LeapManager : EventListener {
             is ContainerTaskResult.Failure -> {
                 logTiming(leap, "failed")
                 logger.info("[LeapManager] leap to {} failed: {} (retries={})", leap.target.name, result.message, leap.menuRetries)
-                // the leap menu sometimes doesn't open when the click lands right after another menu closed; try once more
-                if (result.message.startsWith("Timed out waiting for container") && leap.menuRetries == 0 && pendingLeap == null) {
-                    pendingLeap = leap.copy(menuRetries = 1)
-                    modMessage("&eLeap menu didn't open, retrying leap to ${formatName(leap.target)}")
+                // no menu: Hypixel refused the use (still on cooldown there) or it got lost, so use it again (a newer leap
+                // asked for meanwhile goes instead)
+                if (result.message == MENU_TIMEOUT_MESSAGE && leap.menuRetries < MENU_TRIES - 1 && pendingLeap == null) {
+                    pendingLeap = leap.copy(menuRetries = leap.menuRetries + 1)
                 } else {
                     modMessage("&cFailed to leap to ${formatName(leap.target)}&c: ${result.message}")
                 }
