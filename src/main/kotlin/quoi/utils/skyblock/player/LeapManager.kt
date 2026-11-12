@@ -63,6 +63,9 @@ object LeapManager : EventListener {
     // (a leap whose target was clicked, until its teleport comes in)
     @Volatile private var teleportWatch: LeapRequest? = null
     private var pendingLeap: LeapRequest? = null
+    // (the slot the running leap swaps back to; one that takes over from another, or a retry, swaps back to its slot)
+    private var activeBackTo: Int? = null
+    private var carriedSlot: Int? = null
     private var task: ContainerTask? = null
     private var useInputSuppressed = false
 
@@ -107,6 +110,7 @@ object LeapManager : EventListener {
         on<WorldEvent.Change> {
             pendingLeap = null
             teleportWatch = null
+            carriedSlot = null
             readyAt = 0L
             task?.cancel()
             resetActiveLeap()
@@ -181,6 +185,15 @@ object LeapManager : EventListener {
     ) {
         teammate ?: return modMessage("&cFailed to leap! $formattedTarget &cnot found")
 
+        // A leap whose menu isn't coming (Hypixel ignored the use, still on cooldown there say) gives way to this one;
+        // otherwise every click would just queue behind it until it timed out.
+        activeLeap?.takeIf { it.menuOverdue() }?.let { stuck ->
+            logTiming(stuck, "no menu ${stuck.timing.now() - stuck.timing.used}ms after the use, a new leap takes over")
+            carriedSlot = activeBackTo
+            task?.cancel()
+            resetActiveLeap()
+        }
+
         val request = LeapRequest(teammate, settings, swapBack)
         val openLeapMenu = (mc.screen as? AbstractContainerScreen<*>)?.takeIf { it.title.string == "Spirit Leap" }
 
@@ -225,8 +238,11 @@ object LeapManager : EventListener {
             suppressUseInput()
             selectedSlot.takeIf { leap.swapBack && !swap.already }
         } else null
+        val backTo = previousSlot ?: carriedSlot
+        carriedSlot = null
 
         activeLeap = leap
+        activeBackTo = backTo
         leap.timing.started = leap.timing.now()
         val newTask = containerTask(
             name = "Leap to ${leap.target.name}",
@@ -253,7 +269,7 @@ object LeapManager : EventListener {
                 failureMessage = "target not found in leap menu",
             )
 
-            onFinished { result -> finishLeap(leap, result, previousSlot) }
+            onFinished { result -> finishLeap(leap, result, backTo) }
         }
 
         task = newTask
@@ -264,6 +280,7 @@ object LeapManager : EventListener {
     private fun finishLeap(leap: LeapRequest, result: ContainerTaskResult, previousSlot: Int?) {
         if (activeLeap !== leap) return
 
+        var retrying = false
         when (result) {
             ContainerTaskResult.Success -> {
                 lastLeap = System.currentTimeMillis()
@@ -284,6 +301,7 @@ object LeapManager : EventListener {
                 // the leap menu sometimes doesn't open when the click lands right after another menu closed; try once more
                 if (result.message == MENU_TIMEOUT_MESSAGE && leap.menuRetries < MENU_TRIES - 1 && pendingLeap == null) {
                     pendingLeap = leap.copy(menuRetries = leap.menuRetries + 1)
+                    retrying = true
                     modMessage("&eLeap menu didn't open, retrying leap to ${formatName(leap.target)}")
                 } else {
                     modMessage("&cFailed to leap to ${formatName(leap.target)}&c: ${result.message}")
@@ -291,9 +309,16 @@ object LeapManager : EventListener {
             }
         }
 
-        previousSlot?.let(SwapManager::swapToSlot)
+        if (retrying) carriedSlot = previousSlot
+        else previousSlot?.let(SwapManager::swapToSlot)
 
         resetActiveLeap()
+    }
+
+    // (a menu comes back within a round trip and a server tick; well past that, it isn't coming)
+    private fun LeapRequest.menuOverdue(): Boolean {
+        val t = timing
+        return t.used >= 0 && t.menu < 0 && t.now() - t.used > (ServerInfo.medianPing * 2).toLong().coerceAtLeast(300L)
     }
 
     private fun logTiming(leap: LeapRequest, end: String) {
@@ -314,6 +339,7 @@ object LeapManager : EventListener {
 
     private fun resetActiveLeap() {
         activeLeap = null
+        activeBackTo = null
         task = null
         restoreUseInput()
     }
