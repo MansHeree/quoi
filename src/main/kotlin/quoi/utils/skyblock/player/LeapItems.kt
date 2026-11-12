@@ -13,16 +13,6 @@ enum class LeapItem(val id: String, val label: String, val cooldownMs: Long) {
     }
 }
 
-/** How long after a leap's click another leap to the same player only repeats it: you're there, or about to be. */
-const val REPEAT_LEAP_MS = 2000L
-
-/**
- * A leap to [target] within [REPEAT_LEAP_MS] of the click of one to the same player ([lastTarget], clicked at
- * [lastClickAt]): a double click, or Auto and Fast Leap at once. Going again would only put the other leap on cooldown.
- */
-fun isRepeatLeap(target: String, lastTarget: String?, lastClickAt: Long, now: Long): Boolean =
-    lastTarget != null && target == lastTarget && now - lastClickAt in 0 until REPEAT_LEAP_MS
-
 sealed interface LeapPick {
     data class Use(val item: LeapItem) : LeapPick
     /** Every leap you have is cooling down; [item] is ready soonest, in [ms]. */

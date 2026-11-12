@@ -80,8 +80,6 @@ object LeapManager : EventListener {
 
     var lastLeap = 0L
         private set
-    // (who that last leap went to)
-    private var lastLeapTarget: String? = null
 
     // When each leap can be used again (System.currentTimeMillis); Spirit Leap and Infinileap cool down separately.
     // Hypixel starts the cooldown when your click on a head gets to it and teleports you then, which reaches you half a
@@ -151,7 +149,6 @@ object LeapManager : EventListener {
             teleportWatch = null
             carriedSlot = null
             readyAt.clear()
-            lastLeapTarget = null
             menuContainerId = -1
             menuLeap = null
             ownLeap = null
@@ -264,13 +261,6 @@ object LeapManager : EventListener {
             resetActiveLeap()
         }
 
-        // A second leap to whoever you're leaping to or just leapt to (a double click, Auto and Fast Leap at once) only
-        // repeats it: you're there or about to be, and going again would put the other leap on cooldown for nothing.
-        if (activeLeap?.target?.name == teammate.name || isRepeatLeap(teammate.name, lastLeapTarget, lastLeap, System.currentTimeMillis())) {
-            logger.info("[LeapManager] leap to {} dropped: already leaping or just leapt there", teammate.name)
-            return
-        }
-
         val request = LeapRequest(teammate, settings, swapBack, avoid = avoid)
         val openLeapMenu = (mc.gui.screen() as? AbstractContainerScreen<*>)?.takeIf { it.title.string == "Spirit Leap" }
 
@@ -294,11 +284,6 @@ object LeapManager : EventListener {
 
     private fun doLeap(leap: LeapRequest, preOpened: Boolean = false): LeapStartResult {
         if (inProgress) return LeapStartResult.Retry
-        // (one that queued behind a leap to the same player: that leap got you there)
-        if (!preOpened && isRepeatLeap(leap.target.name, lastLeapTarget, lastLeap, System.currentTimeMillis())) {
-            logger.info("[LeapManager] queued leap to {} dropped: you just leapt there", leap.target.name)
-            return LeapStartResult.Rejected
-        }
 
         val item: LeapItem?
         val previousSlot = if (!preOpened) {
@@ -381,7 +366,6 @@ object LeapManager : EventListener {
         when (result) {
             ContainerTaskResult.Success -> {
                 lastLeap = System.currentTimeMillis()
-                lastLeapTarget = leap.target.name
                 // (until the teleport says when Hypixel started it)
                 leap.item?.let { startCooldown(it, fromTeleport = false) }
                 modMessage("&aLeaping to ${formatName(leap.target)}")
