@@ -3,6 +3,7 @@ package quoi.utils.skyblock.player
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
+import net.minecraft.network.protocol.game.ServerboundContainerClickPacket
 import quoi.QuoiMod.logger
 import quoi.QuoiMod.mc
 import quoi.annotations.Init
@@ -22,10 +23,12 @@ import quoi.api.skyblock.dungeon.enums.DungeonClass
 import quoi.api.skyblock.dungeon.enums.DungeonPlayer
 import quoi.utils.ChatUtils.modMessage
 import quoi.utils.StringUtils.toFixed
+import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.player.container.CONTAINER_MENU
 import quoi.utils.skyblock.player.container.ContainerUtils
 import quoi.utils.skyblock.player.container.IContainerSettings
 import quoi.utils.skyblock.player.container.task.*
+import java.util.concurrent.ConcurrentHashMap
 
 // TODO: redo?
 @Init
@@ -34,11 +37,12 @@ object LeapManager : EventListener {
     // (one more go if the menu never came: the use can get lost right after another menu closed)
     private const val MENU_TRIES = 2
     private const val MENU_TIMEOUT_MESSAGE = "Spirit Leap menu did not open in time. Try again."
-    private const val LEAP_COOLDOWN_MS = 2400.0
     // (Hypixel gets to a use at its next tick: one on top so the next use never lands just before the cooldown is up)
     private const val COOLDOWN_MARGIN_MS = 50L
     // a leap asked for this close to the end of the cooldown waits for it instead of failing
     private const val COOLDOWN_QUEUE_MS = 1000L
+    // (a head you clicked in a leap menu quoi didn't open: a teleport within this long after is that leap)
+    private const val OWN_LEAP_WINDOW_MS = 2000L
 
     private data class LeapRequest(
         val target: DungeonPlayer,
@@ -46,7 +50,12 @@ object LeapManager : EventListener {
         val swapBack: Boolean,
         val menuRetries: Int = 0,
         val timing: LeapTiming = LeapTiming(),
-    )
+        // (the leap whose menu just didn't come: the other one goes first if it's ready)
+        val avoid: LeapItem? = null,
+    ) {
+        /** The leap item this one was made with. */
+        @Volatile var item: LeapItem? = null
+    }
 
     /** When each step of a leap happened, in ms after it was asked for (a retry keeps the first ask's). */
     private class LeapTiming {
@@ -72,16 +81,44 @@ object LeapManager : EventListener {
     var lastLeap = 0L
         private set
 
-    // When a leap can be used again (System.currentTimeMillis). Hypixel starts the cooldown when your click on a head gets
-    // to it and teleports you then, which reaches you half a ping later, and your next use takes half a ping to get there:
-    // so from the teleport, the cooldown less your ping (and a tick on top).
-    @Volatile private var readyAt = 0L
+    // When each leap can be used again (System.currentTimeMillis); Spirit Leap and Infinileap cool down separately.
+    // Hypixel starts the cooldown when your click on a head gets to it and teleports you then, which reaches you half a
+    // ping later, and your next use takes half a ping to get there: so from the teleport, the cooldown less your ping (and
+    // a tick on top).
+    private val readyAt = ConcurrentHashMap<LeapItem, Long>()
 
-    /** Ticks until a leap can be used again. */
+    // (the leap menu open now and the leap in your hand that opened it; a head clicked in it by you, until its teleport)
+    @Volatile private var menuContainerId = -1
+    @Volatile private var menuLeap: LeapItem? = null
+    @Volatile private var ownLeap: Pair<LeapItem, Long>? = null
+
+    /** Ticks until a leap in your hotbar can be used again (the sooner of the two). */
     val leapCD: Double
-        get() = (readyAt - System.currentTimeMillis()).coerceAtLeast(0L) / 50.0
+        get() {
+            val have = leapsInHotbar().ifEmpty { LeapItem.entries.toSet() }
+            return have.minOf { readyIn(it) }.coerceAtLeast(0L) / 50.0
+        }
 
-    private fun cooldownMs() = (LEAP_COOLDOWN_MS * getMageCooldownMultiplier()).toLong()
+    private fun readyIn(item: LeapItem) = (readyAt[item] ?: 0L) - System.currentTimeMillis()
+
+    private fun cooldownMs(item: LeapItem) = (item.cooldownMs * getMageCooldownMultiplier()).toLong()
+
+    private fun startCooldown(item: LeapItem, fromTeleport: Boolean) {
+        val ping = if (fromTeleport) ServerInfo.medianPing.toLong() else 0L
+        readyAt[item] = System.currentTimeMillis() + cooldownMs(item) - ping + COOLDOWN_MARGIN_MS
+    }
+
+    private fun leapsInHotbar(): Set<LeapItem> {
+        val inventory = mc.player?.inventory ?: return emptySet()
+        return (0..8).mapNotNullTo(mutableSetOf()) { LeapItem.of(inventory.getItem(it).skyblockId) }
+    }
+
+    /** The leap to use now: a ready one (Infinileap first), else the one ready soonest; null with none in the hotbar. */
+    fun bestLeap(): LeapItem? = when (val pick = pickLeap(leapsInHotbar(), ::readyIn)) {
+        is LeapPick.Use -> pick.item
+        is LeapPick.Wait -> pick.item
+        LeapPick.NoneInHotbar -> null
+    }
 
     private val inProgress: Boolean
         get() = activeLeap != null
@@ -111,21 +148,49 @@ object LeapManager : EventListener {
             pendingLeap = null
             teleportWatch = null
             carriedSlot = null
-            readyAt = 0L
+            readyAt.clear()
+            menuContainerId = -1
+            menuLeap = null
+            ownLeap = null
             task?.cancel()
             resetActiveLeap()
         }
 
         on<PacketEvent.Received, ClientboundOpenScreenPacket> {
-            val timing = activeLeap?.timing ?: return@on
-            if (timing.menu < 0 && packet.title.string.contains("Spirit Leap")) timing.menu = timing.now()
+            if (!packet.title.string.contains("Spirit Leap")) {
+                menuContainerId = -1
+                menuLeap = null
+                return@on
+            }
+            activeLeap?.timing?.let { if (it.menu < 0) it.menu = it.now() }
+            // (the leap in your hand opened it)
+            menuContainerId = packet.containerId
+            menuLeap = LeapItem.of(mc.player?.mainHandItem?.skyblockId)
+        }
+
+        // A head you clicked yourself in a leap menu (one quoi didn't open, an Auto P3 leap ring's say): that leap's
+        // cooldown starts with the teleport that follows, like quoi's own.
+        on<PacketEvent.Sent, ServerboundContainerClickPacket> {
+            if (activeLeap != null || packet.containerId() != menuContainerId) return@on
+            val item = menuLeap ?: return@on
+            ownLeap = item to System.currentTimeMillis()
         }
 
         on<PacketEvent.Received, ClientboundPlayerPositionPacket> {
-            val leap = teleportWatch ?: return@on
-            teleportWatch = null
-            readyAt = System.currentTimeMillis() + cooldownMs() - ServerInfo.medianPing.toLong() + COOLDOWN_MARGIN_MS
-            logTiming(leap, "teleported +${leap.timing.now()}ms, next leap in ${readyAt - System.currentTimeMillis()}ms")
+            val leap = teleportWatch
+            if (leap != null) {
+                teleportWatch = null
+                ownLeap = null
+                val item = leap.item
+                if (item != null) startCooldown(item, fromTeleport = true)
+                logTiming(leap, "teleported +${leap.timing.now()}ms" + (item?.let { ", next ${it.label} in ${readyIn(it)}ms" } ?: ""))
+                return@on
+            }
+            val (item, clickedAt) = ownLeap ?: return@on
+            ownLeap = null
+            if (System.currentTimeMillis() - clickedAt > OWN_LEAP_WINDOW_MS) return@on
+            startCooldown(item, fromTeleport = true)
+            logger.info("[LeapManager] you leapt with {} yourself, next one in {}ms", item.label, readyIn(item))
         }
 
         on<TickEvent.End> {
@@ -186,15 +251,17 @@ object LeapManager : EventListener {
         teammate ?: return modMessage("&cFailed to leap! $formattedTarget &cnot found")
 
         // A leap whose menu isn't coming (Hypixel ignored the use, still on cooldown there say) gives way to this one;
-        // otherwise every click would just queue behind it until it timed out.
+        // otherwise every click would just queue behind it until it timed out. The other leap goes first if it's ready.
+        var avoid: LeapItem? = null
         activeLeap?.takeIf { it.menuOverdue() }?.let { stuck ->
             logTiming(stuck, "no menu ${stuck.timing.now() - stuck.timing.used}ms after the use, a new leap takes over")
             carriedSlot = activeBackTo
+            avoid = stuck.item
             task?.cancel()
             resetActiveLeap()
         }
 
-        val request = LeapRequest(teammate, settings, swapBack)
+        val request = LeapRequest(teammate, settings, swapBack, avoid = avoid)
         val openLeapMenu = (mc.gui.screen() as? AbstractContainerScreen<*>)?.takeIf { it.title.string == "Spirit Leap" }
 
         if (!inProgress && pendingLeap == null && openLeapMenu != null && ContainerManager.activeTask == null) {
@@ -217,19 +284,27 @@ object LeapManager : EventListener {
 
     private fun doLeap(leap: LeapRequest, preOpened: Boolean = false): LeapStartResult {
         if (inProgress) return LeapStartResult.Retry
-        val cooldownLeft = readyAt - System.currentTimeMillis()
-        if (cooldownLeft > 0) {
-            if (cooldownLeft <= COOLDOWN_QUEUE_MS) return LeapStartResult.Retry
-            modMessage("&cFailed to leap! On cooldown: ${(cooldownLeft / 1000.0).toFixed(1)}s")
-            return LeapStartResult.Rejected
-        }
 
+        val item: LeapItem?
         val previousSlot = if (!preOpened) {
+            // a leap that's ready; with both cooling down, wait for the sooner one if it's close
+            item = when (val pick = pickLeap(leapsInHotbar(), ::readyIn, leap.avoid)) {
+                is LeapPick.Use -> pick.item
+                is LeapPick.Wait -> {
+                    if (pick.ms <= COOLDOWN_QUEUE_MS) return LeapStartResult.Retry
+                    modMessage("&cFailed to leap! On cooldown: ${(pick.ms / 1000.0).toFixed(1)}s")
+                    return LeapStartResult.Rejected
+                }
+                LeapPick.NoneInHotbar -> {
+                    modMessage("&cFailed to leap! No Spirit Leap or Infinileap in your hotbar")
+                    return LeapStartResult.Rejected
+                }
+            }
             val selectedSlot = mc.player?.inventory?.selectedSlot ?: run {
                 modMessage("&cFailed to leap: player unavailable")
                 return LeapStartResult.Rejected
             }
-            val swap = SwapManager.swapById("INFINITE_SPIRIT_LEAP", "SPIRIT_LEAP")
+            val swap = SwapManager.swapById(item.id)
             if (swap == SwapResult.TOO_FAST) return LeapStartResult.Retry
             if (!swap.success) {
                 if (swap != SwapResult.NOT_FOUND) modMessage("&cFailed swapping to leap: ${swap.name}")
@@ -237,7 +312,13 @@ object LeapManager : EventListener {
             }
             suppressUseInput()
             selectedSlot.takeIf { leap.swapBack && !swap.already }
-        } else null
+        } else {
+            // (the menu's already open, so the server took the use: the leap in your hand opened it)
+            item = LeapItem.of(mc.player?.mainHandItem?.skyblockId) ?: menuLeap
+            null
+        }
+        leap.item = item
+        val leapId = item?.id
         val backTo = previousSlot ?: carriedSlot
         carriedSlot = null
 
@@ -251,7 +332,7 @@ object LeapManager : EventListener {
         ) {
             if (!preOpened) {
                 check("could not select a Spirit Leap before use. Try again.") {
-                    SwapManager.swapById("INFINITE_SPIRIT_LEAP", "SPIRIT_LEAP").success
+                    leapId != null && SwapManager.swapById(leapId).success
                 }
                 action {
                     PlayerUtils.interact()
@@ -286,7 +367,7 @@ object LeapManager : EventListener {
             ContainerTaskResult.Success -> {
                 lastLeap = System.currentTimeMillis()
                 // (until the teleport says when Hypixel started it)
-                readyAt = System.currentTimeMillis() + cooldownMs() + COOLDOWN_MARGIN_MS
+                leap.item?.let { startCooldown(it, fromTeleport = false) }
                 modMessage("&aLeaping to ${formatName(leap.target)}")
                 leap.timing.clicked = leap.timing.now()
                 teleportWatch = leap
@@ -299,9 +380,10 @@ object LeapManager : EventListener {
             is ContainerTaskResult.Failure -> {
                 logTiming(leap, "failed")
                 logger.info("[LeapManager] leap to {} failed: {} (retries={})", leap.target.name, result.message, leap.menuRetries)
-                // the leap menu sometimes doesn't open when the click lands right after another menu closed; try once more
+                // the leap menu sometimes doesn't open when the click lands right after another menu closed; try once more,
+                // with the other leap if it's ready (the server may still have this one cooling down)
                 if (result.message == MENU_TIMEOUT_MESSAGE && leap.menuRetries < MENU_TRIES - 1 && pendingLeap == null) {
-                    pendingLeap = leap.copy(menuRetries = leap.menuRetries + 1)
+                    pendingLeap = leap.copy(menuRetries = leap.menuRetries + 1, avoid = leap.item)
                     retrying = true
                     modMessage("&eLeap menu didn't open, retrying leap to ${formatName(leap.target)}")
                 } else {
