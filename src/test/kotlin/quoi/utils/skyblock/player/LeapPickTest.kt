@@ -55,6 +55,19 @@ class LeapPickTest {
     }
 
     @Test
+    fun `a second leap to the same player right after is a repeat`() {
+        assertEquals(true, isRepeatLeap("theft4", "theft4", lastClickAt = 10_000, now = 10_300))
+        assertEquals(true, isRepeatLeap("theft4", "theft4", lastClickAt = 10_000, now = 11_999))
+    }
+
+    @Test
+    fun `not a repeat once the window is over, for someone else, or with no leap yet`() {
+        assertEquals(false, isRepeatLeap("theft4", "theft4", lastClickAt = 10_000, now = 12_000))
+        assertEquals(false, isRepeatLeap("PoopSniffa22", "theft4", lastClickAt = 10_000, now = 10_300))
+        assertEquals(false, isRepeatLeap("theft4", null, lastClickAt = 0, now = 10_300))
+    }
+
+    @Test
     fun `cooldowns`() {
         assertEquals(2000L, LeapItem.INFINILEAP.cooldownMs)
         assertEquals(5000L, LeapItem.SPIRIT_LEAP.cooldownMs)
