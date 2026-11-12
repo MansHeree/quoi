@@ -141,7 +141,7 @@ object LeapManager : EventListener {
 
         on<TickEvent.Start>(Priority.LOWEST) {
             val pending = pendingLeap ?: return@on
-            if (mc.screen != null || ContainerUtils.containerId != 0 || ContainerManager.activeTask != null) return@on
+            if (mc.gui.screen() != null || ContainerUtils.containerId != 0 || ContainerManager.activeTask != null) return@on
 
             when (doLeap(pending)) {
                 LeapStartResult.Started,
@@ -195,11 +195,11 @@ object LeapManager : EventListener {
         }
 
         val request = LeapRequest(teammate, settings, swapBack)
-        val openLeapMenu = (mc.screen as? AbstractContainerScreen<*>)?.takeIf { it.title.string == "Spirit Leap" }
+        val openLeapMenu = (mc.gui.screen() as? AbstractContainerScreen<*>)?.takeIf { it.title.string == "Spirit Leap" }
 
         if (!inProgress && pendingLeap == null && openLeapMenu != null && ContainerManager.activeTask == null) {
             doLeap(request, preOpened = true)
-        } else if (mc.screen != null || ContainerUtils.containerId != 0 || ContainerManager.activeTask != null) {
+        } else if (mc.gui.screen() != null || ContainerUtils.containerId != 0 || ContainerManager.activeTask != null) {
             queueLeap(request)
         } else if (doLeap(request) == LeapStartResult.Retry) {
             queueLeap(request)
@@ -210,7 +210,7 @@ object LeapManager : EventListener {
         val alreadyQueued = pendingLeap?.target?.name == request.target.name
         pendingLeap = request
         logger.info("[LeapManager] leap to {} queued (screen={}, container={}, task={})",
-            request.target.name, mc.screen?.javaClass?.simpleName, ContainerUtils.containerId, ContainerManager.activeTask?.name)
+            request.target.name, mc.gui.screen()?.javaClass?.simpleName, ContainerUtils.containerId, ContainerManager.activeTask?.name)
         if (alreadyQueued) return
         modMessage("&eQueued leap to ${formatName(request.target)}")
     }
@@ -247,6 +247,7 @@ object LeapManager : EventListener {
         val newTask = containerTask(
             name = "Leap to ${leap.target.name}",
             settings = leap.settings,
+            reportErrors = false,
         ) {
             if (!preOpened) {
                 check("could not select a Spirit Leap before use. Try again.") {

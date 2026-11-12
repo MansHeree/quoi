@@ -44,7 +44,7 @@ object SecretTriggerbot : ToggleableGroup(
         }
 
         on<TickEvent.End> {
-            if (mc.screen != null) return@on
+            if (mc.gui.screen() != null) return@on
             // boss routes click their own levers; a stray triggerbot click would desync them
             if (quoi.module.impl.dungeon.recorder.Recorders.busy) {
                 tBotTicker = null

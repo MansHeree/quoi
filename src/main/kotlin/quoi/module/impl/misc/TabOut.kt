@@ -16,7 +16,7 @@ object TabOut : Module(
     private val lockMessage by switch("Lock message", true)
     private val lockOnJoin by switch("Free mouse on join", false, "Starts with the mouse freed whenever you join a world or server.")
     private val lockKey by keybind("Toggle mouse lock", Keybinds.KEY_U, "Frees the cursor like tabbing out; the camera ignores the mouse until pressed again.").onPress {
-        if (mc.screen != null || !enabled) return@onPress
+        if (mc.gui.screen() != null || !enabled) return@onPress
         setLocked(!mouseLocked)
     }
 
@@ -35,25 +35,25 @@ object TabOut : Module(
             } else restorePause()
 
             // Closing a screen re-grabs the mouse; keep it free while locked.
-            if (mouseLocked && mc.screen == null && mc.mouseHandler.isMouseGrabbed) mc.mouseHandler.releaseMouse()
+            if (mouseLocked && mc.gui.screen() == null && mc.mouseHandler.isMouseGrabbed) mc.mouseHandler.releaseMouse()
         }
 
         on<quoi.api.events.WorldEvent.Change> { if (enabled && lockOnJoin && !mouseLocked) setLocked(true) }
 
         on<MouseEvent.Move>(Priority.HIGHEST) {
-            if (mouseLocked && mc.screen == null) cancel()
+            if (mouseLocked && mc.gui.screen() == null) cancel()
         }
 
         // A click in the window would grab the mouse again (and attack/use); swallow it while locked.
         on<MouseEvent.Click>(Priority.HIGHEST) {
-            if (mouseLocked && mc.screen == null) cancel()
+            if (mouseLocked && mc.gui.screen() == null) cancel()
         }
     }
 
     fun setLocked(locked: Boolean) {
         mouseLocked = locked
         if (locked) mc.mouseHandler.releaseMouse()
-        else if (mc.screen == null && mc.isWindowActive) mc.mouseHandler.grabMouse()
+        else if (mc.gui.screen() == null && mc.isWindowActive) mc.mouseHandler.grabMouse()
         if (lockMessage) modMessage(if (locked) "Mouse &cfreed&r: camera ignores the mouse. Press the key again to take it back." else "Mouse &acaptured&r.")
     }
 

@@ -78,11 +78,11 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
     private val sneakEye get() = RsaEther.SNEAK_EYE_HEIGHT
     private val diagnostics by switch("Diagnostic logging", true)
     private val targetHighlights by switch("Highlight mining targets", true)
-    private val editorKey by keybind("Open route editor").onPress { if (mc.screen == null) openEditor() }
-    private val addActionKey by keybind("Add selected editor action", desc="Adds the editor's chosen action at your feet, or appends it when Append mode is on.").onPress { if (mc.screen == null) editorAdd(editorAction,editorAppend) }
-    private val blockKey by keybind("Toggle mining target", Keybinds.KEY_SEMICOLON, "Look at a block to add/remove it from the selected mining group.").onPress { if (mc.screen == null) editorBlock("look") }
-    private val selectKey by keybind("Select nearest route node").onPress { if (mc.screen == null) selectNode("nearest") }
-    private val continueKey by keybind("Continue waiting route action").onPress { if (mc.screen == null) triggerAction() }
+    private val editorKey by keybind("Open route editor").onPress { if (mc.gui.screen() == null) openEditor() }
+    private val addActionKey by keybind("Add selected editor action", desc="Adds the editor's chosen action at your feet, or appends it when Append mode is on.").onPress { if (mc.gui.screen() == null) editorAdd(editorAction,editorAppend) }
+    private val blockKey by keybind("Toggle mining target", Keybinds.KEY_SEMICOLON, "Look at a block to add/remove it from the selected mining group.").onPress { if (mc.gui.screen() == null) editorBlock("look") }
+    private val selectKey by keybind("Select nearest route node").onPress { if (mc.gui.screen() == null) selectNode("nearest") }
+    private val continueKey by keybind("Continue waiting route action").onPress { if (mc.gui.screen() == null) triggerAction() }
     private val stopKey by keybind("Pause route").onPress { paused = true; releaseMining(); releaseUse(); Recorders.pause() }
     private val resumeKey by keybind("Resume route").onPress { resume() }
     private val file = File(configPath, "legit_routes.json")
@@ -251,7 +251,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
         }
         cmd.register()
         on<MouseEvent.Click> {
-            if (state && button == 1 && mc.screen == null && activeRing?.awaitClick == true && !paused) { clicked = true; cancel() }
+            if (state && button == 1 && mc.gui.screen() == null && activeRing?.awaitClick == true && !paused) { clicked = true; cancel() }
         }
         on<DungeonEvent.Secret.Interact> { if (activeRing != null && secretBlocks.add(blockPos)) secrets++ }
         on<DungeonEvent.Secret.Item> { if (activeRing != null) secrets++ }
@@ -293,24 +293,24 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
             if (mc.player == null || Dungeon.isDead || context() == null) { stop("context unavailable"); return@on }
             if (activeRing != null && context() != activeContext) { stop("room or boss phase changed"); return@on }
             if (resumeArmed) {
-                if (mc.screen != null || !mc.isWindowActive || !controlsReleased()) return@on
+                if (mc.gui.screen() != null || !mc.isWindowActive || !controlsReleased()) return@on
                 resumeArmed = false; paused = false
             }
             pendingTest?.let { name ->
-                if (mc.screen != null || !mc.isWindowActive || !controlsReleased()) return@on
+                if (mc.gui.screen() != null || !mc.isWindowActive || !controlsReleased()) return@on
                 pendingTest = null
                 val node = roomRings().firstOrNull { context() == pendingTestContext && selectedRoute() == pendingTestRoute && it.name == name }
                 if (node == null) { stop("test node no longer in this room route"); return@on }
                 start(node)
             }
-            if (!mc.isWindowActive || (mc.screen != null && activeRing?.action != "terminal")) {
+            if (!mc.isWindowActive || (mc.gui.screen() != null && activeRing?.action != "terminal")) {
                 if (activeRing != null) paused = true
                 releaseMining(); releaseUse(); return@on
             }
             if (paused) { releaseMining(); releaseUse(); return@on }
             val current = activeRing
             if (current?.action == "terminal") { tickAction(current); return@on }
-            if (mc.screen != null || recorderBlocks) return@on
+            if (mc.gui.screen() != null || recorderBlocks) return@on
             val p = local(player.position())
             val pr = rsaLocal(player.position())
             val children = roomRings().mapNotNull { it.next }.toSet()
@@ -354,7 +354,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
             val ring = activeRing ?: return@on
             if (ring.action == "kill" && killTarget == null) return@on
             if (ring.action in setOf("terminal", "stop")) return@on
-            if (paused || resumeArmed || mc.screen != null || !mc.isWindowActive || context() != activeContext) return@on
+            if (paused || resumeArmed || mc.gui.screen() != null || !mc.isWindowActive || context() != activeContext) return@on
             if (ring.action != "walk" && ready && atSavedAim(ring)) return@on
             val (yaw,pitch) = aim(ring)
             if (!natural) { player.rotate(yaw,pitch); ready = true; return@on }
@@ -371,9 +371,9 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
         on<KeyEvent.Input>(Priority.LOWEST) {
             // Between an etherwarp and the next ring, stay crouched: letting go and crouching again (double crouch)
             // makes the camera bob and the next aim check run mid-crouch.
-            if (activeRing == null && ticks < holdSneakUntil && !paused && mc.screen == null && !recorderMode && !recorderBlocks) { input.shift = true; return@on }
+            if (activeRing == null && ticks < holdSneakUntil && !paused && mc.gui.screen() == null && !recorderMode && !recorderBlocks) { input.shift = true; return@on }
             if (activeRing == null || recorderMode || recorderBlocks) return@on
-            if (mc.screen != null || !mc.isWindowActive) { input = MutableInput(); return@on }
+            if (mc.gui.screen() != null || !mc.isWindowActive) { input = MutableInput(); return@on }
             if (paused || resumeArmed) return@on
             val ring = activeRing
             val nearTarget = ring?.action == "walk" && world(Vec3(ring.tx,ring.ty,ring.tz)).distanceTo(player.position()) < 1.5
@@ -631,9 +631,9 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
             if (!ready) releaseUse()
         }
         if (ring.action == "terminal") {
-            val terminal = mc.screen?.title?.string?.let { title -> Dungeon.terminalTitles.any { title.contains(it) } } == true
+            val terminal = mc.gui.screen()?.title?.string?.let { title -> Dungeon.terminalTitles.any { title.contains(it) } } == true
             if (terminal) terminalSeen = true
-            else if (terminalSeen && mc.screen == null) finishAction("terminal closed")
+            else if (terminalSeen && mc.gui.screen() == null) finishAction("terminal closed")
             return
         }
         if (ring.action == "stop") { stop("stop ring"); return }
@@ -789,7 +789,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
     fun updateMiningInput() {
         var ring = activeRing
         if (!enabled || recorderMode || editing || ring?.action != "mine" || paused || resumeArmed ||
-            recorderBlocks || mc.player == null || mc.screen != null || !mc.isWindowActive || context() != activeContext) {
+            recorderBlocks || mc.player == null || mc.gui.screen() != null || !mc.isWindowActive || context() != activeContext) {
             releaseMining()
             return
         }
@@ -926,7 +926,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
         }
     }
     private fun prepareAfterAotv(previous: RouteRing) {
-        if (!aotvUseSent || paused || resumeArmed || mc.screen != null || !mc.isWindowActive || context() != activeContext) return
+        if (!aotvUseSent || paused || resumeArmed || mc.gui.screen() != null || !mc.isWindowActive || context() != activeContext) return
         // Only pre-equip an explicit successor; an unrelated entered ring is not committed yet.
         val next = roomRings().firstOrNull { it.name == previous.next } ?: return
         if (RouteActionItems.required(next.action) == null) return
@@ -961,7 +961,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
             val p = local(player.position())
             roomRings().minByOrNull { Vec3(it.x,it.y,it.z).distanceToSqr(p) }?.let { rememberNode(it) }
         }
-        scheduleTask { mc.setScreen(RouteEditorScreen()) }
+        scheduleTask { mc.gui.setScreen(RouteEditorScreen()) }
     }
     fun editorAdd(kind: String, append: Boolean) {
         if (mc.player == null) return

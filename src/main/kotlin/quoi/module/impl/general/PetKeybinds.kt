@@ -53,7 +53,7 @@ object PetKeybinds : Module(
         Keybinds.KEY_7, Keybinds.KEY_8, Keybinds.KEY_9,
     ).mapIndexed { index, key ->
         val i = index + 1
-        KeybindComponent("Pet $i", key, "Pet $i on the list.").childOf(::advanced).value
+        register(KeybindComponent("Pet $i", key, "Pet $i on the list.").childOf(::advanced)).value
     }
 
     private val petsRegex = Regex("""^(?:\((\d+)/(\d+)\) )?Pets(?: \((\d+)/(\d+)\))?$""", RegexOption.IGNORE_CASE)
@@ -130,7 +130,7 @@ object PetKeybinds : Module(
         }.description("Removes the pet from the pet list.").suggests { petMap.entries.map { (uuid, name) -> "$uuid $name" } }
 
         on<GuiEvent.Click> {
-            if (screen is AbstractContainerScreen<*> && onClick(screen, button)) cancel()
+            if (state && screen is AbstractContainerScreen<*> && onClick(screen, button - 100)) cancel()
         }
 
         on<GuiEvent.Key.Press> {
@@ -217,7 +217,6 @@ object PetKeybinds : Module(
         val result = task.await()
 
         if (result != ContainerTaskResult.Success) {
-            if (result is ContainerTaskResult.Failure) modMessage("&c${result.message}.")
             return emptyList()
         }
 

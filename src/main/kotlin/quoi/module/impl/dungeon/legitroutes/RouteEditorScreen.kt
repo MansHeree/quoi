@@ -1,3 +1,4 @@
+//~ gui_extraction
 package quoi.module.impl.dungeon.legitroutes
 
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -33,7 +34,7 @@ internal class RouteEditorScreen : Screen(Component.literal("Route editor")) {
         rebuildWidgets()
     }
     private fun chooseAction() {
-        minecraft.setScreen(object : Screen(Component.literal("Choose route action")) {
+        minecraft.gui.setScreen(object : Screen(Component.literal("Choose route action")) {
             override fun init() {
                 val cell = ((width-32)/2).coerceAtMost(180)
                 val left = (width-cell*2-8)/2
@@ -48,9 +49,9 @@ internal class RouteEditorScreen : Screen(Component.literal("Route editor")) {
             override fun extractRenderState(ctx: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, deltaTicks: Float) {
                 ctx.fill(0,0,width,height,0xE0101820.toInt())
                 ctx.text(font,"Choose route action",12,8,0xFFFFFFFF.toInt())
-                super.extractRenderState(ctx,mouseX,mouseY,deltaTicks)
+                super.extractRenderState(ctx, mouseX, mouseY, deltaTicks)
             }
-            override fun onClose() { minecraft.setScreen(this@RouteEditorScreen) }
+            override fun onClose() { minecraft.gui.setScreen(this@RouteEditorScreen) }
             override fun isPauseScreen() = false
         })
     }
@@ -187,7 +188,7 @@ internal class RouteEditorScreen : Screen(Component.literal("Route editor")) {
         val node = routes.editorSelected()
         ctx.text(font,font.plainSubstrByWidth(if (linkingFrom!=null) "Choose next node:" else node?.let { "${it.name}: ${it.action} -> ${it.next ?: "ring entry"}" } ?: "Add a ring to begin.",(width/3).coerceIn(108,190)-8),8,53,0xFFFFFF55.toInt())
         labels.forEach { (label,x,y) -> ctx.text(font,label,x,y,0xFFCCCCCC.toInt()) }
-        super.extractRenderState(ctx,mouseX,mouseY,deltaTicks)
+        super.extractRenderState(ctx, mouseX, mouseY, deltaTicks)
     }
     override fun isPauseScreen() = false
     override fun onClose() { quoi.config.Config.save(); super.onClose() }

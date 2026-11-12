@@ -3,7 +3,6 @@ package quoi.module.impl.dungeon.autop3
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.minecraft.world.phys.Vec3
-import org.lwjgl.glfw.GLFW
 import quoi.api.events.core.asyncScope
 import quoi.api.events.core.on
 import quoi.api.events.core.removeAsyncScope
@@ -55,7 +54,7 @@ object AutoP3 : Module(
     private val fillColour by colourPicker("Fill colour", Colour.CYAN.withAlpha(0.5f), allowAlpha = true).visibleIf { (renderMode.selected == "Filled" || renderMode.selected == "Flat" || renderMode.selected == "Nodes") && !multicolour }
     private val activeCol by colourPicker("Active colour", Colour.WHITE).visibleIf { renderMode.selected != "Silent" }
     val strafe45 by switch("45", true)
-    private val triggerKey by keybind("Trigger", GLFW.GLFW_MOUSE_BUTTON_1).onPress {
+    private val triggerKey by keybind("Trigger", 0).onPress {
         trigger()
     }
 

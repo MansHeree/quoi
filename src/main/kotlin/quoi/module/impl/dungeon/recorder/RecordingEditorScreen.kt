@@ -1,3 +1,4 @@
+//~ gui_extraction
 package quoi.module.impl.dungeon.recorder
 
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
@@ -11,7 +12,6 @@ import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
-import org.lwjgl.glfw.GLFW
 import quoi.api.colour.Colour
 import quoi.utils.ChatUtils.modMessage
 import quoi.utils.render.drawFilledBox
@@ -19,12 +19,12 @@ import quoi.utils.render.drawLine
 import quoi.utils.render.drawText
 import quoi.utils.render.drawWireFrameBox
 import quoi.utils.ui.data.Radii
-import quoi.utils.ui.rendering.NVGRenderer
-import quoi.utils.ui.rendering.NVGSpecialRenderer
+import quoi.utils.ui.rendering.UIRenderer
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+import quoi.api.input.Keybinds
 
 /**
  * Timeline editor for one saved recording, drawn over the world so you see the route and every action where it happened.
@@ -239,6 +239,10 @@ internal class RecordingEditorScreen(
     override fun extractBackground(ctx: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, deltaTicks: Float) {}
 
     override fun extractRenderState(ctx: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, deltaTicks: Float) {
+        //? if >=26.4 {
+        /*val mouseX = ctx.mouseX()
+        val mouseY = ctx.mouseY()
+        *///?}
         if (worldOf !== route) { world = recorder.editorWorld(route); worldOf = route; targets = computeTargets() }
         val buttons = allButtons()
         val hovered = buttons.firstOrNull { it.hit(mouseX.toDouble(), mouseY.toDouble()) }
@@ -248,7 +252,7 @@ internal class RecordingEditorScreen(
         val info = info()
         val top = cardTop.toFloat()
         val w = width.toFloat()
-        val font = NVGRenderer.defaultFont
+        val font = UIRenderer.defaultFont
         val scale = minecraft.window.guiScale.toFloat()
         val rowsShown = visibleRows
         val rows = actions.drop(listScroll).take(rowsShown)
@@ -262,61 +266,61 @@ internal class RecordingEditorScreen(
         val menu = addMenuButtons()
         val unsaved = route != original
 
-        NVGSpecialRenderer.draw(ctx, 0, 0, width, height) {
-            NVGRenderer.push()
-            NVGRenderer.scale(scale, scale)
+        UIRenderer.frame(ctx) {
+            UIRenderer.push()
+            UIRenderer.scale(scale, scale)
             // bottom card
-            NVGRenderer.dropShadow(8f, top, w - 16f, cardHeight.toFloat(), 12f, 2f, Radii(8f, 8f, 8f, 8f))
-            NVGRenderer.rect(8f, top, w - 16f, cardHeight.toFloat(), CARD, 8f)
-            NVGRenderer.text(routeName, 18f, top + 6f, 10f, 0xFFFFFFFF.toInt(), font)
-            NVGRenderer.text(where, 18f + NVGRenderer.textWidth(routeName, 10f, font) + 8f, top + 7f, 8.5f, MUTED, font)
+            UIRenderer.dropShadow(8f, top, w - 16f, cardHeight.toFloat(), 12f, 2f, Radii(8f, 8f, 8f, 8f))
+            UIRenderer.rect(8f, top, w - 16f, cardHeight.toFloat(), CARD, 8f)
+            UIRenderer.text(routeName, 18f, top + 6f, 10f, 0xFFFFFFFF.toInt(), font)
+            UIRenderer.text(where, 18f + UIRenderer.textWidth(routeName, 10f, font) + 8f, top + 7f, 8.5f, MUTED, font)
             if (unsaved) {
                 val text = "unsaved"
-                NVGRenderer.text(text, w - 18f - NVGRenderer.textWidth(text, 8.5f, font), top + 7f, 8.5f, 0xFFF5923E.toInt(), font)
+                UIRenderer.text(text, w - 18f - UIRenderer.textWidth(text, 8.5f, font), top + 7f, 8.5f, 0xFFF5923E.toInt(), font)
             }
             val infoY = top + 14f + RouteTimeline.HEIGHT + 1f
-            NVGRenderer.text(info, 18f, infoY, 8f, 0xFFCFCFCF.toInt(), font)
-            NVGRenderer.text(line, 18f, infoY + 11f, 8f, lineColour, font)
+            UIRenderer.text(info, 18f, infoY, 8f, 0xFFCFCFCF.toInt(), font)
+            UIRenderer.text(line, 18f, infoY + 11f, 8f, lineColour, font)
 
             // action list
             if (rowsShown > 0) {
-                NVGRenderer.dropShadow(lx, lt, LIST_W.toFloat(), lh, 12f, 2f, Radii(8f, 8f, 8f, 8f))
-                NVGRenderer.rect(lx, lt, LIST_W.toFloat(), lh, CARD, 8f)
-                NVGRenderer.text("Actions", lx + 10f, lt + 6f, 9f, 0xFFFFFFFF.toInt(), font)
+                UIRenderer.dropShadow(lx, lt, LIST_W.toFloat(), lh, 12f, 2f, Radii(8f, 8f, 8f, 8f))
+                UIRenderer.rect(lx, lt, LIST_W.toFloat(), lh, CARD, 8f)
+                UIRenderer.text("Actions", lx + 10f, lt + 6f, 9f, 0xFFFFFFFF.toInt(), font)
                 val count = "${actions.size}"
-                NVGRenderer.text(count, lx + LIST_W - 10f - NVGRenderer.textWidth(count, 8f, font), lt + 7f, 8f, MUTED, font)
-                NVGRenderer.pushScissor(lx, rowsTop, LIST_W.toFloat(), rowsShown * ROW.toFloat())
+                UIRenderer.text(count, lx + LIST_W - 10f - UIRenderer.textWidth(count, 8f, font), lt + 7f, 8f, MUTED, font)
+                UIRenderer.pushScissor(lx, rowsTop, LIST_W.toFloat(), rowsShown * ROW.toFloat())
                 rows.forEachIndexed { i, a ->
                     val ry = rowsTop + i * ROW
-                    if (a == chosen) NVGRenderer.rect(lx + 4f, ry, LIST_W - 8f, ROW.toFloat(), 0xFF2E3A4E.toInt(), 3f)
-                    else if (i == hoverRow) NVGRenderer.rect(lx + 4f, ry, LIST_W - 8f, ROW.toFloat(), 0xFF242424.toInt(), 3f)
-                    NVGRenderer.text(RouteTimeline.seconds(a.tick), lx + 10f, ry + 2.5f, 7.5f, MUTED, font)
-                    NVGRenderer.circle(lx + 34f, ry + 6f, 2.5f, a.marker)
-                    NVGRenderer.text(a.name, lx + 41f, ry + 2f, 8f, a.colour, font)
-                    NVGRenderer.text(a.detail, lx + 41f + NVGRenderer.textWidth(a.name, 8f, font) + 6f, ry + 2.5f, 7.5f, MUTED, font)
+                    if (a == chosen) UIRenderer.rect(lx + 4f, ry, LIST_W - 8f, ROW.toFloat(), 0xFF2E3A4E.toInt(), 3f)
+                    else if (i == hoverRow) UIRenderer.rect(lx + 4f, ry, LIST_W - 8f, ROW.toFloat(), 0xFF242424.toInt(), 3f)
+                    UIRenderer.text(RouteTimeline.seconds(a.tick), lx + 10f, ry + 2.5f, 7.5f, MUTED, font)
+                    UIRenderer.circle(lx + 34f, ry + 6f, 2.5f, a.marker)
+                    UIRenderer.text(a.name, lx + 41f, ry + 2f, 8f, a.colour, font)
+                    UIRenderer.text(a.detail, lx + 41f + UIRenderer.textWidth(a.name, 8f, font) + 6f, ry + 2.5f, 7.5f, MUTED, font)
                 }
-                NVGRenderer.popScissor()
+                UIRenderer.popScissor()
                 if (actions.size > rowsShown) {
                     val trackH = rowsShown * ROW.toFloat()
                     val thumbH = (trackH * rowsShown / actions.size).coerceAtLeast(10f)
                     val thumbY = rowsTop + (trackH - thumbH) * listScroll / (actions.size - rowsShown).coerceAtLeast(1)
-                    NVGRenderer.rect(lx + LIST_W - 4f, thumbY, 2f, thumbH, 0xFF555555.toInt(), 1f)
+                    UIRenderer.rect(lx + LIST_W - 4f, thumbY, 2f, thumbH, 0xFF555555.toInt(), 1f)
                 }
-                if (chosen == null) NVGRenderer.text("Select an action to move or delete it.", lx + 10f, listFoot - 17f, 7.5f, MUTED, font)
+                if (chosen == null) UIRenderer.text("Select an action to move or delete it.", lx + 10f, listFoot - 17f, 7.5f, MUTED, font)
             }
 
-            NVGRenderer.pop()
+            UIRenderer.pop()
         }
         bar = RouteTimeline.draw(ctx, 8, barTop, width - 16, route.frames.size, actions, cursor, range, background = false, selected = selected)
         // Buttons and the Add menu go on top of the timeline.
-        NVGSpecialRenderer.draw(ctx, 0, 0, width, height) {
-            NVGRenderer.push()
-            NVGRenderer.scale(scale, scale)
+        UIRenderer.frame(ctx) {
+            UIRenderer.push()
+            UIRenderer.scale(scale, scale)
             if (menu.isNotEmpty()) {
                 val x0 = menu.minOf { it.x } - 4f; val y0 = menu.minOf { it.y } - 4f
                 val x1 = menu.maxOf { it.x + it.w } + 4f; val y1 = menu.maxOf { it.y + it.h } + 4f
-                NVGRenderer.dropShadow(x0, y0, x1 - x0, y1 - y0, 10f, 2f, Radii(6f, 6f, 6f, 6f))
-                NVGRenderer.rect(x0, y0, x1 - x0, y1 - y0, 0xFF1C1C1C.toInt(), 6f)
+                UIRenderer.dropShadow(x0, y0, x1 - x0, y1 - y0, 10f, 2f, Radii(6f, 6f, 6f, 6f))
+                UIRenderer.rect(x0, y0, x1 - x0, y1 - y0, 0xFF1C1C1C.toInt(), 6f)
             }
             buttons.forEach { b ->
                 val colour = when {
@@ -325,13 +329,13 @@ internal class RecordingEditorScreen(
                     b === hovered -> 0xFF3A3A3A.toInt()
                     else -> 0xFF262626.toInt()
                 }
-                NVGRenderer.rect(b.x, b.y, b.w, b.h, colour, 4f)
+                UIRenderer.rect(b.x, b.y, b.w, b.h, colour, 4f)
                 val max = if (b.h < 15f) 7.5f else 8.5f
-                val size = (max * (b.w - 10f) / NVGRenderer.textWidth(b.label, max, font)).coerceIn(6f, max)
-                val tw = NVGRenderer.textWidth(b.label, size, font)
-                NVGRenderer.text(b.label, b.x + (b.w - tw) / 2, b.y + b.h / 2 - size / 2, size, if (b.enabled) 0xFFFFFFFF.toInt() else 0xFF5A5A5A.toInt(), font)
+                val size = (max * (b.w - 10f) / UIRenderer.textWidth(b.label, max, font)).coerceIn(6f, max)
+                val tw = UIRenderer.textWidth(b.label, size, font)
+                UIRenderer.text(b.label, b.x + (b.w - tw) / 2, b.y + b.h / 2 - size / 2, size, if (b.enabled) 0xFFFFFFFF.toInt() else 0xFF5A5A5A.toInt(), font)
             }
-            NVGRenderer.pop()
+            UIRenderer.pop()
         }
     }
 
@@ -364,7 +368,11 @@ internal class RecordingEditorScreen(
 
     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
         val mx = event.x(); val my = event.y()
-        if (event.button() != GLFW.GLFW_MOUSE_BUTTON_LEFT) return super.mouseClicked(event, doubleClick)
+        //? if >=26.3 {
+        /*if (quoi.api.input.Mouse.normalizeButton(event.button()) != 0) return super.mouseClicked(event, doubleClick)
+        *///?} else {
+        if (event.button() != 0) return super.mouseClicked(event, doubleClick)
+        //?}
         allButtons().firstOrNull { it.hit(mx, my) }?.let { b ->
             if (b.enabled) b.action() else say(b.tip, MUTED)
             return true
@@ -416,17 +424,17 @@ internal class RecordingEditorScreen(
         val big = if (event.hasShiftDown()) 20 else 1
         val index = selected?.let { actions.indexOf(it) } ?: -1
         when (event.key()) {
-            GLFW.GLFW_KEY_LEFT -> if (ctrl && selected != null) move(-1) else step(-big)
-            GLFW.GLFW_KEY_RIGHT -> if (ctrl && selected != null) move(1) else step(big)
-            GLFW.GLFW_KEY_UP -> select(if (index >= 0) actions.getOrNull(index - 1) ?: actions[index] else actions.lastOrNull { it.tick <= cursor } ?: actions.firstOrNull())
-            GLFW.GLFW_KEY_DOWN -> select(if (index >= 0) actions.getOrNull(index + 1) ?: actions[index] else actions.firstOrNull { it.tick >= cursor })
-            GLFW.GLFW_KEY_HOME -> cursor = 0
-            GLFW.GLFW_KEY_END -> cursor = route.frames.lastIndex
-            GLFW.GLFW_KEY_DELETE, GLFW.GLFW_KEY_BACKSPACE -> deleteSelection()
-            GLFW.GLFW_KEY_Z -> if (ctrl) { if (event.hasShiftDown()) redo() else undo() } else return super.keyPressed(event)
-            GLFW.GLFW_KEY_Y -> if (ctrl) redo() else return super.keyPressed(event)
-            GLFW.GLFW_KEY_S -> if (ctrl) save() else return super.keyPressed(event)
-            GLFW.GLFW_KEY_ESCAPE -> when {
+            Keybinds.KEY_LEFT -> if (ctrl && selected != null) move(-1) else step(-big)
+            Keybinds.KEY_RIGHT -> if (ctrl && selected != null) move(1) else step(big)
+            Keybinds.KEY_UP -> select(if (index >= 0) actions.getOrNull(index - 1) ?: actions[index] else actions.lastOrNull { it.tick <= cursor } ?: actions.firstOrNull())
+            Keybinds.KEY_DOWN -> select(if (index >= 0) actions.getOrNull(index + 1) ?: actions[index] else actions.firstOrNull { it.tick >= cursor })
+            Keybinds.KEY_HOME -> cursor = 0
+            Keybinds.KEY_END -> cursor = route.frames.lastIndex
+            Keybinds.KEY_DELETE, Keybinds.KEY_BACKSPACE -> deleteSelection()
+            Keybinds.KEY_Z -> if (ctrl) { if (event.hasShiftDown()) redo() else undo() } else return super.keyPressed(event)
+            Keybinds.KEY_Y -> if (ctrl) redo() else return super.keyPressed(event)
+            Keybinds.KEY_S -> if (ctrl) save() else return super.keyPressed(event)
+            Keybinds.KEY_ESCAPE -> when {
                 addMenu -> addMenu = false
                 selected != null || range != null -> { selected = null; range = null }
                 else -> return super.keyPressed(event)

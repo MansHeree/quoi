@@ -36,6 +36,7 @@ import kotlin.math.atan2
 import kotlin.math.floor
 import kotlin.math.hypot
 import java.util.Random
+import net.minecraft.world.entity.EntityTypes
 
 object AutoP5 : Module("Auto P5", desc = "Moves to dragon debuff positions and uses Last Breath, Ice Spray and Soul Whip or Terminator in M7.") {
     private val adgParty by switch("ADG party", false, "Skips the first opening dragon and starts with the second. Later spawns follow normal spawn order. Set before P5 starts.")
@@ -97,7 +98,7 @@ object AutoP5 : Module("Auto P5", desc = "Moves to dragon debuff positions and u
         get() = mc.player != null && mc.level != null && Dungeon.floor == Floor.M7 &&
             Dungeon.inBoss && (Floor7.inPhase(Phase.P5) || Floor7.inPhaseAt(Phase.P5)) && !Dungeon.isDead
     private val interrupted: Boolean
-        get() = mc.screen != null || !mc.isWindowActive || ContainerManager.active || HotbarSwapperUtils.isSwapping
+        get() = mc.gui.screen() != null || !mc.isWindowActive || ContainerManager.active || HotbarSwapperUtils.isSwapping
     private val controlling: Boolean
         get() = enabled && destination != null && inP5 && !interrupted
 
@@ -110,9 +111,15 @@ object AutoP5 : Module("Auto P5", desc = "Moves to dragon debuff positions and u
         }
         on<ChatEvent.Receive>(Priority.LOWEST, acceptCancelled = true) { handleChat(text.string) }
         on<PacketEvent.Received, ClientboundLevelParticlesPacket>(acceptCancelled = true) {
+            //? if >=26.3 {
+            /*if (packet.particle.type != ParticleTypes.FLAME || !packet.overrideLimiter || packet.count != 20 || packet.y != 19.0 ||
+                packet.xDist != 2f || packet.yDist != 3f || packet.zDist != 2f || (packet.xMaxSpeed != 0f || packet.yMaxSpeed != 0f || packet.zMaxSpeed != 0f) ||
+                packet.x % 1.0 != 0.0 || packet.z % 1.0 != 0.0) return@on
+            *///?} else {
             if (packet.particle.type != ParticleTypes.FLAME || !packet.isOverrideLimiter || packet.count != 20 || packet.y != 19.0 ||
                 packet.xDist != 2f || packet.yDist != 3f || packet.zDist != 2f || packet.maxSpeed != 0f ||
                 packet.x % 1.0 != 0.0 || packet.z % 1.0 != 0.0) return@on
+            //?}
             val dragon = Dragon.fromParticle(packet.x, packet.z) ?: return@on
             val level = mc.level
             mc.execute { if (enabled && mc.level === level && inP5) spawned(dragon) }
@@ -154,7 +161,7 @@ object AutoP5 : Module("Auto P5", desc = "Moves to dragon debuff positions and u
             }
         }
         on<PacketEvent.Received, ClientboundAddEntityPacket>(acceptCancelled = true) {
-            if (packet.type != EntityType.ENDER_DRAGON) return@on
+            if (packet.type != EntityTypes.ENDER_DRAGON) return@on
             val level = mc.level
             mc.execute {
                 val dragon = target ?: return@execute
