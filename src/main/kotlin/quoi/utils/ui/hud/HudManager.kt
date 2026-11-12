@@ -107,7 +107,11 @@ object HudManager : EventListener {
                     val scope = Hud.Scope(element, preview = false)
                     hud.scope = scope
                     hud.builder(scope)
-                }.onFailure { logger.error("[HudManager] couldn't build the {} HUD", hud.name, it) }
+                }.onFailure {
+                    // (at game start there's no player yet and HUDs that read it can't build; joining a world builds them all again)
+                    if (mc.player == null) logger.debug("[HudManager] the {} HUD waits for a world: {}", hud.name, it.message)
+                    else logger.error("[HudManager] couldn't build the {} HUD", hud.name, it)
+                }
             }
         }).apply { open() }
     }
