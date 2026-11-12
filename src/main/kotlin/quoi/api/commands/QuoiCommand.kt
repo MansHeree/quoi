@@ -273,11 +273,12 @@ object QuoiCommand : EventListener {
 
     fun init() {
         RefillCommands.addTo(command)
+        SwapCommands.addTo(command)
         command.register()
         devCommand.register()
 
         BaseCommand("clearchat") {
-            mc.gui.chat.clearMessages(false)
+            mc.gui.hud.chat.clearMessages(false)
             CompactChat.chatList.clear()
             modMessage("Cleared chat.")
         }.register()

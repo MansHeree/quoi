@@ -22,9 +22,12 @@ import quoi.utils.ChatUtils.modMessage
 import quoi.utils.ChatUtils.prefix
 import quoi.utils.StringUtils.noControlCodes
 
-import quoi.utils.skyblock.player.EquipmentSwapper
 import quoi.utils.skyblock.player.container.CONTAINER_MENU
 import quoi.utils.skyblock.player.container.IContainerSettings
+import quoi.utils.skyblock.player.container.task.ContainerManager
+import quoi.utils.skyblock.player.container.task.ContainerTaskResult
+import quoi.utils.skyblock.player.container.task.containerTask
+import quoi.utils.skyblock.player.container.task.presets.equipItem
 import quoi.utils.skyblock.player.HotbarItem
 import quoi.utils.skyblock.player.HotbarPreset
 import quoi.utils.skyblock.player.HotbarSwapperUtils
@@ -285,7 +288,7 @@ object AutoHotbar : Module(
                 if (helmetId != null && helmetName != null) {
                     waitUntilNotInTerminal()
                     if (Dungeon.isDead) return@launch
-                    if (EquipmentSwapper.equip(helmetName, helmetMenu, itemId = helmetId, timeout = helmetTimeout)) {
+                    if (equipHelmet(helmetName, helmetId)) {
                         modMessage("&aQueued $helmetName equip.")
                     } else {
                         modMessage("&cCould not queue $helmetName equip. Another equipment swap may be in progress.")
@@ -540,5 +543,15 @@ object AutoHotbar : Module(
 
         preset.requiredClass = normalized
         modMessage("&aPreset &e${preset.name} &anow requires class &c$normalized&a.")
+    }
+
+    // (by the helmet's SkyBlock id, with the slider's wait for each step: /eq can be slow to answer mid-run)
+    private fun equipHelmet(name: String, itemId: String): Boolean {
+        if (ContainerManager.active) return false
+        val task = containerTask(name = "Equipment", settings = helmetMenu) {
+            equipItem(name, itemId = itemId, timeout = helmetTimeout)
+            onFinished { result -> if (result is ContainerTaskResult.Failure) modMessage("&c${result.message}.") }
+        }
+        return task.run().result == null
     }
 }

@@ -17,6 +17,7 @@ import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.player.SwapManager
 import quoi.utils.WorldUtils.startPrediction
 import quoi.utils.getDirection
+import quoi.utils.center
 
 @TypeName("boom")
 class BoomAction(val yaw: Float = 0f, val pitch: Float = 0f, val target: BlockPos? = null) : P3Action {

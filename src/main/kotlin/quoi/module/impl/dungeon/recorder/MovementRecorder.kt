@@ -28,7 +28,6 @@ import quoi.utils.skyblock.player.LeapManager
 import quoi.api.skyblock.dungeon.enums.DungeonClass
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 import java.io.File
-import quoi.utils.skyblock.player.LoadoutSwapper
 import quoi.module.impl.general.AutoHotbar
 import quoi.utils.skyblock.player.container.task.ContainerManager
 import net.minecraft.world.phys.Vec3
@@ -42,6 +41,10 @@ import kotlin.math.sin
 import quoi.utils.skyblock.player.RotationAnimation
 import quoi.utils.skyblock.player.container.CONTAINER_MENU
 import quoi.utils.skyblock.player.container.IContainerSettings
+import quoi.utils.skyblock.player.container.task.ContainerTaskResult
+import quoi.utils.skyblock.player.container.task.containerTask
+import quoi.utils.skyblock.player.container.task.presets.equipLoadout
+import net.minecraft.world.InteractionHand
 
 
 /**
@@ -60,7 +63,7 @@ abstract class MovementRecorder(
 ) : Module(name, desc = desc) {
     private val mineTargets by switch("Mine selected blocks", true, "Mine listed blocks under your crosshair while recording or replaying, using your held tool.")
     private val copyBlockKey by keybind("Copy + add mining block", desc = "Copy the looked-at block coordinates and add it to this boss phase's mining targets.").onPress {
-        if (mc.screen == null) RecorderMineTargets.copyAndAdd()
+        if (mc.gui.screen() == null) RecorderMineTargets.copyAndAdd()
     }
     private var recordedMineTarget: BossMineTarget? = null
     private val startRings by switch("Start rings", true, "Walk into enabled recording rings to replay them.")
@@ -229,9 +232,9 @@ abstract class MovementRecorder(
             if (leapWaiting) { tickLeap(); return@on }
             if (terminalWaiting) {
                 if (isTerminalScreen()) terminalSeen = true
-                val skipped = playback != null && TerminalWaitTimeout.shouldSkip(terminalSeen, mc.screen != null,
+                val skipped = playback != null && TerminalWaitTimeout.shouldSkip(terminalSeen, mc.gui.screen() != null,
                     serverTick - terminalStartTick, System.nanoTime() - terminalStartNanos)
-                if ((!terminalSeen && !skipped) || mc.screen != null) return@on
+                if ((!terminalSeen && !skipped) || mc.gui.screen() != null) return@on
                 terminalWaiting = false
                 sessionPaused = false
                 modMessage(if (skipped) "Terminal did not open; skipping recorded wait." else "Terminal closed; continuing route.")
@@ -245,7 +248,7 @@ abstract class MovementRecorder(
             }
             // A loadout mark typed in chat doesn't save the recording; it stays paused after chat closes
             // and resumes on the first mouse or key input, so standing still isn't recorded.
-            if (resumeAfterMarker && mc.screen == null) {
+            if (resumeAfterMarker && mc.gui.screen() == null) {
                 resumeAfterMarker = false
                 quickChatPause = false
                 sessionPaused = true
@@ -254,13 +257,13 @@ abstract class MovementRecorder(
             }
             if (sessionPaused) return@on
             // Quick mode: chat (or any other screen) closing without /$alias quick saves the recording.
-            if (quickChatPause && mc.screen == null && recording != null) return@on finish("saved")
+            if (quickChatPause && mc.gui.screen() == null && recording != null) return@on finish("saved")
             if (armed) {
-                if (mc.screen == null && playback != null && movementKeysHeld()) {
+                if (mc.gui.screen() == null && playback != null && movementKeysHeld()) {
                     if (++armedWaitTicks == 40) modMessage("Playback waiting: a movement key (WASD, jump or sneak) is still held.")
                     return@on
                 }
-                if (mc.screen != null) return@on
+                if (mc.gui.screen() != null) return@on
                 // Never start moving while a mask equip (or any other menu task) has the inventory open.
                 if (playback != null && quoi.utils.skyblock.player.container.task.ContainerManager.active) {
                     if (++armedWaitTicks == 1) modMessage("Playback waiting for the equipment swap to finish.")
@@ -290,7 +293,7 @@ abstract class MovementRecorder(
                     return@on modMessage("Recording $routeLabel starts on your first mouse movement or key. /$alias stop saves it.")
                 }
                 modMessage(if (recording != null) "Recording $routeLabel. /$alias stop saves it." else "Playing $routeLabel. Move the mouse or press a key to stop.")
-            } else if (mc.screen != null) {
+            } else if (mc.gui.screen() != null) {
                 if (phaseWaiting) return@on // free to use menus (e.g. /loadouts) while held at a lever
                 if (quickMode && recording != null) { quickChatPause = true; frameUsed = false; return@on }
                 return@on pauseSession("screen opened; /$alias resume to continue")
@@ -383,7 +386,7 @@ abstract class MovementRecorder(
 
         on<KeyEvent.Input>(Priority.LOWEST) {
             if (!busy) return@on
-            if (mc.screen != null || leapWaiting || phaseWaiting || loadoutWaiting) {
+            if (mc.gui.screen() != null || leapWaiting || phaseWaiting || loadoutWaiting) {
                 input = MutableInput()
                 return@on
             }
@@ -450,7 +453,7 @@ abstract class MovementRecorder(
                 if (key == mc.options.keySprint.key.value) return@on // route controls sprint itself
                 if (key == mc.options.keyChat.key.value || key == mc.options.keyCommand.key.value || key == mc.options.keyInventory.key.value) pauseSession("screen opened")
                 // Locked: swallow the key (keybinds included) so a stray press can't throw the route off; Esc still opens the menu and pauses.
-                else if (lockInput) { if (key == stopRouteKey.key) finish("stopped") else if (key != org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) cancel() }
+                else if (lockInput) { if (key == stopRouteKey.key) finish("stopped") else if (key != quoi.api.input.Keybinds.KEY_ESCAPE) cancel() }
                 else finish("manual keyboard input: ${com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM.getOrCreate(key).displayName.string} (key $key)")
             }
         }
@@ -459,7 +462,7 @@ abstract class MovementRecorder(
             if (watchingInput && (mx != 0.0 || my != 0.0)) { if (lockInput) cancel() else finish("manual mouse movement") }
         }
         on<MouseEvent.Click>(Priority.HIGHEST) {
-            if (recording != null && state && mc.screen == null) {
+            if (recording != null && state && mc.gui.screen() == null) {
                 val pressed = com.mojang.blaze3d.platform.InputConstants.Type.MOUSE.getOrCreate(button)
                 if (pressed == mc.options.keyAttack.key) attackClicked = true
                 if (pressed == mc.options.keyUse.key) useClicked = true
@@ -501,7 +504,7 @@ abstract class MovementRecorder(
         on<DungeonEvent.Secret.Bat> { markSecret("bat") }
         on<WorldEvent.Change> { if (busy) finish("world changed"); entries.clear(); lastRingPosition = null }
         on<RenderEvent.Overlay> {
-            if (!timeline || mc.screen is RecordingEditorScreen || mc.options.hideGui) return@on
+            if (!timeline || mc.gui.screen() is RecordingEditorScreen || mc.gui.hud.isHidden()) return@on
             val route = playback
             val frames = recording
             val (total, tick, events) = when {
@@ -514,10 +517,10 @@ abstract class MovementRecorder(
             RouteTimeline.draw(ctx, (ctx.guiWidth() - width) / 2, y, width, total, events, tick)
         }
         on<RenderEvent.World> {
-            editor?.let { e -> if (mc.screen === e) e.renderWorld(ctx) }
+            editor?.let { e -> if (mc.gui.screen() === e) e.renderWorld(ctx) }
             if (rooms && enabled) when (rsaGuide.selected) {
                 "Always" -> drawRsaGuide(ctx)
-                "While recording or editing" -> if (recording != null || mc.screen is RecordingEditorScreen) drawRsaGuide(ctx)
+                "While recording or editing" -> if (recording != null || mc.gui.screen() is RecordingEditorScreen) drawRsaGuide(ctx)
             }
             if (!enabled || !startRings || !Dungeon.inDungeons) return@on
             rings.mapNotNull { worldRing(it) }.forEach { ring ->
@@ -547,7 +550,7 @@ abstract class MovementRecorder(
     }
 
     fun cameraFrame(partialTick: Float, yaw: Float, pitch: Float): FloatArray? {
-        if (!busy || armed || sessionPaused || leapWaiting || mc.screen != null) return null
+        if (!busy || armed || sessionPaused || leapWaiting || mc.gui.screen() != null) return null
         if (aligning) {
             val f = playback?.frames?.firstOrNull() ?: return null
             val step = alignment?.sample(f.yaw.toDouble(),f.pitch.toDouble(),mc.options.sensitivity().get()) ?: return null
@@ -621,7 +624,7 @@ abstract class MovementRecorder(
         // Opened from chat: switch screens once chat has closed.
         val screen = RecordingEditorScreen(this, routeName, route)
         editor = screen
-        mc.execute { mc.setScreen(screen) }
+        mc.execute { mc.gui.setScreen(screen) }
     }
 
     /** The recording in world coordinates, for drawing it: room routes only while you're in a copy of that room. */
@@ -800,7 +803,7 @@ abstract class MovementRecorder(
         }
         if (phasePending && !leverLoadoutDone && leverLoadout > 0 && !ContainerManager.active) {
             leverLoadoutDone = true
-            if (LoadoutSwapper.equip(leverLoadout, LEVER_LOADOUT_MENU)) hotbarPending = leverHotbar.isNotBlank()
+            if (equipLeverLoadout(leverLoadout)) hotbarPending = leverHotbar.isNotBlank()
         }
         // Never move off while the loadout or hotbar swap is still running, even if the phase already started.
         val busy = swapBusy()
@@ -819,7 +822,7 @@ abstract class MovementRecorder(
         return wait
     }
 
-    private fun isTerminalScreen() = mc.screen?.title?.string?.let { title -> Dungeon.terminalTitles.any { title.contains(it) } } == true
+    private fun isTerminalScreen() = mc.gui.screen()?.title?.string?.let { title -> Dungeon.terminalTitles.any { title.contains(it) } } == true
 
     private fun waitForTerminal(seen: Boolean) {
         if (miningTarget != null) mc.gameMode?.stopDestroyBlock()
@@ -899,7 +902,7 @@ abstract class MovementRecorder(
         // @AlwaysActive only keeps the /$alias commands available; rings and routes need the module turned on
         if (!enabled) return
         if (!LegitRoutes.allowRecorderRings) return
-        if (!startRings || mc.player == null || !Dungeon.inDungeons || Dungeon.isDead || mc.screen != null) return
+        if (!startRings || mc.player == null || !Dungeon.inDungeons || Dungeon.isDead || mc.gui.screen() != null) return
         // A leap or other teleport skips the walk in, and rings aren't checked while menus (like the leap menu) are open,
         // so a big jump in position resets every ring: landing on one by leap counts as entering it.
         val position = player.position()
@@ -1228,7 +1231,7 @@ abstract class MovementRecorder(
             } else modMessage("Debug: no command recorded at this loadout mark.")
             return false
         }
-        if (leverLoadout <= 0 || !LoadoutSwapper.equip(leverLoadout, LEVER_LOADOUT_MENU)) return false
+        if (leverLoadout <= 0 || !equipLeverLoadout(leverLoadout)) return false
         hotbarPending = leverHotbar.isNotBlank()
         modMessage("Swapping to loadout $leverLoadout; route holds until it's done.")
         return true
@@ -1243,7 +1246,7 @@ abstract class MovementRecorder(
     }
 
     private fun resumeFromMark() {
-        if (recording == null || mc.screen != null) return
+        if (recording == null || mc.gui.screen() != null) return
         resumeOnInput = false
         sessionPaused = false
         modMessage("Recording resumed.")
@@ -1273,7 +1276,7 @@ abstract class MovementRecorder(
     private fun tickLeap() {
         val marker = pendingLeap ?: return
         if (!leapSent) {
-            if (mc.screen != null || movementKeysHeld() || LeapManager.isBusy || LeapManager.leapCD > 0) return
+            if (mc.gui.screen() != null || movementKeysHeld() || LeapManager.isBusy || LeapManager.leapCD > 0) return
             val candidates = Dungeon.dungeonTeammatesNoSelf.filter { !it.isDead && it.clazz.name == marker.role }
             if (candidates.size != 1) return finish("leap requires exactly one living ${marker.role}; found ${candidates.size}")
             leapTarget = candidates.single().name
@@ -1283,7 +1286,7 @@ abstract class MovementRecorder(
             logger.info("[$name] leap-request tick=${marker.tick} role=${marker.role} target=$leapTarget")
             return
         }
-        if (leapConfirmed && leapPositionReceived && mc.screen == null && !LeapManager.isBusy && !movementKeysHeld()) {
+        if (leapConfirmed && leapPositionReceived && mc.gui.screen() == null && !LeapManager.isBusy && !movementKeysHeld()) {
             if (recording != null) leapMarkers.add(marker)
             pendingLeap = null
             sessionPaused = false
@@ -1302,7 +1305,7 @@ abstract class MovementRecorder(
             keyJump.isDown || keyShift.isDown
     }
 
-    fun preventAlignmentSprint() = playback != null && aligning && !startController.allowSprint && !armed && !sessionPaused && mc.screen == null
+    fun preventAlignmentSprint() = playback != null && aligning && !startController.allowSprint && !armed && !sessionPaused && mc.gui.screen() == null
 
     private fun restoreMovementCamera() {
         val rotation = movementCamera ?: return
@@ -1317,7 +1320,7 @@ abstract class MovementRecorder(
     fun replayMining(): Boolean {
         val route = playback
         if (route == null && recording == null) return false
-        if (armed || sessionPaused || aligning || leapWaiting || mc.screen != null || mc.player == null) {
+        if (armed || sessionPaused || aligning || leapWaiting || mc.gui.screen() != null || mc.player == null) {
             if (miningTarget != null) mc.gameMode?.stopDestroyBlock()
             miningTarget = null
             return route != null
@@ -1344,7 +1347,7 @@ abstract class MovementRecorder(
             miningTarget = hit.blockPos.immutable()
             logger.info("[$name] mine-start tick=$index target=$miningTarget slot=${player.inventory.selectedSlot}")
         } else mode.continueDestroyBlock(hit.blockPos, hit.direction)
-        player.swing(net.minecraft.world.InteractionHand.MAIN_HAND)
+        player.swing(InteractionHand.MAIN_HAND)
         return true
     }
 
@@ -1427,6 +1430,22 @@ abstract class MovementRecorder(
 private val LEVER_LOADOUT_MENU = object : IContainerSettings {
     override val invWalk = false
     override val blockInput = false
+}
+
+// (upstream's loadout preset in a task of its own, as the old LoadoutSwapper did: false when another container task runs)
+private fun equipLeverLoadout(slot: Int): Boolean {
+    if (slot !in 1..12 || ContainerManager.active) return false
+    val task = containerTask(name = "Loadout $slot", settings = LEVER_LOADOUT_MENU) {
+        equipLoadout(slot)
+        onFinished { result ->
+            when (result) {
+                ContainerTaskResult.Success -> modMessage("&aEquipped loadout &f$slot")
+                is ContainerTaskResult.Failure -> modMessage("&c${result.message}.")
+                else -> Unit
+            }
+        }
+    }
+    return task.run().result == null
 }
 
 /** Route leaps: normal menu click delay with keyboard and mouse blocked so the route isn't disturbed. */

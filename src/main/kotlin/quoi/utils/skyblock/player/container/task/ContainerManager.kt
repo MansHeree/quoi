@@ -142,11 +142,11 @@ object ContainerManager : EventListener {
         var result: ContainerTaskResult = ContainerTaskResult.Success
         var inventoryScreen: InventoryScreen? = null
         val player = mc.player
-        val previousScreen = mc.screen
+        val previousScreen = mc.gui.screen()
         fun closeInventory() {
             if (inventoryScreen == null || mc.player !== player) return
-            if (mc.screen === inventoryScreen ||
-                (task.settings.silent && mc.screen === previousScreen && player?.containerMenu === player?.inventoryMenu)
+            if (mc.gui.screen() === inventoryScreen ||
+                (task.settings.silent && mc.gui.screen() === previousScreen && player?.containerMenu === player?.inventoryMenu)
             ) player?.closeContainer()
             task.silentInventoryOpen = false
             inventoryScreen = null
@@ -160,12 +160,12 @@ object ContainerManager : EventListener {
                 if (mc.player !== player) throw CancellationException("Player changed")
                 // open inventory for inventory clicks if no container or inventory screen is open
                 if (action is ContainerAction.Click && action.target.inContainer != true &&
-                    player.containerMenu.containerId == 0 && inventoryScreen == null && mc.screen !is InventoryScreen
+                    player.containerMenu.containerId == 0 && inventoryScreen == null && mc.gui.screen() !is InventoryScreen
                 ) {
                     inventoryScreen = InventoryScreen(player)
                     openingInventory = true
                     try {
-                        mc.setScreen(inventoryScreen)
+                        mc.gui.setScreen(inventoryScreen)
                     } finally {
                         openingInventory = false
                     }
@@ -186,13 +186,15 @@ object ContainerManager : EventListener {
                     result = ContainerTaskResult.Failure("Container changed before click")
                     break
                 }
-                val success = with(action) { execute() }
+                val actionResult = with(action) { execute() }
                 coroutineContext.ensureActive()
-                if (!success) {
-                    result = ContainerTaskResult.Failure(action.failureReason)
-                    break
+                when (actionResult) {
+                    ContainerActionResult.SUCCESS -> task.completedActions++
+                    ContainerActionResult.FAILURE -> {
+                        result = ContainerTaskResult.Failure(action.failureReason)
+                        break
+                    }
                 }
-                task.completedActions++
             }
             wait(task.settings.endDelay.sample())
         } catch (_: CancellationException) {
@@ -215,6 +217,7 @@ object ContainerManager : EventListener {
     internal fun closeOwnedMenu(task: ContainerTask) {
         val player = mc.player ?: return
         if (task.ownedMenu != null && player.containerMenu === task.ownedMenu) player.closeContainer()
+        task.ownedMenu = null
         restoreMovementIfAllowed()
     }
 
@@ -233,7 +236,7 @@ object ContainerManager : EventListener {
     /**
      * Restores held movement keys after the task stops blocking them
      */
-    internal fun restoreMovementIfAllowed() {
+    private fun restoreMovementIfAllowed() {
         if (!movementKeysSuppressed || activeTask?.stopsMovement == true) return
         movementKeysSuppressed = false
         KeyMapping.setAll()

@@ -25,6 +25,7 @@ import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.phys.Vec3
 import quoi.QuoiMod
 import quoi.QuoiMod.mc
+import quoi.annotations.Init
 import quoi.api.events.*
 import quoi.api.skyblock.dungeon.Dungeon
 import quoi.api.skyblock.dungeon.Dungeon.dungeonItemDrops
@@ -37,6 +38,7 @@ import quoi.utils.inGame
 /**
  * Bridges fabric's own event hooks and packet handling.
  */
+@Init
 object EventDispatcher {
     var totalTicks = 0
         private set
@@ -58,7 +60,7 @@ object EventDispatcher {
         }
         ClientTickEvents.END_CLIENT_TICK.register { if (inGame) TickEvent.End().post() }
 
-        LevelRenderEvents.END_MAIN.register { if (inGame) RenderEvent.World(it).post() }
+        LevelRenderEvents.COLLECT_SUBMITS.register { if (inGame) RenderEvent.World(it).post() }
 
         ClientLifecycleEvents.CLIENT_STARTED.register { GameEvent.Load().post() }
         ClientLifecycleEvents.CLIENT_STOPPING.register { GameEvent.Unload().post() }
@@ -89,6 +91,10 @@ object EventDispatcher {
         }
 
         ScreenEvents.BEFORE_INIT.register { _, screen, _, _ ->
+            ScreenEvents.remove(screen).register {
+                GuiEvent.Removed(it).post()
+            }
+
             ScreenMouseEvents.allowMouseClick(screen).register { _, click ->
                 val event = GuiEvent.Click(screen, click.x, click.y, click.button(), true)
                 event.post()
@@ -103,7 +109,7 @@ object EventDispatcher {
         }
 
         HudElementRegistry.attachElementBefore(VanillaHudElements.SLEEP, Identifier.fromNamespaceAndPath(QuoiMod.MOD_ID, "quoi_hud")) { ctx, a ->
-            if (mc.options.hideGui || mc.level == null || mc.player == null) return@attachElementBefore
+            if (mc.gui.hud.isHidden || mc.level == null || mc.player == null) return@attachElementBefore
             RenderEvent.Overlay(ctx, a).post()
         }
     }

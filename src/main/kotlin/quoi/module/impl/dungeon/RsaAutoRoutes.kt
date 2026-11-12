@@ -75,9 +75,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         "Before a route begins, step exactly onto the middle of its green start ring (the room recorder's start aligner).")
     private val startKey: quoi.module.settings.impl.KeybindComponent = register(keybind("Go to route start",
         desc = "Etherwarp to the nearest green start ring of the room you're in (the interactive map's pathfinder finds the way)."))
-        .onPress { if (enabled && mc.screen == null && !editMode) goToStart() }
+        .onPress { if (enabled && mc.gui.screen() == null && !editMode) goToStart() }
     private val addBlockKey by keybind("Add/remove break block", Keybinds.KEY_SEMICOLON, "Look at a block while in a break ring to add or remove it.")
-        .onPress { if (mc.screen == null) addOrRemoveBlock() }
+        .onPress { if (mc.gui.screen() == null) addOrRemoveBlock() }
 
     private val source by selector("Routes", "RSA", listOf("RSA", "Ashfall"),
         desc = "Ashfall: config/quoi!/ashfall_routes.json (Ashfall's Main.json, run in its order with its recorded angles). RSA: config/quoi!/rsa_routes.json (editable with /rsa add).")
@@ -482,17 +482,17 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         }
         // RSA's trigger: a click restarts the rings you're in and skips their waits
         on<MouseEvent.Click> {
-            if (button != 0 || !state || !enabled || mc.screen != null || realNode == null) return@on
+            if (button != 0 || !state || !enabled || mc.gui.screen() != null || realNode == null) return@on
             onTrigger()
         }
 
         on<TickEvent.Start>(Priority.LOW) {
-            if (enabled && tick - closeArmed in 0..60 && mc.screen is net.minecraft.client.gui.screens.inventory.ContainerScreen) { mc.player?.closeContainer(); closeArmed = -1000 }
+            if (enabled && tick - closeArmed in 0..60 && mc.gui.screen() is net.minecraft.client.gui.screens.inventory.ContainerScreen) { mc.player?.closeContainer(); closeArmed = -1000 }
             onTick()
         }
         on<TickEvent.End> { restoreAlignCamera(); if (enabled) actIfSent() }
         on<KeyEvent.Input>(Priority.LOWEST) {
-            if (!enabled || editMode || mc.screen != null) return@on
+            if (!enabled || editMode || mc.gui.screen() != null) return@on
             val stepTo = stepTarget
             val sa = stepAligner
             if (stepTo != null && sa != null) {
@@ -572,9 +572,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
 
     private fun tickRoute() {
         val player = mc.player ?: return
-        if (!enabled || editMode || mc.screen != null || Recorders.busy) {
-            why = if (mc.screen != null) "screen open" else if (Recorders.busy) "recorder busy" else "off"
-            if (mc.screen == null) dropSecret()
+        if (!enabled || editMode || mc.gui.screen() != null || Recorders.busy) {
+            why = if (mc.gui.screen() != null) "screen open" else if (Recorders.busy) "recorder busy" else "off"
+            if (mc.gui.screen() == null) dropSecret()
             releaseAttack(); return
         }
         val list = roomNodes()
@@ -1658,7 +1658,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         if (mc.level!!.getBlockState(target).block == net.minecraft.world.level.block.Blocks.REDSTONE_BLOCK) trace("secret: the redstone key onto ${target.toShortString()}")
         Recorders.noteUse()
         mc.gameMode?.useItemOn(p, InteractionHand.MAIN_HAND, hit)
-        p.swing(InteractionHand.MAIN_HAND)
+        player.swing(InteractionHand.MAIN_HAND)
         clickedSecrets += target; clickedAt = tick; runSecrets++; runLastAction = tick
         trace("secret: clicked ${target.toShortString()}")
         secretTarget = null; jumpClick = null; turned = false; motion = null; limiter = null
@@ -1778,7 +1778,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
      */
     private fun actIfSent() {
         val p = mc.player ?: return
-        if (mc.screen != null || editMode || Recorders.busy) return
+        if (mc.gui.screen() != null || editMode || Recorders.busy) return
         val a = aim ?: return
         when (why) {
             "send rotation" -> if (yawDiff(p.yRotLast, a.first) <= 0.001f && abs(p.xRotLast - a.second) <= 0.001f) current?.let { runNode(it) }
@@ -2040,7 +2040,11 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         val old = net.minecraft.world.entity.PositionMoveRotation.calculateAbsolute(before, packet.change(), packet.relatives()).position()
         p.xo = old.x; p.yo = old.y; p.zo = old.z
         p.xOld = old.x; p.yOld = old.y; p.zOld = old.z
+        //? if >=26.3 {
+        /*conn.send(net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket(packet.id(), moved.position().x, moved.position().y, moved.position().z, moved.yRot(), moved.xRot()))
+        *///?} else {
         conn.send(net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket(packet.id()))
+        //?}
         conn.send(net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.PosRot(p.x, p.y, p.z, moved.yRot(), moved.xRot(), false, false))
         p.yRotLast = moved.yRot(); p.xRotLast = moved.xRot()
     }
@@ -2521,7 +2525,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     @JvmStatic
     fun updateMiningInput() {
         val block = if (current?.type == RsaType.BREAK) mineBlock else barBlock
-        if (!enabled || block == null || mc.screen != null) { releaseAttack(); return }
+        if (!enabled || block == null || mc.gui.screen() != null) { releaseAttack(); return }
         val p = mc.player ?: return
         val breakerIn = (0..8).firstOrNull { p.inventory.getItem(it).skyblockId == "DUNGEONBREAKER" }
         if (breakerIn != null && p.inventory.selectedSlot != breakerIn) { releaseAttack(); return }
@@ -3274,7 +3278,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private fun turnCamera() {
         val p = mc.player ?: return
         val target = aim ?: return
-        if ((current == null && secretTarget == null && teleportFrom == null && !fallAiming && inNode == null) || mc.screen != null) return
+        if ((current == null && secretTarget == null && teleportFrom == null && !fallAiming && inNode == null) || mc.gui.screen() != null) return
         if (yawDiff(p.yRot, target.first) < 0.05f && abs(p.xRot - target.second) < 0.05f) { p.rotate(target.first, target.second); turned = true; return }
         turned = false
         // (the look to go to moved: a new turn from where the camera is now. The natural turn's speed scales with how far
@@ -3454,7 +3458,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     fun debugState(): String? {
         if (!enabled || (current == null && inNode == null && secretTarget == null && teleportFrom == null && runStart < 0)) return null
         val p = mc.player ?: return null
-        return "tick=$tick why=$why screen=${mc.screen?.javaClass?.simpleName} busy=${Recorders.busy} edit=$editMode node=${current?.let(::name)} in=${inNode?.let(::name)} aim=${aim?.let { "%.2f/%.2f".format(it.first, it.second) }} turned=$turned " +
+        return "tick=$tick why=$why screen=${mc.gui.screen()?.javaClass?.simpleName} busy=${Recorders.busy} edit=$editMode node=${current?.let(::name)} in=${inNode?.let(::name)} aim=${aim?.let { "%.2f/%.2f".format(it.first, it.second) }} turned=$turned " +
             "crouched=$crouched act=$actionTicks tp=${teleportFrom != null} secret=${secretTarget?.toShortString()} bar=${barBlock?.toShortString()} " +
             "mine=${mineBlock?.toShortString()} boom=${boomBlock?.toShortString()} restore=${restoreLook != null} awaits=${inNode?.awaits?.let { "${it.collected}/${it.secrets}" }}"
     }

@@ -75,7 +75,7 @@ object SecretAura : ToggleableGroup(
         on<TickEvent.End> {
             if (ClearExecutor.active) return@on
             if (quoi.module.impl.dungeon.recorder.Recorders.busy) return@on // boss routes click their own levers
-            if ((mc.screen != null && !inContainer) || (Dungeon.inBoss && !inBoss)) return@on
+            if ((mc.gui.screen() != null && !inContainer) || (Dungeon.inBoss && !inBoss)) return@on
 
             val currentTime = System.currentTimeMillis()
             val iterator = clickedBlocks.long2LongEntrySet().fastIterator()
@@ -116,8 +116,9 @@ object SecretAura : ToggleableGroup(
             val fullCircleFov = auraFov >= 360
 
             val sqEssence = skullRange.sq
-            val sqRange = if (inBoss && Dungeon.inBoss) bossRange.sq else range.sq
-            val maxRange = maxOf(range, skullRange)
+            val interactionRange = if (inBoss && Dungeon.inBoss) bossRange else range
+            val sqRange = interactionRange.sq
+            val maxRange = maxOf(interactionRange, skullRange)
 
             val searchBox = AABB(eyePos, eyePos).inflate(maxRange)
             val minPos = BlockPos.containing(searchBox.minX, searchBox.minY, searchBox.minZ)

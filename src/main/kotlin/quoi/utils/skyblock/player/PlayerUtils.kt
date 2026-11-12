@@ -25,7 +25,7 @@ import quoi.utils.SoundUtils
 import quoi.utils.WorldUtils.startPrediction
 import quoi.utils.blockPos
 import quoi.utils.floorPos
-import quoi.utils.skyblock.item.ItemUtils.getBreakerCharges
+import quoi.utils.skyblock.item.BreakerUtils.getBreakerCharges
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.player.RotationUtils.pitch
 import quoi.utils.skyblock.player.RotationUtils.yaw
@@ -49,9 +49,9 @@ object PlayerUtils {
         stayAlive: Int = 20,
         fadeOut: Int = 0,
     ) {
-        mc.gui.setTimes(fadeIn, stayAlive, fadeOut)
-        mc.gui.setTitle(literal(title))
-        mc.gui.setSubtitle(literal(subtitle))
+        mc.gui.hud.setTimes(fadeIn, stayAlive, fadeOut)
+        mc.gui.hud.setTitle(literal(title))
+        mc.gui.hud.setSubtitle(literal(subtitle))
         if (playSound) {
             SoundUtils.play(sound, volume, pitch)
         }
@@ -117,11 +117,7 @@ object PlayerUtils {
 
     private fun isPhysicallyDown(key: InputConstants.Key): Boolean {
         if (!mc.isWindowActive || mc.player == null) return false
-        return when (key.type) {
-            InputConstants.Type.MOUSE -> Mouse.isButtonDown(key.value)
-            InputConstants.Type.KEYSYM -> key.value >= 0 && Keyboard.isKeyDown(key.value)
-            InputConstants.Type.SCANCODE -> false
-        }
+        return key.value >= 0 && Keyboard.isKeyDown(key)
     }
 
     fun LocalPlayer.leftClick() {

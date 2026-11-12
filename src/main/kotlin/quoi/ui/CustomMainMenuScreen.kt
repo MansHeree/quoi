@@ -18,6 +18,11 @@ import net.minecraft.client.input.InputWithModifiers
 import net.minecraft.client.multiplayer.ServerData
 import net.minecraft.client.multiplayer.resolver.ServerAddress
 import net.minecraft.client.renderer.texture.DynamicTexture
+//? if >=26.4 {
+/*import net.minecraft.client.renderer.texture.TextureContents
+import net.minecraft.client.renderer.texture.TextureProvider2d
+import net.minecraft.server.packs.resources.ResourceManager
+*///? }
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import quoi.QuoiMod
@@ -56,12 +61,12 @@ class CustomMainMenuScreen(
         }
 
         val multiplayerAllowed = minecraft.allowsMultiplayer() && !minecraft.isDemo
-        addButton("Singleplayer") { minecraft.setScreen(SelectWorldScreen(this)) }
-        addButton("Multiplayer", multiplayerAllowed) { minecraft.setScreen(JoinMultiplayerScreen(this)) }
+        addButton("Singleplayer") { minecraft.gui.setScreen(SelectWorldScreen(this)) }
+        addButton("Multiplayer", multiplayerAllowed) { minecraft.gui.setScreen(JoinMultiplayerScreen(this)) }
         if (CustomMainMenu.showHypixelButton) addButton("Join Hypixel", multiplayerAllowed) { joinServer("Hypixel", "mc.hypixel.net") }
         if (CustomMainMenu.showP3SimButton) addButton("Join P3Sim", multiplayerAllowed) { joinServer("P3Sim", "p3sim.net") }
         //~ if >=26.3 'minecraft.options, false)' -> 'minecraft.options)'
-        addButton("Options") { minecraft.setScreen(OptionsScreen(this, minecraft.options, false)) }
+        addButton("Options") { minecraft.gui.setScreen(OptionsScreen(this, minecraft.options, false)) }
         externalTitleButtons.forEach { button ->
             addButton(button.message.string.noControlCodes.trim(), button.active) { input ->
                 if (button.active && button.visible) button.onPress(input)
@@ -90,8 +95,7 @@ class CustomMainMenuScreen(
     override fun extractBackground(guiGraphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, deltaTicks: Float) {
         val background = loadedImage
         if (background != null) drawCover(guiGraphics, BACKGROUND_ID)
-        //~ if >=26.2 'extractPanorama(guiGraphics, deltaTicks)' -> 'minecraft.gameRenderer.panorama().extractRenderState(guiGraphics, width, height)'
-        else extractPanorama(guiGraphics, deltaTicks)
+        else minecraft.gameRenderer.panorama().extractRenderState(guiGraphics, width, height)
 
         val dim = (CustomMainMenu.dimAmount.coerceIn(0f, 1f) * 255).toInt() shl 24
         guiGraphics.fill(0, 0, width, height, dim)
@@ -125,6 +129,18 @@ class CustomMainMenuScreen(
         sampledMenuColour = null
         loadedImage = file?.let {
             runCatching {
+                //? if >=26.4 {
+                /*minecraft.textureManager.registerProvider(BACKGROUND_ID, object : TextureProvider2d() {
+                    override fun prepareState(resourceManager: ResourceManager, id: Identifier): TextureContents {
+                        val image = loadNativeImage(file)
+                        loadedImageWidth = image.width
+                        loadedImageHeight = image.height
+                        sampledMenuColour = sampleColour(image)
+                        return TextureContents(image, null)
+                    }
+                })
+                minecraft.textureManager.getTexture(BACKGROUND_ID) as TextureResources
+                *///? } else {
                 val image = loadNativeImage(file)
                 loadedImageWidth = image.width
                 loadedImageHeight = image.height
@@ -132,6 +148,7 @@ class CustomMainMenuScreen(
                 DynamicTexture({ "quoi custom main menu background" }, image).also {
                     minecraft.textureManager.register(BACKGROUND_ID, it)
                 }
+                //? }
             }.onFailure { error ->
                 QuoiMod.logger.error("Failed to load custom main menu background: ${file.absolutePath}", error)
             }.getOrNull()

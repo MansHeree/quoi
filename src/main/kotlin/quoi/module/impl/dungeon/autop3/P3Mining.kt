@@ -18,6 +18,7 @@ import quoi.utils.getDirection
 import quoi.utils.skyblock.player.PlayerUtils
 import quoi.utils.skyblock.player.SwapManager
 import java.io.File
+import quoi.utils.center
 
 internal object P3Mining {
     private var blocks = emptyList<BlockPos>()
@@ -33,7 +34,7 @@ internal object P3Mining {
         val player = mc.player ?: return
         val level = mc.level ?: return
         if (!AutoP3.normalMining || AutoP3.editMode || !AutoP3.enabled || !Dungeon.inBoss ||
-            Dungeon.floor?.floorNumber != 7 || mc.screen != null) {
+            Dungeon.floor?.floorNumber != 7 || mc.gui.screen() != null) {
             cancel()
             return
         }
@@ -59,7 +60,7 @@ internal object P3Mining {
                     val swap = SwapManager.swapToSlot(tool)
                     if (!swap.success) return@withItemAim
                     if (!swap.already) quoi.module.impl.dungeon.autop3.AutoP3.wait(1)
-                    while (mc.player === player && mc.level === level && mc.screen == null &&
+                    while (mc.player === player && mc.level === level && mc.gui.screen() == null &&
                         player.inventory.selectedSlot == tool && !level.getBlockState(target).isAir &&
                         target.distToCenterSqr(player.eyePosition) <= reach * reach) {
                         val hit = player.pick(reach, 1f, false) as? BlockHitResult
