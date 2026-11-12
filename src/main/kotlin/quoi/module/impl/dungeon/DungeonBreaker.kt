@@ -47,10 +47,11 @@ object DungeonBreaker : Module(
 ) {
     @Suppress("unused")
     private val chargesHud by textHud("Charges display") {
-        visibleIf { player.mainHandItem.skyblockId == "DUNGEONBREAKER" }
+        // (HUDs are set up before there is a player)
+        visibleIf { mc.player?.mainHandItem?.skyblockId == "DUNGEONBREAKER" }
         textPair(
             string = "Charges:",
-            supplier = { getBreakerCharges(player.mainHandItem) },
+            supplier = { mc.player?.let { getBreakerCharges(it.mainHandItem) } ?: 0 },
             labelColour = colour,
             shadow = shadow,
             font = font
