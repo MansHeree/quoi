@@ -1,6 +1,7 @@
 package quoi.utils.ui.hud
 
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import quoi.QuoiMod.logger
 import quoi.QuoiMod.mc
 import quoi.api.abobaui.constraints.Constraint
 import quoi.api.abobaui.constraints.Positions
@@ -98,12 +99,15 @@ object HudManager : EventListener {
         overlay = UIOverlay(aloba {
             huds.forEach { hud ->
                 if (hud.inContainer) return@forEach
-                val element = hud.Element()
-                hud.element = element
-                element.add()
-                val scope = Hud.Scope(element, preview = false)
-                hud.scope = scope
-                hud.builder(scope)
+                // (one HUD failing to build must not stop the ones after it)
+                runCatching {
+                    val element = hud.Element()
+                    hud.element = element
+                    element.add()
+                    val scope = Hud.Scope(element, preview = false)
+                    hud.scope = scope
+                    hud.builder(scope)
+                }.onFailure { logger.error("[HudManager] couldn't build the {} HUD", hud.name, it) }
             }
         }).apply { open() }
     }

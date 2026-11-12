@@ -22,7 +22,8 @@ import kotlin.math.roundToInt
 @Init
 object SkyblockPlayer : EventListener, Shortcuts {
     inline val health: Int
-        get() = player.let { (maxHealth * it.health / it.maxHealth).toInt() }
+        // (HUDs read this while they are set up, before there is a player)
+        get() = mc.player?.let { (maxHealth * it.health / it.maxHealth).toInt() } ?: 0
     var maxHealth: Int = 0
         private set
     var absorption: Int = 0
