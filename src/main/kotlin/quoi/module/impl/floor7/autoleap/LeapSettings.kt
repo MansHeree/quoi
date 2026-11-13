@@ -54,7 +54,7 @@ abstract class LeapSettings(parent: Module, name: String, val automatic: Boolean
 
     protected fun leapToDoorOpener(name: String): Boolean {
         if (!doorOpenerLeap || name == player.name.string || disableAfterBloodOpen && Dungeon.bloodOpen) return false
-        Leaps.leap(name)
+        Leaps.leap(name, auto = automatic)
         return true
     }
 
