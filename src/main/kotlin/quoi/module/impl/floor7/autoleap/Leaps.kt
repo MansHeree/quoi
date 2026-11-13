@@ -65,8 +65,11 @@ object Leaps : Module(
         }
     }
 
-    fun leap(name: String) = LeapManager.leap(name, settings = containerSettings, swapBack = swapBack)
-    fun leap(clazz: DungeonClass) = LeapManager.leap(clazz, settings = containerSettings, swapBack = swapBack)
+    /** [auto]: Auto Leap's, which stands down for a leap you make yourself (Fast Leap, /leap, a head you click). */
+    fun leap(name: String, auto: Boolean = false) =
+        LeapManager.leap(name, settings = containerSettings, swapBack = swapBack, auto = auto)
+    fun leap(clazz: DungeonClass, auto: Boolean = false) =
+        LeapManager.leap(clazz, settings = containerSettings, swapBack = swapBack, auto = auto)
 
     private fun preset(save: Boolean) {
         val name = presetName.trim()

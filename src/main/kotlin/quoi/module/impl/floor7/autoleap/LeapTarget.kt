@@ -39,10 +39,10 @@ class LeapTarget(
         val name = nameOverride() ?: targetName.takeIf { Leaps.byName }
         if (name != null) {
             if (name.isBlank()) return false
-            Leaps.leap(name)
+            Leaps.leap(name, auto = group.automatic)
         } else {
             if (targetClass.selected == DungeonClass.Unknown) return false
-            Leaps.leap(targetClass.selected)
+            Leaps.leap(targetClass.selected, auto = group.automatic)
         }
         return true
     }

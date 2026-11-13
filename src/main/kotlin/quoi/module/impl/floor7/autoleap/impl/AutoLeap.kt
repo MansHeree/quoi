@@ -1,13 +1,11 @@
 package quoi.module.impl.floor7.autoleap.impl
 
 import net.minecraft.client.player.AbstractClientPlayer
-import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
 import net.minecraft.world.phys.AABB
 import quoi.QuoiMod.logger
 import quoi.api.events.BossBarEvent
 import quoi.api.events.ChatEvent
 import quoi.api.events.DungeonEvent
-import quoi.api.events.PacketEvent
 import quoi.api.events.TickEvent
 import quoi.api.events.core.on
 import quoi.api.skyblock.dungeon.Dungeon
@@ -21,6 +19,10 @@ import quoi.module.impl.floor7.autoleap.LeapTarget
 import quoi.module.impl.floor7.autoleap.Leaps
 import quoi.module.settings.UIComponent.Companion.childOf
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
+import quoi.utils.skyblock.player.LeapManager
+
+// (the S2 stack leap's target, Bers, does two terminals in section 2)
+private const val STACK_TARGET_TERMINALS = 2
 
 class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = true) {
     private val firstCrush = LeapTarget(
@@ -39,20 +41,24 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
     private val recore by switch(
         "Recore",
         desc = "Once section 4 is done, leap to whichever teammate is in the core or waiting at its door, as soon as one is. " +
-            "Doesn't leap if you're there already. Takes over from the S4 leap."
+            "Doesn't leap if you're there already, or once you've leapt yourself. Takes over from the S4 leap."
     )
     private var recoreArmed = false
     private var recoreWaiting = false
+    private var recoreArmedAt = 0L
     // (in front of the core's door on section 4's side, where people wait for it to open (54.5, 115, 50.5), and its entrance)
     private val coreDoor = AABB(50.0, 110.0, 48.0, 59.0, 121.0, 59.0)
     private val s2Stack = LeapTarget(
         this, "S2 stack leap",
-        "In section 2, after your first terminal, leap to the target to stack their terminal. Doesn't leap if you had " +
-            "Melody or that terminal finished the section. The section leaps carry on as normal after it.",
+        "In section 2, after your first terminal, leap to the target to stack their terminals while they still have one " +
+            "or two of their two left (Bers does two there). Doesn't leap if that terminal finished the section. The " +
+            "section leaps carry on as normal after it.",
         defaultClass = DungeonClass.Berserk
     ) { Floor7.inPhase(Phase.P3) }
     private var s2StackDone = false
-    private var hadMelody = false
+    // (section 2 terminals each player has done so far, by lowercase name)
+    private val s2Terminals = HashMap<String, Int>()
+    private val terminalMessage = Regex("^(.{1,16}) (?:activated|completed) (?:a )?terminal! \\((\\d)/(\\d)\\)")
     private var crystalCount = 0
     private var crushCount = 0
     private var p4Leaped = false
@@ -90,24 +96,15 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
             }
         }
 
-        // S2 stack leap: only your first terminal in section 2 counts, whatever it was and however long it took
+        // S2 stack leap: only your first terminal in section 2 counts, whatever it was (Melody too) and however long it took
         on<ChatEvent.Packet> {
-            if (!s2Stack.enabled || s2StackDone || !s2Stack.matches()) return@on
-            val (done, total) = Regex("^${Regex.escape(player.name.string)} (?:activated|completed) (?:a )?terminal! \\((\\d)/(\\d)\\)")
-                .find(unformatted)?.destructured ?: return@on
+            val (name, done, total) = terminalMessage.find(unformatted)?.destructured ?: return@on
             // (section 2 is the only one with 8 objectives; the stage itself can still read section 1 until its gate goes)
+            if (total == "8") name.lowercase().let { s2Terminals[it] = (s2Terminals[it] ?: 0) + 1 }
+            if (name != player.name.string || !s2Stack.enabled || s2StackDone || !s2Stack.matches()) return@on
             if (Floor7.getStageAt() != Stage.S2 && total != "8") return@on
             s2StackDone = true
-            if (hadMelody) {
-                logger.info("[AutoLeap] S2 stack skipped: you had Melody in section 2")
-                return@on
-            }
             stackTerminal(done.toInt(), total.toInt())
-        }
-
-        // (Melody opening for you in section 2 means you stay: the completion message doesn't say which terminal it was)
-        on<PacketEvent.Received, ClientboundOpenScreenPacket> {
-            if (packet.title.string.contains("Click the button on time!") && Floor7.getStageAt() == Stage.S2) hadMelody = true
         }
 
         on<BossBarEvent.Update> {
@@ -130,6 +127,11 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
                 recoreWaiting = false
                 return@on
             }
+            if (LeapManager.lastOwnLeap > recoreArmedAt) {
+                recoreWaiting = false
+                logger.info("[AutoLeap] recore dropped: you leapt yourself")
+                return@on
+            }
             if (Floor7.getStageAt() == Stage.S5 || coreDoor.contains(player.position())) {
                 recoreWaiting = false
                 logger.info("[AutoLeap] recore skipped: you are at the core already")
@@ -141,7 +143,7 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
             val target = inCore ?: alive.firstOrNull { it.entity?.let { e -> coreDoor.contains(e.position()) } == true } ?: return@on
             recoreWaiting = false
             logger.info("[AutoLeap] recore: leaping to {} {} from {}", target.name, if (inCore != null) "in the core" else "at the core door", player.blockPosition())
-            Leaps.leap(target.name)
+            Leaps.leap(target.name, auto = true)
         }
 
         on<DungeonEvent.DoorOpen> {
@@ -158,17 +160,27 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
         if (done >= total) return logger.info("[AutoLeap] S2 stack skipped: section 2 is done ({}/{})", done, total)
         val mate = s2Stack.teammate()
             ?: return logger.info("[AutoLeap] S2 stack skipped: no living teammate matches its target")
+        val theirs = s2Terminals[mate.name.lowercase()] ?: 0
+        if (theirs >= STACK_TARGET_TERMINALS) {
+            return logger.info("[AutoLeap] S2 stack skipped: {} has done {} section 2 terminals already", mate.name, theirs)
+        }
         if (mate.entity?.let { player.distanceTo(it) < 5f } == true) {
             return logger.info("[AutoLeap] S2 stack skipped: you are next to {} already", mate.name)
         }
-        logger.info("[AutoLeap] S2 stack: leaping to {} after your first section 2 terminal ({}/{})", mate.name, done, total)
-        Leaps.leap(mate.name)
+        logger.info(
+            "[AutoLeap] S2 stack: leaping to {} after your first section 2 terminal ({}/{}), {} of their {} left",
+            mate.name, done, total, STACK_TARGET_TERMINALS - theirs, STACK_TARGET_TERMINALS
+        )
+        Leaps.leap(mate.name, auto = true)
     }
 
     private fun armRecore() {
         if (!recore || recoreArmed) return
         recoreArmed = true
+        // (you leapt yourself just before section 4 finished: that was your leap)
+        LeapManager.autoLeapHold()?.let { return logger.info("[AutoLeap] recore skipped: {}", it) }
         recoreWaiting = true
+        recoreArmedAt = System.currentTimeMillis()
         logger.info("[AutoLeap] recore: waiting for a teammate at the core")
     }
 
@@ -189,7 +201,8 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
         pickedUpRelic = false
         recoreArmed = false
         recoreWaiting = false
+        recoreArmedAt = 0L
         s2StackDone = false
-        hadMelody = false
+        s2Terminals.clear()
     }
 }

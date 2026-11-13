@@ -43,18 +43,26 @@ object LeapManager : EventListener {
     private const val COOLDOWN_QUEUE_MS = 1000L
     // (a head you clicked in a leap menu quoi didn't open: a teleport within this long after is that leap)
     private const val OWN_LEAP_WINDOW_MS = 2000L
+    // Auto Leap holds off this long after a leap you made yourself (from its latest step: your click, its head, its
+    // teleport), so a trigger that comes in just after you leapt ahead of it doesn't leap you again
+    private const val OWN_LEAP_HOLD_MS = 2500L
 
     private data class LeapRequest(
-        val target: DungeonPlayer,
+        // (a leap of yours that takes over Auto Leap's running one changes its target, and makes it yours)
+        @Volatile var target: DungeonPlayer,
         val settings: IContainerSettings,
         val swapBack: Boolean,
         val menuRetries: Int = 0,
         val timing: LeapTiming = LeapTiming(),
         // (the leap whose menu just didn't come: the other one goes first if it's ready)
         val avoid: LeapItem? = null,
+        /** Auto Leap's, not one you made yourself: it gives way to yours. */
+        @Volatile var auto: Boolean = false,
     ) {
         /** The leap item this one was made with. */
         @Volatile var item: LeapItem? = null
+        /** Its head has been clicked: it's happening. */
+        @Volatile var headSent = false
     }
 
     /** When each step of a leap happened, in ms after it was asked for (a retry keeps the first ask's). */
@@ -91,6 +99,20 @@ object LeapManager : EventListener {
     @Volatile private var menuContainerId = -1
     @Volatile private var menuLeap: LeapItem? = null
     @Volatile private var ownLeap: Pair<LeapItem, Long>? = null
+
+    /** When you last leapt yourself (asked for it, clicked its head, or it teleported you); 0 for not in this world. */
+    @Volatile var lastOwnLeap = 0L
+        private set
+
+    /** Why an Auto Leap leap wouldn't go right now (a leap you made yourself is on its way or just landed), or null. */
+    fun autoLeapHold(): String? = (currentPlan(auto = true) as? LeapPlan.Skip)?.why
+
+    private fun currentPlan(auto: Boolean) = planLeap(
+        auto, activeLeap?.inFlight(), pendingLeap?.inFlight(), teleportWatch?.inFlight(),
+        lastOwnLeap.takeIf { it > 0L }?.let { System.currentTimeMillis() - it }, OWN_LEAP_HOLD_MS,
+    )
+
+    private fun LeapRequest.inFlight() = LeapInFlight(target.name, auto, headSent, menuOverdue())
 
     /** Ticks until a leap in your hotbar can be used again (the sooner of the two). */
     val leapCD: Double
@@ -152,6 +174,7 @@ object LeapManager : EventListener {
             menuContainerId = -1
             menuLeap = null
             ownLeap = null
+            lastOwnLeap = 0L
             task?.cancel()
             resetActiveLeap()
         }
@@ -168,12 +191,19 @@ object LeapManager : EventListener {
             menuLeap = LeapItem.of(mc.player?.mainHandItem?.skyblockId)
         }
 
-        // A head you clicked yourself in a leap menu (one quoi didn't open, an Auto P3 leap ring's say): that leap's
-        // cooldown starts with the teleport that follows, like quoi's own.
+        // A head clicked in a leap menu. During one of quoi's leaps it's that leap's, which is happening now. Otherwise
+        // you clicked it yourself (in a menu quoi didn't open, an Auto P3 leap ring's say): that leap's cooldown starts
+        // with the teleport that follows, like quoi's own.
         on<PacketEvent.Sent, ServerboundContainerClickPacket> {
-            if (activeLeap != null || packet.containerId() != menuContainerId) return@on
+            if (packet.containerId() != menuContainerId) return@on
+            activeLeap?.let {
+                it.headSent = true
+                if (!it.auto) lastOwnLeap = System.currentTimeMillis()
+                return@on
+            }
             val item = menuLeap ?: return@on
             ownLeap = item to System.currentTimeMillis()
+            lastOwnLeap = System.currentTimeMillis()
         }
 
         on<PacketEvent.Received, ClientboundPlayerPositionPacket> {
@@ -183,6 +213,7 @@ object LeapManager : EventListener {
                 ownLeap = null
                 val item = leap.item
                 if (item != null) startCooldown(item, fromTeleport = true)
+                if (!leap.auto) lastOwnLeap = System.currentTimeMillis()
                 logTiming(leap, "teleported +${leap.timing.now()}ms" + (item?.let { ", next ${it.label} in ${readyIn(it)}ms" } ?: ""))
                 return@on
             }
@@ -190,6 +221,7 @@ object LeapManager : EventListener {
             ownLeap = null
             if (System.currentTimeMillis() - clickedAt > OWN_LEAP_WINDOW_MS) return@on
             startCooldown(item, fromTeleport = true)
+            lastOwnLeap = System.currentTimeMillis()
             logger.info("[LeapManager] you leapt with {} yourself, next one in {}ms", item.label, readyIn(item))
         }
 
@@ -218,28 +250,32 @@ object LeapManager : EventListener {
         }
     }
 
+    /** [auto]: Auto Leap's, which stands down for a leap you make yourself (see [planLeap]). */
     fun leap(
         name: String,
         settings: IContainerSettings = CONTAINER_MENU,
         swapBack: Boolean = false,
+        auto: Boolean = false,
     ) {
         check(mc.isSameThread) { "Leap requests must be submitted on the client thread" }
         if (name == "" || !inDungeons) return
 
         val teammate = dungeonTeammatesNoSelf.firstOrNull { !it.isDead && it.name == name }
-        startLeap(teammate, formatName(name), settings, swapBack)
+        startLeap(teammate, formatName(name), settings, swapBack, auto)
     }
 
+    /** [auto]: Auto Leap's, which stands down for a leap you make yourself (see [planLeap]). */
     fun leap(
         clazz: DungeonClass,
         settings: IContainerSettings = CONTAINER_MENU,
         swapBack: Boolean = false,
+        auto: Boolean = false,
     ) {
         check(mc.isSameThread) { "Leap requests must be submitted on the client thread" }
         if (clazz == DungeonClass.Unknown || !inDungeons) return
 
         val teammate = dungeonTeammatesNoSelf.firstOrNull { !it.isDead && it.clazz == clazz }
-        startLeap(teammate, "&${clazz.colourCode}${clazz.name}", settings, swapBack)
+        startLeap(teammate, "&${clazz.colourCode}${clazz.name}", settings, swapBack, auto)
     }
 
     private fun startLeap(
@@ -247,8 +283,16 @@ object LeapManager : EventListener {
         formattedTarget: String,
         settings: IContainerSettings,
         swapBack: Boolean,
+        auto: Boolean,
     ) {
         teammate ?: return modMessage("&cFailed to leap! $formattedTarget &cnot found")
+
+        // Auto Leap doesn't leap while one you made yourself is on its way or just landed; yours goes ahead of its
+        val plan = when (val p = currentPlan(auto)) {
+            is LeapPlan.Skip -> return logger.info("[LeapManager] auto leap to {} skipped: {}", teammate.name, p.why)
+            is LeapPlan.Go -> p
+        }
+        if (!auto) lastOwnLeap = System.currentTimeMillis()
 
         // A leap whose menu isn't coming (Hypixel ignored the use, still on cooldown there say) gives way to this one;
         // otherwise every click would just queue behind it until it timed out. The other leap goes first if it's ready.
@@ -261,7 +305,20 @@ object LeapManager : EventListener {
             resetActiveLeap()
         }
 
-        val request = LeapRequest(teammate, settings, swapBack, avoid = avoid)
+        // Auto Leap's queued leap makes way for yours, and its running one goes to your target if no head was clicked
+        // yet: the menu it's opening (or has open) is yours now, so it's one leap
+        if (plan.dropQueued) pendingLeap?.takeIf { it.auto }?.let {
+            logger.info("[LeapManager] auto leap to {} dropped: you're leaping to {} yourself", it.target.name, teammate.name)
+            pendingLeap = null
+        }
+        if (plan.takeOver) activeLeap?.takeIf { it.auto && !it.headSent }?.let { running ->
+            logger.info("[LeapManager] your leap to {} takes over the auto leap to {}", teammate.name, running.target.name)
+            running.target = teammate
+            running.auto = false
+            return
+        }
+
+        val request = LeapRequest(teammate, settings, swapBack, avoid = avoid, auto = auto)
         val openLeapMenu = (mc.gui.screen() as? AbstractContainerScreen<*>)?.takeIf { it.title.string == "Spirit Leap" }
 
         if (!inProgress && pendingLeap == null && openLeapMenu != null && ContainerManager.activeTask == null) {
