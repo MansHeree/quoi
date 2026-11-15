@@ -45,6 +45,10 @@ object AutoInvincibility : Module(
     private val priority by selector("Priority", Priority.PhoenixFirst, desc = "Invincibility priority from first to last.")
     private val swapDelay by slider("Swap delay", 0, 0, 40, 1, desc = "Ticks to wait before swapping after an invincibility proc.", unit = "t")
     private val phoenixSwapMethod by selector("Swap method", PhoenixSwapMethod.RodSwap, desc = "Method used to swap to the Phoenix pet. Rod Swap ignores input blocking.").childOf(::usePhoenixPet)
+    private val swapBack by switch(
+        "Swap back",
+        desc = "Swaps back to your previous pet after Phoenix procs, or when it hasn't procced 5s after the swap. Off: you stay on Phoenix."
+    ).childOf(::usePhoenixPet)
     private val bossOnly by switch("Boss only", desc = "Only triggers while being in boss room.")
     private val p3Only by switch("Phase 3 only", desc = "Only triggers during phase 3.")
     private val containerSettings = ContainerSettings(this)
@@ -219,6 +223,7 @@ object AutoInvincibility : Module(
     }
 
     private fun swapToPreviousPet(message: String) {
+        if (!swapBack) return
         val pet = previousPet?.takeIf { it.isNotBlank() } ?: return
         val swapId = phoenixSwapId
         val watchId = phoenixWatchId
