@@ -1,22 +1,27 @@
 package quoi.module.impl.floor7.autoleap.impl
 
 import net.minecraft.client.player.AbstractClientPlayer
+import net.minecraft.network.protocol.game.ClientboundSoundPacket
+import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.phys.AABB
 import quoi.QuoiMod.logger
 import quoi.api.events.BossBarEvent
 import quoi.api.events.ChatEvent
 import quoi.api.events.DungeonEvent
+import quoi.api.events.PacketEvent
 import quoi.api.events.TickEvent
 import quoi.api.events.core.on
 import quoi.api.skyblock.dungeon.Dungeon
 import quoi.api.skyblock.dungeon.Floor7
 import quoi.api.skyblock.dungeon.enums.DungeonClass
+import quoi.api.skyblock.dungeon.enums.Floor
 import quoi.api.skyblock.dungeon.enums.Phase
 import quoi.api.skyblock.dungeon.enums.Stage
 import quoi.module.Module
 import quoi.module.impl.floor7.autoleap.LeapSettings
 import quoi.module.impl.floor7.autoleap.LeapTarget
 import quoi.module.impl.floor7.autoleap.Leaps
+import quoi.module.impl.floor7.autoleap.NecronDeathWatch
 import quoi.module.settings.UIComponent.Companion.childOf
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.player.LeapManager
@@ -37,6 +42,14 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
     private val stormEnrage = LeapTarget(
         this, "Storm enrage leap", "Leap when Storm becomes enraged while P2 is active."
     ) { Floor7.inPhase(Phase.P2) }
+    // (Middle leap goes on Necron's "Goodbye.", mid-fight, and P4 leap at about 5% of his health; this one waits for the kill)
+    private val necronDeath = LeapTarget(
+        this, "Necron death leap",
+        "Leap the moment Necron dies in M7, from any position, ahead of the relics: when NoammAddons' Necron Dead title " +
+            "shows (his boss bar empties) or its relic timer starts (his death sound), whichever comes first.",
+        defaultClass = DungeonClass.Healer,
+    ) { Dungeon.floor == Floor.M7 && Floor7.inPhase(Phase.P4, Phase.P5) }
+    private val necronWatch = NecronDeathWatch()
     private val firstDragonDeathLeap = LeapTarget(
         this,
         "First dragon death leap", "Leap when first dragon dies."
@@ -87,6 +100,7 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
 
         on<ChatEvent.Packet> {
             if (!Floor7.inF7Boss) return@on
+            necronWatch.chat(unformatted)
             when (unformatted) {
                 "[BOSS] Storm: Oof", "[BOSS] Storm: Ouch, that hurt!" -> when (++crushCount) {
                     1 -> firstCrush.leap()
@@ -120,6 +134,16 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
             if (progress !in 0.001f..0.051f || !unformatted.contains("necron", ignoreCase = true)) return@on
             p4Leaped = true
             p4.leap()
+        }
+
+        // Necron death leap: whichever of his two death signs comes first
+        on<BossBarEvent.Update> {
+            if (Floor7.inF7Boss && necronWatch.bossBar(unformatted, progress)) necronDied("his boss bar emptied")
+        }
+        on<PacketEvent.Received, ClientboundSoundPacket> {
+            if (Floor7.inF7Boss && necronWatch.sound(packet.sound.value() == SoundEvents.WITHER_HURT, packet.volume, packet.pitch)) {
+                necronDied("his death sound")
+            }
         }
 
         on<TickEvent.End> {
@@ -193,6 +217,11 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
         Leaps.leap(mate.name, auto = true)
     }
 
+    private fun necronDied(how: String) {
+        logger.info("[AutoLeap] Necron died ({}): death leap {} at {}", how, if (necronDeath.enabled) "on" else "off", player.blockPosition())
+        necronDeath.leap()
+    }
+
     private fun armRecore() {
         if (!recore || recoreArmed) return
         recoreArmed = true
@@ -219,6 +248,7 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
         p4Leaped = false
         pickedUpRelic = false
         relicAt = 0L
+        necronWatch.reset()
         recoreArmed = false
         recoreWaiting = false
         recoreArmedAt = 0L
