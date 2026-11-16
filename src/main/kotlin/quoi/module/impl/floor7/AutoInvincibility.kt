@@ -101,7 +101,7 @@ object AutoInvincibility : Module(
                     InvincibilityType.PHOENIX -> usePhoenixPet && !isPhoenixEquipped()
                 }
             } ?: run {
-                if (routePlaying) return@on modMessage("§eRoute playing; skipping mask swap.")
+                if (routePlaying) return@on modMessage("§eRoute playing; no rod swap: ${phoenixSkipReason()}")
                 swapToPreviousPet("§cNo invincibility left, swapping back to previous pet.")
                 return@on
             }
@@ -260,6 +260,13 @@ object AutoInvincibility : Module(
         }
 
         return true
+    }
+
+    /** Why a mask pop during a boss route doesn't rod swap (routes never equip masks). */
+    private fun phoenixSkipReason() = when {
+        !usePhoenixPet -> "Phoenix Pet is off."
+        InvincibilityType.PHOENIX.currentCooldown > 0 -> "Phoenix is on cooldown."
+        else -> "Phoenix is already on."
     }
 
     private fun isPhoenixEquipped(): Boolean {
