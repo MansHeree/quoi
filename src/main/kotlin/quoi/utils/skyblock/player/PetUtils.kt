@@ -42,7 +42,7 @@ import quoi.utils.skyblock.item.ItemUtils.loreString
 @OptIn(Internal::class)
 object PetUtils : EventListener, Shortcuts {
     private val summonPattern = Regex("^You (summoned|despawned) your (.+?)(?: ✦)?!$")
-    private val autopetPattern = Regex("^Autopet equipped your \\[Lvl (\\d+)] (.+?)! VIEW RULE$")
+    private val autopetPattern = PetMessages.autopet
     private val levelUpPattern = Regex("^Your (.+?) leveled up to level (\\d+)!$")
     private val petMenuPattern = Regex("""^(?:\(\d+/\d+\) )?Pets$""")
     private val petItemNamePattern = Regex("""^(?:⭐\s*)?\[Lvl\s+(\d+)]\s+(.+?)(?:\s+✦)?$""")
@@ -79,7 +79,7 @@ object PetUtils : EventListener, Shortcuts {
         }
 
         on<ChatEvent.Packet> {
-            if (!Location.inSkyblock) return@on
+            if (!PetMessages.heard(unformatted, Location.inSkyblock, Location.onHypixel)) return@on
 
             summonPattern.matchEntire(unformatted)?.destructured?.let { (action, name) ->
                 val pet = if (action == "summoned") {
