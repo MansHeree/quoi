@@ -18,7 +18,8 @@ class LeapPlanTest {
         queued: LeapInFlight? = null,
         landing: LeapInFlight? = null,
         ownLeapAgoMs: Long? = null,
-    ) = planLeap(auto, running, queued, landing, ownLeapAgoMs, holdMs = 2500)
+        ownTriggerAgoMs: Long? = null,
+    ) = planLeap(auto, running, queued, landing, ownLeapAgoMs, holdMs = 2500, ownTriggerAgoMs = ownTriggerAgoMs)
 
     @Test
     fun `an auto leap goes when nothing of yours is going`() {
@@ -48,6 +49,35 @@ class LeapPlanTest {
         assertEquals(LeapPlan.Go(), plan(auto = true, ownLeapAgoMs = 60_000))
     }
 
+    // 2026-11-16, M7 P5 as mage: you leapt down to the healer for your relic 2278-2496 ms before picking it up, and the
+    // relic leap was skipped for it in 4 runs of 7 (one blue relic took 16.6 s to place)
+    @Test
+    fun `a relic leap goes after the leap that took you down to your relic`() {
+        for (ago in listOf(2278L, 2357L, 2378L, 2496L)) {
+            assertEquals(LeapPlan.Go(), plan(auto = true, ownLeapAgoMs = ago, ownTriggerAgoMs = 0))
+        }
+        // (the relic came a while before the phase did: still the leap before it)
+        assertEquals(LeapPlan.Go(), plan(auto = true, ownLeapAgoMs = 1900, ownTriggerAgoMs = 900))
+    }
+
+    @Test
+    fun `a relic leap is skipped once you leapt yourself after picking the relic up, however long ago`() {
+        assertIs<LeapPlan.Skip>(plan(auto = true, ownLeapAgoMs = 0, ownTriggerAgoMs = 0))
+        assertIs<LeapPlan.Skip>(plan(auto = true, ownLeapAgoMs = 200, ownTriggerAgoMs = 900))
+        assertIs<LeapPlan.Skip>(plan(auto = true, ownLeapAgoMs = 3000, ownTriggerAgoMs = 4000))
+    }
+
+    @Test
+    fun `a relic leap is skipped while your leap is on its way`() {
+        assertIs<LeapPlan.Skip>(plan(auto = true, running = own("A"), ownTriggerAgoMs = 0))
+        assertIs<LeapPlan.Skip>(plan(auto = true, queued = own("A"), ownTriggerAgoMs = 0))
+        assertIs<LeapPlan.Skip>(plan(auto = true, landing = own("A", headSent = true), ownLeapAgoMs = 5000, ownTriggerAgoMs = 0))
+    }
+
+    @Test
+    fun `a relic leap goes with no leap of yours at all`() =
+        assertEquals(LeapPlan.Go(), plan(auto = true, running = auto("A"), ownTriggerAgoMs = 0))
+
     // (the S4 double leap: Recore's leap was opening its menu when you left-clicked Fast Leap)
     @Test
     fun `your leap takes over Auto Leap's running one before its head is clicked`() =
@@ -75,7 +105,7 @@ class LeapPlanTest {
     fun `a leap of yours always goes`() {
         val states = listOf(null, own("A"), auto("A"), own("A", headSent = true), auto("A", headSent = true), auto("A", overdue = true))
         for (running in states) for (queued in states) for (landing in states) for (ago in listOf(null, 0L, 100L, 5000L)) {
-            assertIs<LeapPlan.Go>(plan(auto = false, running, queued, landing, ago))
+            for (trigger in listOf(null, 0L, 3000L)) assertIs<LeapPlan.Go>(plan(auto = false, running, queued, landing, ago, trigger))
         }
     }
 }

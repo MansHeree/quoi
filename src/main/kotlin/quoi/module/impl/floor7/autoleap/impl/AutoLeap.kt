@@ -67,6 +67,9 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
     private var crushCount = 0
     private var p4Leaped = false
     private var pickedUpRelic = false
+    // (when your relic came into your hotbar: you set the relic leap off, so your leap down to the relic before it doesn't
+    // hold it back; that's often under Auto Leap's 2.5 s hold, as you get there just before the relics spawn)
+    private var relicAt = 0L
     private var firstDragonDied = false
     private val relicIds = setOf("GREEN_KING_RELIC", "PURPLE_KING_RELIC", "BLUE_KING_RELIC", "ORANGE_KING_RELIC", "RED_KING_RELIC")
 
@@ -120,9 +123,14 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
         }
 
         on<TickEvent.End> {
-            if (pickedUpRelic || !relic.enabled || !relic.matches()) return@on
-            if (player.inventory.getItem(8).skyblockId !in relicIds) return@on
-            pickedUpRelic = relic.leap()
+            if (pickedUpRelic || !relic.enabled || !Floor7.inF7Boss) return@on
+            if (player.inventory.getItem(8).skyblockId !in relicIds) {
+                relicAt = 0L
+                return@on
+            }
+            if (relicAt == 0L) relicAt = System.currentTimeMillis()
+            if (!relic.matches()) return@on
+            pickedUpRelic = relic.leap(ownTriggerAt = relicAt)
         }
 
         // Recore: from the end of section 4 until a teammate is in the core, or at its door waiting for it to open
@@ -210,6 +218,7 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
         crushCount = 0
         p4Leaped = false
         pickedUpRelic = false
+        relicAt = 0L
         recoreArmed = false
         recoreWaiting = false
         recoreArmedAt = 0L

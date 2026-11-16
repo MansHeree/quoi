@@ -29,6 +29,11 @@ sealed interface LeapPlan {
  * doesn't leap while yours is on its way, or within [holdMs] after it ([ownLeapAgoMs], from its latest step). Yours never
  * waits on Auto Leap: its queued leap is dropped, and its running one goes to your target if no head was clicked yet.
  * A leap of yours always goes.
+ *
+ * An auto leap that you set off yourself ([ownTriggerAgoMs] ago: your relic came into your hotbar) can't have been made
+ * by a leap of yours from before that, so only one since then holds it back, however long ago that was. (The hold is for
+ * triggers you can leap ahead of. You leap down to your relic a couple of seconds before it spawns, and that isn't the
+ * relic leap.)
  */
 fun planLeap(
     auto: Boolean,
@@ -37,6 +42,7 @@ fun planLeap(
     landing: LeapInFlight?,
     ownLeapAgoMs: Long?,
     holdMs: Long,
+    ownTriggerAgoMs: Long? = null,
 ): LeapPlan {
     if (!auto) return LeapPlan.Go(
         takeOver = running != null && running.auto && !running.headSent && !running.menuOverdue,
@@ -44,6 +50,12 @@ fun planLeap(
     )
     listOfNotNull(running, queued, landing).firstOrNull { !it.auto }?.let {
         return LeapPlan.Skip("your leap to ${it.target} is on its way")
+    }
+    if (ownTriggerAgoMs != null) {
+        if (ownLeapAgoMs != null && ownLeapAgoMs <= ownTriggerAgoMs) {
+            return LeapPlan.Skip("you leapt yourself ${ownLeapAgoMs}ms ago, after setting it off ${ownTriggerAgoMs}ms ago")
+        }
+        return LeapPlan.Go()
     }
     if (ownLeapAgoMs != null && ownLeapAgoMs < holdMs) return LeapPlan.Skip("you leapt yourself ${ownLeapAgoMs}ms ago")
     return LeapPlan.Go()

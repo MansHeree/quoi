@@ -65,11 +65,14 @@ object Leaps : Module(
         }
     }
 
-    /** [auto]: Auto Leap's, which stands down for a leap you make yourself (Fast Leap, /leap, a head you click). */
-    fun leap(name: String, auto: Boolean = false) =
-        LeapManager.leap(name, settings = containerSettings, swapBack = swapBack, auto = auto)
-    fun leap(clazz: DungeonClass, auto: Boolean = false) =
-        LeapManager.leap(clazz, settings = containerSettings, swapBack = swapBack, auto = auto)
+    /**
+     * [auto]: Auto Leap's, which stands down for a leap you make yourself (Fast Leap, /leap, a head you click).
+     * [ownTriggerAt]: when you set it off yourself (your relic pickup); see [LeapManager.leap].
+     */
+    fun leap(name: String, auto: Boolean = false, ownTriggerAt: Long = 0L) =
+        LeapManager.leap(name, settings = containerSettings, swapBack = swapBack, auto = auto, ownTriggerAt = ownTriggerAt)
+    fun leap(clazz: DungeonClass, auto: Boolean = false, ownTriggerAt: Long = 0L) =
+        LeapManager.leap(clazz, settings = containerSettings, swapBack = swapBack, auto = auto, ownTriggerAt = ownTriggerAt)
 
     private fun preset(save: Boolean) {
         val name = presetName.trim()

@@ -108,10 +108,14 @@ object LeapManager : EventListener {
     /** Why an Auto Leap leap wouldn't go right now (a leap you made yourself is on its way or just landed), or null. */
     fun autoLeapHold(): String? = (currentPlan(auto = true) as? LeapPlan.Skip)?.why
 
-    private fun currentPlan(auto: Boolean) = planLeap(
-        auto, activeLeap?.inFlight(), pendingLeap?.inFlight(), teleportWatch?.inFlight(),
-        lastOwnLeap.takeIf { it > 0L }?.let { System.currentTimeMillis() - it }, OWN_LEAP_HOLD_MS,
-    )
+    private fun currentPlan(auto: Boolean, ownTriggerAt: Long = 0L): LeapPlan {
+        val now = System.currentTimeMillis()
+        return planLeap(
+            auto, activeLeap?.inFlight(), pendingLeap?.inFlight(), teleportWatch?.inFlight(),
+            lastOwnLeap.takeIf { it > 0L }?.let { now - it }, OWN_LEAP_HOLD_MS,
+            ownTriggerAt.takeIf { it > 0L }?.let { now - it },
+        )
+    }
 
     private fun LeapRequest.inFlight() = LeapInFlight(target.name, auto, headSent, menuOverdue())
 
@@ -251,32 +255,40 @@ object LeapManager : EventListener {
         }
     }
 
-    /** [auto]: Auto Leap's, which stands down for a leap you make yourself (see [planLeap]). */
+    /**
+     * [auto]: Auto Leap's, which stands down for a leap you make yourself (see [planLeap]). [ownTriggerAt]: when you set
+     * Auto Leap's leap off yourself (your relic came into your hotbar), so a leap of yours from before then doesn't hold it.
+     */
     fun leap(
         name: String,
         settings: IContainerSettings = CONTAINER_MENU,
         swapBack: Boolean = false,
         auto: Boolean = false,
+        ownTriggerAt: Long = 0L,
     ) {
         check(mc.isSameThread) { "Leap requests must be submitted on the client thread" }
         if (name == "" || !inDungeons) return
 
         val teammate = dungeonTeammatesNoSelf.firstOrNull { !it.isDead && it.name == name }
-        startLeap(teammate, formatName(name), settings, swapBack, auto)
+        startLeap(teammate, formatName(name), settings, swapBack, auto, ownTriggerAt)
     }
 
-    /** [auto]: Auto Leap's, which stands down for a leap you make yourself (see [planLeap]). */
+    /**
+     * [auto]: Auto Leap's, which stands down for a leap you make yourself (see [planLeap]). [ownTriggerAt]: when you set
+     * Auto Leap's leap off yourself (your relic came into your hotbar), so a leap of yours from before then doesn't hold it.
+     */
     fun leap(
         clazz: DungeonClass,
         settings: IContainerSettings = CONTAINER_MENU,
         swapBack: Boolean = false,
         auto: Boolean = false,
+        ownTriggerAt: Long = 0L,
     ) {
         check(mc.isSameThread) { "Leap requests must be submitted on the client thread" }
         if (clazz == DungeonClass.Unknown || !inDungeons) return
 
         val teammate = dungeonTeammatesNoSelf.firstOrNull { !it.isDead && it.clazz == clazz }
-        startLeap(teammate, "&${clazz.colourCode}${clazz.name}", settings, swapBack, auto)
+        startLeap(teammate, "&${clazz.colourCode}${clazz.name}", settings, swapBack, auto, ownTriggerAt)
     }
 
     private fun startLeap(
@@ -285,11 +297,12 @@ object LeapManager : EventListener {
         settings: IContainerSettings,
         swapBack: Boolean,
         auto: Boolean,
+        ownTriggerAt: Long,
     ) {
         teammate ?: return modMessage("&cFailed to leap! $formattedTarget &cnot found")
 
         // Auto Leap doesn't leap while one you made yourself is on its way or just landed; yours goes ahead of its
-        val plan = when (val p = currentPlan(auto)) {
+        val plan = when (val p = currentPlan(auto, ownTriggerAt)) {
             is LeapPlan.Skip -> return logger.info("[LeapManager] auto leap to {} skipped: {}", teammate.name, p.why)
             is LeapPlan.Go -> p
         }

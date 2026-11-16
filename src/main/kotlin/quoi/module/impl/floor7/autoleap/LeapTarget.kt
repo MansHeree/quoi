@@ -34,15 +34,16 @@ class LeapTarget(
 
     override fun <K : Setting<T>, T> register(setting: K): K = group.register(setting)
 
-    fun leap(): Boolean {
+    /** [ownTriggerAt]: when you set this leap off yourself (your relic pickup), for Auto Leap; see [Leaps.leap]. */
+    fun leap(ownTriggerAt: Long = 0L): Boolean {
         if (!enabled || !matches()) return false
         val name = nameOverride() ?: targetName.takeIf { Leaps.byName }
         if (name != null) {
             if (name.isBlank()) return false
-            Leaps.leap(name, auto = group.automatic)
+            Leaps.leap(name, auto = group.automatic, ownTriggerAt = ownTriggerAt)
         } else {
             if (targetClass.selected == DungeonClass.Unknown) return false
-            Leaps.leap(targetClass.selected, auto = group.automatic)
+            Leaps.leap(targetClass.selected, auto = group.automatic, ownTriggerAt = ownTriggerAt)
         }
         return true
     }
