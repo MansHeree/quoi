@@ -80,6 +80,12 @@ internal object BossReplayChecks {
     // Superboom and Infiniboom do the same thing in a route.
     private val itemAliases = mapOf("INFINITE_SUPERBOOM_TNT" to "SUPERBOOM_TNT")
     fun sameItem(held: String?, recorded: String?) = (itemAliases[held] ?: held) == (itemAliases[recorded] ?: recorded)
+    /**
+     * A strong push that landed just before this tick ([ticksSinceBounce] <= 1) while a recorded bounce is up to [window]
+     * ticks ahead: the recorded bounce tick to carry on from (you're bouncing now), else null.
+     */
+    fun earlyBounceTick(knockbacks: List<Int>, index: Int, ticksSinceBounce: Int, window: Int = 3): Int? =
+        if (ticksSinceBounce > 1) null else knockbacks.firstOrNull { it > index && it - index <= window }
     /** Whether the recording was crouched for a click on tick [i]: the pose follows the sneak key a tick late, so it's the tick before's. */
     fun crouchedAt(frames: List<BossFrame>, i: Int): Boolean = (frames.getOrNull(i - 1) ?: frames[i]).sneak
     /** F7 boss phase (1-5) a block at this height belongs to; matches Floor7.getPhaseAt. */
