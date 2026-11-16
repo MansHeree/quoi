@@ -25,7 +25,7 @@ public class ClientLevelMixin {
     )
     private void quoi$onRemoveEntity(int entityId, Entity.RemovalReason removalReason, CallbackInfo ci) {
         Entity entity = ((ClientLevel) (Object) this).getEntity(entityId);
-        if (entity != null && new EntityEvent.Despawn(entity, removalReason).post()) ci.cancel();
+        if (entity != null && new EntityEvent.Remove(entity, removalReason).post()) ci.cancel();
     }
 
     @Inject(

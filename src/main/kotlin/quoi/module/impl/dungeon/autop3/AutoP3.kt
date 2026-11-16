@@ -272,7 +272,7 @@ object AutoP3 : Module(
                     }
                 }
                 is net.minecraft.network.protocol.game.ClientboundContainerClosePacket -> {
-                    if (quoi.api.skyblock.dungeon.Dungeon.inTerminal) {
+                    if (quoi.api.skyblock.dungeon.terminals.TerminalUtils.inTerminal) {
                         consumeTermClose()
                     }
                 }
@@ -282,7 +282,7 @@ object AutoP3 : Module(
         on<PacketEvent.Sent> {
             when (packet) {
                 is net.minecraft.network.protocol.game.ServerboundContainerClosePacket -> {
-                    if (quoi.api.skyblock.dungeon.Dungeon.inTerminal) {
+                    if (quoi.api.skyblock.dungeon.terminals.TerminalUtils.inTerminal) {
                         consumeTermClose()
                     }
                 }
@@ -361,7 +361,7 @@ object AutoP3 : Module(
             it.consumeTrigger()
             it.consumeTermClose()
         }
-        if (!quoi.api.skyblock.dungeon.Dungeon.inTerminal) {
+        if (!quoi.api.skyblock.dungeon.terminals.TerminalUtils.inTerminal) {
             rings.filter { it.isInNode(playerPos, oldPos) }.forEach {
                 it.consumeTerm()
             }

@@ -3,6 +3,7 @@ package quoi.api.skyblock
 import net.minecraft.world.entity.ai.attributes.Attributes
 import quoi.annotations.Init
 import quoi.api.events.ChatEvent
+import quoi.api.events.SkyblockPlayerEvent
 import quoi.api.events.TickEvent
 import quoi.api.events.WorldEvent
 import quoi.api.events.core.EventListener
@@ -148,6 +149,7 @@ object SkyblockPlayer : EventListener, Shortcuts {
             commandsTick = 80
         }
 
+        // TODO: make this less shit
         scheduleLoop {
             val name = player.inventory.getItem(39).displayName.string
             currentMask = when {
@@ -188,6 +190,7 @@ object SkyblockPlayer : EventListener, Shortcuts {
                 BONZO, SPIRIT -> (customCooldown * multiplier).toInt()
                 PHOENIX -> customCooldown
             }
+            SkyblockPlayerEvent.Invincibility.Proc(this).post()
         }
 
         private fun defaultCooldown(): Int {
@@ -211,7 +214,7 @@ object SkyblockPlayer : EventListener, Shortcuts {
         }
 
         fun getTime(): String {
-            val highlight = PetUtils.currentPet?.matches("Phoenix") == true && when(this) {
+            val highlight = PetUtils.currentPet?.matches("Phoenix") == true && when (this) {
                 BONZO -> currentMask == Mask.BONZO && PHOENIX.currentCooldown <= 0
                 SPIRIT -> currentMask == Mask.SPIRIT && PHOENIX.currentCooldown <= 0
                 PHOENIX -> (currentMask == Mask.SPIRIT && SPIRIT.currentCooldown <= 0)
