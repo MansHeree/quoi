@@ -182,6 +182,20 @@ class BossReplayChecksTest {
         assertTrue(kotlin.math.abs(slideEnd(stop) - 2.25) <= kotlin.math.abs(slideEnd(6) - 2.25))
     }
 
+    @Test fun earlyLavaBounceGoesStraightToTheRecordedBounce() {
+        // EE2 on the real server: the bounce recorded at tick 90 landed while playback was still on tick 89
+        assertEquals(90, BossReplayChecks.earlyBounceTick(listOf(90), 89, ticksSinceBounce = 1))
+        assertEquals(90, BossReplayChecks.earlyBounceTick(listOf(90), 87, ticksSinceBounce = 1))
+        assertEquals(90, BossReplayChecks.earlyBounceTick(listOf(90), 88, ticksSinceBounce = 0))
+        // more than 3 ticks early is not that bounce; an older push or none doesn't move playback
+        assertNull(BossReplayChecks.earlyBounceTick(listOf(90), 86, ticksSinceBounce = 1))
+        assertNull(BossReplayChecks.earlyBounceTick(listOf(90), 89, ticksSinceBounce = 2))
+        // on the bounce tick itself the normal sync handles it
+        assertNull(BossReplayChecks.earlyBounceTick(listOf(90), 90, ticksSinceBounce = 1))
+        assertNull(BossReplayChecks.earlyBounceTick(emptyList(), 89, ticksSinceBounce = 1))
+        assertEquals(40, BossReplayChecks.earlyBounceTick(listOf(10, 40, 42), 38, ticksSinceBounce = 1))
+    }
+
     @Test fun recordedClickUsesTheRecordingsPoseNotTheAlignersSneak() {
         val stand = frame().copy(sneak = false, use = false)
         val crouch = stand.copy(sneak = true)

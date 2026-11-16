@@ -153,6 +153,8 @@ abstract class MovementRecorder(
     private var cameraLag = 0.0
     private var cameraLagNanos = 0L
     private var lastServerKnockback = -100
+    /** [playTicks] of the last strong upward push (a lava bounce, what recordings mark), for catching early ones. */
+    private var lastServerBounce = -100
     // ticks since playback started; server pushes are timed against this, since resyncs move index around
     private var playTicks = 0
     private val knockbackMarks = mutableListOf<Int>()
@@ -323,6 +325,15 @@ abstract class MovementRecorder(
             }
             leverHold?.let { lever -> if (holdForLever(route, lever)) return@on }
             if (leverHold == null && planLeverStop(route)) return@on
+            // A bounce that lands before the recorded one (you got to the lava sooner): go to the recorded bounce now,
+            // like an early teleport, instead of playing the frames before it while you're already flying up.
+            BossReplayChecks.earlyBounceTick(route.knockbacks.orEmpty(), index, playTicks - lastServerBounce)
+                ?.takeIf { it !in consumedKnockbacks }?.let { bounce ->
+                    logger.info("[$name] bounce landed early: tick $index -> $bounce")
+                    cameraLag = cameraOffset() + (index - bounce)
+                    cameraLagNanos = System.nanoTime()
+                    index = bounce
+                }
             if (index in route.knockbacks.orEmpty() && index !in consumedKnockbacks) {
                 // Hold here until the recorded server push (lava bounce) actually arrives; give up after 10 ticks.
                 if (playTicks - lastServerKnockback <= 3 || knockbackWaitTicks >= 10) {
@@ -495,6 +506,7 @@ abstract class MovementRecorder(
         on<PacketEvent.ReceivedPost, net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket> {
             if (packet.id != mc.player?.id) return@on
             if (playback != null) lastServerKnockback = playTicks
+            if (playback != null && packet.movement.y >= 1.5) lastServerBounce = playTicks
             // Strong upward pushes (lava bounces) are server-timed: mark them so playback can wait for them on laggier servers.
             val frames = recording
             if (frames != null && !sessionPaused && packet.movement.y >= 1.5 && knockbackMarks.lastOrNull() != frames.size) knockbackMarks.add(frames.size)
@@ -1017,6 +1029,7 @@ abstract class MovementRecorder(
         attackClicked = false
         useClicked = false
         lastServerKnockback = -100
+        lastServerBounce = -100
         playTicks = 0
         knockbackMarks.clear()
         secretMarks.clear()
