@@ -10,6 +10,7 @@ import quoi.api.events.WorldEvent
 import quoi.api.events.core.asyncScope
 import quoi.api.events.core.on
 import quoi.api.input.Keybinds
+import quoi.api.input.Keyboard
 import quoi.config.Config
 import quoi.module.Module
 import quoi.module.settings.Setting.Companion.json
@@ -51,6 +52,13 @@ object AutoClicker: Module(
     private var rightBlockedUntilRelease = false
     private var lastHeldSlot = -1
     private var isMining = false
+
+    // A press made while the held item wasn't whitelisted goes to vanilla, which then thinks the button is held: a held
+    // attack key never resets vanilla's 10-tick miss delay (left clicks land about twice a second) and a held use key
+    // keeps a bow drawn, which eats every right click. So the clicker lifts that hold while it clicks and gives it back
+    // after, if the button is still down.
+    private val leftHold = HeldKeyTakeover()
+    private val rightHold = HeldKeyTakeover()
 
     private fun heldItemKey(): String? {
         val stack = player.mainHandItem.takeUnless { it.isEmpty } ?: return null
@@ -168,9 +176,11 @@ object AutoClicker: Module(
     private fun startClicking(isLeft: Boolean) {
         if (isLeft) {
             if (leftJob?.isActive == true) return
+            takeVanillaHold(true)
             leftJob = asyncScope.launch { click(true) }
         } else {
             if (rightJob?.isActive == true) return
+            takeVanillaHold(false)
             rightJob = asyncScope.launch { click(false) }
         }
     }
@@ -183,6 +193,26 @@ object AutoClicker: Module(
             rightJob?.cancel()
             rightJob = null
         }
+        giveBackVanillaHold(isLeft)
+    }
+
+    private fun vanillaKey(isLeft: Boolean) = if (isLeft) mc.options.keyAttack else mc.options.keyUse
+
+    private fun takeVanillaHold(isLeft: Boolean) {
+        if (isLeft && isMining) return // that hold is the clicker's own (Allow breaking blocks)
+        val key = vanillaKey(isLeft)
+        if (!(if (isLeft) leftHold else rightHold).onStart(vanillaDown = key.isDown)) return
+        key.isDown = false
+        if (!isLeft && player.isUsingItem) mc.gameMode?.releaseUsingItem(player)
+    }
+
+    private fun giveBackVanillaHold(isLeft: Boolean) {
+        val hold = if (isLeft) leftHold else rightHold
+        if (!hold.taken) return
+        val key = vanillaKey(isLeft)
+        if (!hold.onStop(buttonDown = mc.isWindowActive && Keyboard.isKeyDown(key.key))) return
+        if (isLeft) isMining = false
+        key.isDown = true
     }
 
     private fun updateMiningState() {
@@ -219,10 +249,35 @@ object AutoClicker: Module(
     }
 
     private fun reset() {
+        leftHold.clear()
+        rightHold.clear()
         stopClicking(true)
         stopClicking(false)
         mc.options.keyAttack.isDown = false
         isMining = false
         lastHeldSlot = -1
+    }
+}
+
+/** A vanilla key hold the auto clicker lifted when it started (the press had gone to vanilla), to give back when it stops. */
+internal class HeldKeyTakeover {
+    var taken = false
+        private set
+
+    /** The clicker starts: true if vanilla holds the key, so the clicker should lift that hold. */
+    fun onStart(vanillaDown: Boolean): Boolean {
+        taken = vanillaDown
+        return vanillaDown
+    }
+
+    /** The clicker stops: true if vanilla should get its hold back (one it had, and the button is still down). */
+    fun onStop(buttonDown: Boolean): Boolean {
+        val giveBack = taken && buttonDown
+        taken = false
+        return giveBack
+    }
+
+    fun clear() {
+        taken = false
     }
 }
