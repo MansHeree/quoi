@@ -375,7 +375,7 @@ abstract class MovementRecorder(
             player.rotate(frame.yaw, frame.pitch)
             mc.hitResult = player.pick(player.blockInteractionRange(), 1f, false)
             if (frame.use && !useHeld && waitForLeverPhase()) return@on
-            if (frame.use && !useHeld) aimAtRecordedLever(frame)
+            if (frame.use && !useHeld) aimAtRecordedLever(route.frames, index)
             if (needsTntClick(route, index) && mc.hitResult?.type == net.minecraft.world.phys.HitResult.Type.BLOCK) {
                 KeyMapping.click(mc.options.keyAttack.key)
                 logger.info("[$name] tnt-click tick=$index target=${(mc.hitResult as? net.minecraft.world.phys.BlockHitResult)?.blockPos}")
@@ -713,7 +713,7 @@ abstract class MovementRecorder(
         val frames = route.frames
         val lever = (index..minOf(index + 12, frames.size - 1)).firstOrNull { it > 0 && frames[it].use && !frames[it - 1].use } ?: return false
         if (lever in plannedLevers) return false
-        val hit = recordedHit(frames[lever])
+        val hit = recordedHit(frames, lever)
         val needed = BossReplayChecks.phaseAtY(hit.blockPos.y)
         val current = Floor7.getPhase().ordinal
         if (hit.type != net.minecraft.world.phys.HitResult.Type.BLOCK || level.getBlockState(hit.blockPos).block !is net.minecraft.world.level.block.LeverBlock ||
@@ -734,16 +734,21 @@ abstract class MovementRecorder(
         return holdForLever(route, lever)
     }
 
-    /** The block the recording was looking at on [f]: same map, recorded position and aim. */
-    private fun recordedHit(f: BossFrame): BlockHitResult {
-        val eye = Vec3(f.x, f.y + player.eyeHeight, f.z)
+    /**
+     * The block the recording was looking at on tick [i]: same map, recorded position and aim, from the recording's own
+     * eye height. Yours can differ: the start aligner holds sneak, so a route starting by a lever cast from crouching
+     * height, missed the lever and never planned its wait.
+     */
+    private fun recordedHit(frames: List<BossFrame>, i: Int): BlockHitResult {
+        val f = frames[i]
+        val eye = Vec3(f.x, f.y + quoi.utils.skyblock.player.PlayerUtils.getEyeHeight(BossReplayChecks.crouchedAt(frames, i)), f.z)
         val end = eye.add(Vec3.directionFromRotation(f.pitch, f.yaw).scale(player.blockInteractionRange()))
         return level.clip(net.minecraft.world.level.ClipContext(eye, end, net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, player))
     }
 
     /** Small position differences can make the recorded aim miss a lever: aim at the recorded lever for the click. */
-    private fun aimAtRecordedLever(f: BossFrame) {
-        val intended = recordedHit(f)
+    private fun aimAtRecordedLever(frames: List<BossFrame>, i: Int) {
+        val intended = recordedHit(frames, i)
         val isLever = intended.type == net.minecraft.world.phys.HitResult.Type.BLOCK && level.getBlockState(intended.blockPos).block is net.minecraft.world.level.block.LeverBlock
         val actual = mc.hitResult as? BlockHitResult
         if (isLever && actual?.blockPos != intended.blockPos) {

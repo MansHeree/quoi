@@ -80,6 +80,8 @@ internal object BossReplayChecks {
     // Superboom and Infiniboom do the same thing in a route.
     private val itemAliases = mapOf("INFINITE_SUPERBOOM_TNT" to "SUPERBOOM_TNT")
     fun sameItem(held: String?, recorded: String?) = (itemAliases[held] ?: held) == (itemAliases[recorded] ?: recorded)
+    /** Whether the recording was crouched for a click on tick [i]: the pose follows the sneak key a tick late, so it's the tick before's. */
+    fun crouchedAt(frames: List<BossFrame>, i: Int): Boolean = (frames.getOrNull(i - 1) ?: frames[i]).sneak
     /** F7 boss phase (1-5) a block at this height belongs to; matches Floor7.getPhaseAt. */
     fun phaseAtY(y: Int) = when { y > 210 -> 1; y > 155 -> 2; y > 100 -> 3; y > 45 -> 4; else -> 5 }
     /** Hotbar slot holding [item]: the recorded slot if it still has it, else the first match, else null. */
