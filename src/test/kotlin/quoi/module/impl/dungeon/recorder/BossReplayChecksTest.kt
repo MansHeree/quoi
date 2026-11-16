@@ -181,4 +181,17 @@ class BossReplayChecksTest {
         fun slideEnd(j: Int) = xs[j] + (xs[j] - xs[j - 1]) * k
         assertTrue(kotlin.math.abs(slideEnd(stop) - 2.25) <= kotlin.math.abs(slideEnd(6) - 2.25))
     }
+
+    @Test fun recordedClickUsesTheRecordingsPoseNotTheAlignersSneak() {
+        val stand = frame().copy(sneak = false, use = false)
+        val crouch = stand.copy(sneak = true)
+        // EE2 starts by its lever: the aligner sneaks you in, but the recording stood for the click on tick 1.
+        assertFalse(BossReplayChecks.crouchedAt(listOf(stand, stand.copy(use = true)), 1))
+        // the pose follows the sneak key a tick late
+        assertTrue(BossReplayChecks.crouchedAt(listOf(crouch, stand.copy(use = true)), 1))
+        assertFalse(BossReplayChecks.crouchedAt(listOf(stand, crouch.copy(use = true)), 1))
+        // a click on the first tick has no tick before it: its own key
+        assertTrue(BossReplayChecks.crouchedAt(listOf(crouch), 0))
+        assertFalse(BossReplayChecks.crouchedAt(listOf(stand), 0))
+    }
 }
