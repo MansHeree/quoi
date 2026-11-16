@@ -10,6 +10,7 @@ import quoi.annotations.Init
 import quoi.api.ServerInfo
 import quoi.api.events.ChatEvent
 import quoi.api.events.PacketEvent
+import quoi.api.events.SkyblockPlayerEvent
 import quoi.api.events.TickEvent
 import quoi.api.events.WorldEvent
 import quoi.api.events.core.EventListener
@@ -425,6 +426,7 @@ object LeapManager : EventListener {
                 lastLeap = System.currentTimeMillis()
                 // (until the teleport says when Hypixel started it)
                 leap.item?.let { startCooldown(it, fromTeleport = false) }
+                SkyblockPlayerEvent.Leap(leap.target).post()
                 modMessage("&aLeaping to ${formatName(leap.target)}")
                 leap.timing.clicked = leap.timing.now()
                 teleportWatch = leap

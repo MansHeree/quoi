@@ -260,7 +260,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
             val ring = activeRing
             if (ring?.action == "boom-term" && boomTerm.attempted) acquireBoomMob(ring,entity)
         }
-        on<EntityEvent.Despawn>(Priority.HIGHEST) {
+        on<EntityEvent.Remove>(Priority.HIGHEST) {
             val ring = activeRing
             if (ring?.action == "boom-term" && boomTerm.attempted &&
                 (reason == Entity.RemovalReason.KILLED || (entity as? LivingEntity)?.isDeadOrDying == true)) {
