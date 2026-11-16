@@ -20,6 +20,7 @@ import quoi.utils.ChatUtils.modMessage
 import quoi.utils.StringUtils.formattedString
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.item.ItemUtils.skyblockUuid
+import quoi.utils.skyblock.player.PlayerUtils
 import quoi.utils.skyblock.player.PlayerUtils.isLookingAtBreakable
 import quoi.utils.skyblock.player.PlayerUtils.leftClick
 import quoi.utils.skyblock.player.PlayerUtils.rightClick
@@ -53,12 +54,13 @@ object AutoClicker: Module(
     private var lastHeldSlot = -1
     private var isMining = false
 
-    // A press made while the held item wasn't whitelisted goes to vanilla, which then thinks the button is held: a held
-    // attack key never resets vanilla's 10-tick miss delay (left clicks land about twice a second) and a held use key
-    // keeps a bow drawn, which eats every right click. So the clicker lifts that hold while it clicks and gives it back
-    // after, if the button is still down.
-    private val leftHold = HeldKeyTakeover()
-    private val rightHold = HeldKeyTakeover()
+    // A press on an item the clicker clicks with is the clicker's (the mouse handler cancels it); on any other item it's
+    // vanilla's. Swapping items while holding hands the hold over: onto a clicker item the clicker lifts vanilla's hold (a
+    // held attack key never resets vanilla's 10-tick miss delay, so left clicks land about twice a second; a held use key
+    // keeps a bow drawn, which eats every right click), and off it onto another item vanilla gets the hold, so that item
+    // works as held.
+    private var leftClicking = false
+    private var rightClicking = false
 
     private fun heldItemKey(): String? {
         val stack = player.mainHandItem.takeUnless { it.isEmpty } ?: return null
@@ -68,6 +70,11 @@ object AutoClicker: Module(
     private fun shouldClick(isLeft: Boolean): Boolean {
         if (mc.gui.screen() != null) return false
         if (stopWhileSneaking && player.isShiftKeyDown) return false
+        return clicksWith(isLeft)
+    }
+
+    /** Whether the item in hand is one this side clicks with (whitelist, Dungeon Breaker). */
+    private fun clicksWith(isLeft: Boolean): Boolean {
         if (blockDungeonBreaker && player.mainHandItem.skyblockId == "DUNGEONBREAKER") return false
 
         val favList = if (isLeft) favLeft else favRight
@@ -174,43 +181,53 @@ object AutoClicker: Module(
     }
 
     private fun startClicking(isLeft: Boolean) {
+        liftVanillaHold(isLeft)
         if (isLeft) {
+            leftClicking = true
             if (leftJob?.isActive == true) return
-            takeVanillaHold(true)
             leftJob = asyncScope.launch { click(true) }
         } else {
+            rightClicking = true
             if (rightJob?.isActive == true) return
-            takeVanillaHold(false)
             rightJob = asyncScope.launch { click(false) }
         }
     }
 
     private fun stopClicking(isLeft: Boolean) {
+        val wasClicking: Boolean
         if (isLeft) {
+            wasClicking = leftClicking
+            leftClicking = false
             leftJob?.cancel()
             leftJob = null
         } else {
+            wasClicking = rightClicking
+            rightClicking = false
             rightJob?.cancel()
             rightJob = null
         }
-        giveBackVanillaHold(isLeft)
+        if (wasClicking) handHoldToVanilla(isLeft)
     }
 
     private fun vanillaKey(isLeft: Boolean) = if (isLeft) mc.options.keyAttack else mc.options.keyUse
 
-    private fun takeVanillaHold(isLeft: Boolean) {
-        if (isLeft && isMining) return // that hold is the clicker's own (Allow breaking blocks)
+    /** Every tick the clicker clicks: vanilla must not hold its key too (a press that went to vanilla, or one given back). */
+    private fun liftVanillaHold(isLeft: Boolean) {
         val key = vanillaKey(isLeft)
-        if (!(if (isLeft) leftHold else rightHold).onStart(vanillaDown = key.isDown)) return
+        if (!ClickerHold.liftVanilla(vanillaDown = key.isDown, clickerMining = isLeft && isMining)) return
         key.isDown = false
         if (!isLeft && player.isUsingItem) mc.gameMode?.releaseUsingItem(player)
     }
 
-    private fun giveBackVanillaHold(isLeft: Boolean) {
-        val hold = if (isLeft) leftHold else rightHold
-        if (!hold.taken) return
+    private fun handHoldToVanilla(isLeft: Boolean) {
         val key = vanillaKey(isLeft)
-        if (!hold.onStop(buttonDown = mc.isWindowActive && Keyboard.isKeyDown(key.key))) return
+        val toVanilla = ClickerHold.toVanilla(
+            clicksWithItem = clicksWith(isLeft),
+            buttonDown = mc.isWindowActive && Keyboard.isKeyDown(key.key),
+            inputBlocked = PlayerUtils.itemUseSuppressed,
+            screenOpen = mc.gui.screen() != null,
+        )
+        if (!toVanilla) return
         if (isLeft) isMining = false
         key.isDown = true
     }
@@ -249,8 +266,8 @@ object AutoClicker: Module(
     }
 
     private fun reset() {
-        leftHold.clear()
-        rightHold.clear()
+        leftClicking = false
+        rightClicking = false
         stopClicking(true)
         stopClicking(false)
         mc.options.keyAttack.isDown = false
@@ -259,25 +276,15 @@ object AutoClicker: Module(
     }
 }
 
-/** A vanilla key hold the auto clicker lifted when it started (the press had gone to vanilla), to give back when it stops. */
-internal class HeldKeyTakeover {
-    var taken = false
-        private set
+/** Who has a held mouse button when the item in hand changes under it: the clicker or vanilla. */
+internal object ClickerHold {
+    /** While the clicker clicks: lift vanilla's hold of the key, unless it's the clicker's own mining hold. */
+    fun liftVanilla(vanillaDown: Boolean, clickerMining: Boolean): Boolean = vanillaDown && !clickerMining
 
-    /** The clicker starts: true if vanilla holds the key, so the clicker should lift that hold. */
-    fun onStart(vanillaDown: Boolean): Boolean {
-        taken = vanillaDown
-        return vanillaDown
-    }
-
-    /** The clicker stops: true if vanilla should get its hold back (one it had, and the button is still down). */
-    fun onStop(buttonDown: Boolean): Boolean {
-        val giveBack = taken && buttonDown
-        taken = false
-        return giveBack
-    }
-
-    fun clear() {
-        taken = false
-    }
+    /**
+     * The clicker stopped while clicking: vanilla gets the hold if the button is still down on an item the clicker doesn't
+     * click with (a pause for sneaking keeps the item, so it doesn't), and nothing else holds the keys up (menu, input block).
+     */
+    fun toVanilla(clicksWithItem: Boolean, buttonDown: Boolean, inputBlocked: Boolean, screenOpen: Boolean): Boolean =
+        !clicksWithItem && buttonDown && !inputBlocked && !screenOpen
 }
