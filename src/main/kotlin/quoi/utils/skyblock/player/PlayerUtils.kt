@@ -36,6 +36,9 @@ object PlayerUtils {
 
     private val inputBlockers = mutableSetOf<Any>()
 
+    /** Whether something (a container task, Auto Hotbar) is holding item use and attack up right now. */
+    val itemUseSuppressed: Boolean get() = inputBlockers.isNotEmpty()
+
     inline val breakerSlot: Int?
         get() = (0..8).find { getBreakerCharges(mc.player?.inventory?.getItem(it) ?: ItemStack.EMPTY) > 0 }
 
