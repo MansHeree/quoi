@@ -25,8 +25,8 @@ import quoi.module.impl.dungeon.autoclear.pathToDoor
 import quoi.module.impl.dungeon.autoclear.pathToRoom
 import quoi.module.settings.UIComponent.Companion.childOf
 import quoi.module.settings.impl.KeybindComponent
-import quoi.utils.ChatUtils.modMessage
 import quoi.utils.commas
+import quoi.utils.ui.notifications.Notifications
 import quoi.utils.ui.screens.UIScreen.Companion.open
 
 /**
@@ -39,7 +39,11 @@ object InteractiveMap : Module(
     area = Island.Dungeon(inClear = true),
     tag = Tag.BETA
 ) {
-    private val keepChunks by switch("Keep chunks loaded", true, desc = "Keeps the chunks loaded. Good for long distances.")
+    private val keepChunks by switch(
+        "Keep chunks loaded",
+        true,
+        desc = "Keeps the chunks loaded. Good for long distances."
+    )
     private val closeOn by segmented("Close on", "Release", listOf("Release", "Repress"))
     val faceDoorOnArrival by switch("Face door on arrival", desc = "Faces the targeted door after arriving.")
 
@@ -57,17 +61,28 @@ object InteractiveMap : Module(
             if (mapOpen) mc.gui.setScreen(null)
         }
 
-    private val lockedKey: KeybindComponent = register(keybind("Locked door key", desc = "Teleports to the closest locked door"))
-        .onPress {
-            if (!enabled || !Dungeon.inClear || Dungeon.isDead) return@onPress
-            val door = getLockedDoor() ?: return@onPress modMessage("No locked doors found.")
-            pathToDoor(door, faceDoorOnArrival)
-        }
+    private val lockedKey: KeybindComponent =
+        register(keybind("Locked door key", desc = "Teleports to the closest locked door"))
+            .onPress {
+                if (!enabled || !Dungeon.inClear || Dungeon.isDead) return@onPress
+                if (Dungeon.currentRoom == null) return@onPress Notifications.warning(
+                    name,
+                    "Your current room hasn't been detected yet."
+                )
+                val door =
+                    getLockedDoor() ?: return@onPress Notifications.warning(name, "No reachable locked door was found.")
+                pathToDoor(door, faceDoorOnArrival, mapFeedback = true)
+            }
 
     private val visuals by text("Visuals")
     private val scale by slider("Map scale", 5f, 1f, 10f, 0.5f).childOf(::visuals)
     private val showHelp by switch("Show help", true, desc = "Shows the controls below the map.").childOf(::visuals)
-    val roomInCol by colourPicker("Highlight colour", Colour.GREY.withAlpha(0.5f), allowAlpha = true, desc = "Room the player currently in colour.").childOf(::visuals)
+    val roomInCol by colourPicker(
+        "Highlight colour",
+        Colour.GREY.withAlpha(0.5f),
+        allowAlpha = true,
+        desc = "Room the player currently in colour."
+    ).childOf(::visuals)
 
     val mapOpen: Boolean
         get() = mc.gui.screen()?.title?.string == "quoi clear map"
@@ -80,12 +95,14 @@ object InteractiveMap : Module(
 
     private fun map() = aboba("quoi clear map") {
         onClick {
-            active && !Dungeon.isDead && AutoRoutes.skipNode()
+            if (!active || Dungeon.isDead) return@onClick false
+            AutoRoutes.skipNode { Notifications.warning(name, it) }
         }
         onClick(button = 1) {
             if (!active || Dungeon.isDead) return@onClick false
-            val room = Dungeon.currentRoom ?: return@onClick false
-            pathToRoom(room, type = 1)
+            val room = Dungeon.currentRoom
+            if (room == null) Notifications.warning(name, "Your current room hasn't been detected yet.")
+            else pathToRoom(room, type = 1)
             true
         }
 
@@ -124,7 +141,10 @@ object InteractiveMap : Module(
 
                     listOf(
                         listOf("§bLeft click room / door§f: Travel", "§bRight click room§f: Route start"),
-                        listOf("§bLeft click empty space§f: Continue route", "§bRight click empty space§f: Return to route start")
+                        listOf(
+                            "§bLeft click empty space§f: Continue route",
+                            "§bRight click empty space§f: Return to route start"
+                        )
                     ).forEach { hints ->
                         group(constrain(w = Copying, h = hintSize)) {
                             hints.forEachIndexed { index, hint ->

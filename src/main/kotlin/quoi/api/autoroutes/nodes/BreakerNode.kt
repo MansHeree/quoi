@@ -58,7 +58,7 @@ class BreakerNode : RouteNode() {
         cooldown = 0
     }
 
-    override fun execute(pos: MutableVec3): Boolean {
+    override fun execute(pos: MutableVec3, onMissingItem: ((String) -> Unit)?): Boolean {
         if (blocks.isEmpty()) return true
         if (realBlocks.none { level.isLoaded(it) && !it.state.isAir }) return true
         if (cooldown > 0) {
@@ -94,7 +94,14 @@ class BreakerNode : RouteNode() {
         return false
     }
 
-    override fun render(ctx: LevelRenderContext, style: String, colour: Colour, fillColour: Colour, activeColour: Colour, thickness: Float) {
+    override fun render(
+        ctx: LevelRenderContext,
+        style: String,
+        colour: Colour,
+        fillColour: Colour,
+        activeColour: Colour,
+        thickness: Float
+    ) {
         super.render(ctx, style, colour, fillColour, activeColour, thickness)
         if (!inside() && AutoRoutes.breakerRing == null) return
         for (pos in realBlocks) {

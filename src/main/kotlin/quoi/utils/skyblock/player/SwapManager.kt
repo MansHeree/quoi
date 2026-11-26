@@ -13,6 +13,7 @@ import quoi.api.events.core.on
 import quoi.utils.ChatUtils.modMessage
 import quoi.utils.Shortcuts
 import quoi.utils.StringUtils.noControlCodes
+import quoi.utils.skyblock.item.ItemUtils.cleanName
 import quoi.utils.skyblock.item.ItemUtils.loreString
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 
@@ -74,23 +75,29 @@ object SwapManager : EventListener, Shortcuts {
         return if (lastKnownServerSlot == slot) SwapResult.SUCCESS else SwapResult.FAILED
     }
 
-    fun swapByName(name: String) = findAndSwap(name) { it.displayName.string.contains(name, true) }
 
     fun swapByLore(lore: String) = findAndSwap(lore) { it.loreString.noControlCodes.contains(lore, true) }
 
-    fun swapById(vararg skyblockIds: String) = findAndSwap(*skyblockIds) { stack ->
-        val id = stack.skyblockId
-        id != null && skyblockIds.any { it.equals(id, true) }
-    }
+    fun swapByName(name: String) = findAndSwap(name) { it.cleanName.contains(name, true) }
 
-    private inline fun findAndSwap(vararg items: String, predicate: (ItemStack) -> Boolean): SwapResult {
+    fun swapById(vararg skyblockIds: String, reportMissing: Boolean = true) =
+        findAndSwap(*skyblockIds, reportMissing = reportMissing) { stack ->
+            val id = stack.skyblockId
+            id != null && skyblockIds.any { it.equals(id, true) }
+        }
+
+    private inline fun findAndSwap(
+        vararg items: String,
+        reportMissing: Boolean = true,
+        predicate: (ItemStack) -> Boolean
+    ): SwapResult {
         for (i in 0..8) {
             val stack = player.inventory.getItem(i)
             if (stack.isEmpty) continue
             if (predicate(stack)) return swapToSlot(i)
         }
 
-        modMessage("Could not find ${items.joinToString(", ")}")
+        if (reportMissing) modMessage("Could not find ${items.joinToString(", ")}")
         return SwapResult.NOT_FOUND
     }
 }

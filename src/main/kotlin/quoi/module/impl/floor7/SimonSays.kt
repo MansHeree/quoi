@@ -43,9 +43,21 @@ object SimonSays : Module(
 ) {
     private val diagnosticLogging by switch("Diagnostic logging", true, desc = "Write detailed Simon Says events to logs/latest.log. Tick and rotation snapshots are throttled.")
     private val solver by switch("Solver")
-    private val firstCol by colourPicker("First colour", Colour.GREEN.withAlpha(0.5f), allowAlpha = true).childOf(::solver)
-    private val secondCol by colourPicker("Second colour", Colour.YELLOW.withAlpha(0.5f), allowAlpha = true).childOf(::solver)
-    private val thirdCol by colourPicker("Third colour", Colour.RED.withAlpha(0.5f), allowAlpha = true).childOf(::solver)
+    private val firstCol by colourPicker(
+        "First colour",
+        Colour.GREEN.withAlpha(0.5f),
+        allowAlpha = true
+    ).childOf(::solver)
+    private val secondCol by colourPicker(
+        "Second colour",
+        Colour.YELLOW.withAlpha(0.5f),
+        allowAlpha = true
+    ).childOf(::solver)
+    private val thirdCol by colourPicker(
+        "Third colour",
+        Colour.RED.withAlpha(0.5f),
+        allowAlpha = true
+    ).childOf(::solver)
 
     private val auto by switch("Auto")
     private val startClicks by slider("Start Clicks", 3, 1, 10, 1, "Number of clicks sent to start the device.").childOf(::auto)
@@ -158,7 +170,9 @@ object SimonSays : Module(
 
             if (pos.x == 110) {
                 if (updated.block == Blocks.STONE_BUTTON && updated.hasProperty(BlockStateProperties.POWERED) && updated.getValue(
-                        BlockStateProperties.POWERED)) {
+                        BlockStateProperties.POWERED
+                    )
+                ) {
                     val i = clicks.indexOf(pos)
                     if (i != -1) {
                         progress = i + 1
@@ -371,11 +385,13 @@ object SimonSays : Module(
         aim?.let {
             if (it.pos == pos && it.mode == rotationMode.selected && System.currentTimeMillis() - it.startedAt < 2000) return
         }
-        val target = Aim(pos, Vec3(
-            pos.x + 0.9375,
-            pos.y + 0.5 + Random.nextDouble(-0.045, 0.045),
-            pos.z + 0.5 + Random.nextDouble(-0.075, 0.075),
-        ), rotationMode.selected)
+        val target = Aim(
+            pos, Vec3(
+                pos.x + 0.9375,
+                pos.y + 0.5 + Random.nextDouble(-0.045, 0.045),
+                pos.z + 0.5 + Random.nextDouble(-0.075, 0.075),
+            ), rotationMode.selected
+        )
         aim = target
         trace("aim-created") { "pos=$pos point=${target.point} mode=${target.mode} yaw=${player.yRot} pitch=${player.xRot}" }
         val currentHit = player.pick(5.0, 1.0f, false) as? BlockHitResult

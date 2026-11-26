@@ -10,9 +10,9 @@ import quoi.api.skyblock.location.Area
 import quoi.module.settings.Setting
 import quoi.module.settings.SettingsDSL
 import quoi.module.settings.impl.Keybinding
-import quoi.utils.ChatUtils.modMessage
 import quoi.utils.Shortcuts
 import quoi.utils.ui.hud.HudDSL
+import quoi.utils.ui.notifications.Notifications
 
 abstract class Module(
     val name: String,
@@ -25,7 +25,7 @@ abstract class Module(
 ) : SettingsDSL(), HudDSL, Shortcuts, AreaBoundListener {
 
     override val running: Boolean
-        get() = enabled || alwaysActive
+        get() = enabled
 
     inline val active: Boolean
         get() = running && inEnvironment()
@@ -40,9 +40,6 @@ abstract class Module(
 
     protected inline val command get() = QuoiCommand.command
 
-    @Transient
-    val alwaysActive = this::class.java.isAnnotationPresent(AlwaysActive::class.java)
-
     val settings: ArrayList<Setting<*>> = ArrayList()
 
     open fun onEnable() {}
@@ -56,7 +53,8 @@ abstract class Module(
     }
 
     fun toggleMessage() {
-        modMessage("$name ${if (enabled) "§aenabled" else "§cdisabled"}§r.", name.hashCode())
+        if (enabled) Notifications.success(name, "Enabled", duration = 2000L)
+        else Notifications.error(name, "Disabled", duration = 2000L)
     }
 
     fun toggle() {
