@@ -249,36 +249,15 @@ object SimonSays : Module(
                 if (target != null) aimAtButton(target) else aim = null
             } else aim = null
 
-            val waitReason = when {
-                !canClick -> "sequence-not-ready"
-                next == null -> "sequence-exhausted"
-                next.state.block != Blocks.STONE_BUTTON -> "button-not-present"
-                // Concurrent click delay: the turn already started on the last click; only wait if we got here early.
-                now - lastClickTime < clickDelay -> "click-delay"
-                else -> null
-            }
+            val waitReason = clickBlocked(next, canClick, now)
             if (waitReason != null) {
                 logWait(waitReason)
                 return@on
             }
             if (next == null) return@on
             if (rotationMode.selected != RotationAnimation.Mode.None) {
-                // Click on the first eligible tick that actually hits the expected button.
-                val hit = player.pick(5.0, 1.0f, false) as? BlockHitResult
-                if (hit?.type != HitResult.Type.BLOCK || hit.blockPos != next) {
-                    logWait("crosshair-not-on-next-button")
-                    return@on
-                }
-                logWait(null)
-                // The button to turn to next, captured before the click (progress advances when the packet is sent).
-                val following = clicks.getOrNull(progress + 1)
-                pendingClick = PendingClick(next, now)
-                trace("rotated-click") { "pos=$next hit=$hit" }
-                val result = gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit)
-                trace("local-interaction-result") { "$result" }
-                player.swing(InteractionHand.MAIN_HAND)
-                // Start turning to the next button immediately instead of finishing the turn onto the one just clicked.
-                if (following != null) aimAtButton(following) else aim = null
+                // Click if the crosshair is on it (the turn also tries this every frame: see aimAtButton).
+                clickIfAimed(next, now, fromFrame = false)
             } else {
                 logWait(null)
                 pendingClick = PendingClick(next, now)
@@ -387,6 +366,42 @@ object SimonSays : Module(
         player.swing(InteractionHand.MAIN_HAND)
     }
 
+    // Why the click on the next button has to wait, or null if it may go (the crosshair is checked after this).
+    private fun clickBlocked(next: BlockPos?, canClick: Boolean, now: Long): String? = when {
+        !canClick -> "sequence-not-ready"
+        next == null -> "sequence-exhausted"
+        next.state.block != Blocks.STONE_BUTTON -> "button-not-present"
+        // Concurrent click delay: the turn already started on the last click; only wait if we got here early.
+        now - lastClickTime < clickDelay -> "click-delay"
+        else -> null
+    }
+
+    // Frame clicks wait for the tick to settle the round's first-button state, and for nothing to be in flight.
+    private fun canClickFromFrame() = doingSS && auto && doneFirst && pendingClick == null &&
+        rotationMode.selected != RotationAnimation.Mode.None && !Dungeon.isDead && player.distanceToSqr(startButton.center) <= 25
+
+    // Clicks `next` if the crosshair is over it and turns straight on to the button after it. Runs each tick and, while
+    // turning, every frame: so the click lands the moment the crosshair reaches the button, instead of at the next tick
+    // once the turn has already carried the camera on to its aim point. Returns whether it clicked.
+    private fun clickIfAimed(next: BlockPos, now: Long, fromFrame: Boolean): Boolean {
+        val hit = player.pick(5.0, 1.0f, false) as? BlockHitResult
+        if (hit?.type != HitResult.Type.BLOCK || hit.blockPos != next) {
+            if (!fromFrame) logWait("crosshair-not-on-next-button")
+            return false
+        }
+        logWait(null)
+        // The button to turn to next, captured before the click (progress advances when the packet is sent).
+        val following = clicks.getOrNull(progress + 1)
+        pendingClick = PendingClick(next, now)
+        trace("rotated-click") { "pos=$next frame=$fromFrame hit=$hit" }
+        val result = gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit)
+        trace("local-interaction-result") { "$result" }
+        player.swing(InteractionHand.MAIN_HAND)
+        // Start turning to the next button immediately instead of finishing the turn onto the one just clicked.
+        if (following != null) aimAtButton(following) else aim = null
+        return true
+    }
+
     private fun aimAtButton(pos: BlockPos) {
         aim?.let {
             if (it.pos == pos && it.mode == rotationMode.selected && System.currentTimeMillis() - it.startedAt < 2000) return
@@ -410,6 +425,7 @@ object SimonSays : Module(
         val rotatingPlayer = player
         val motion = RotationAnimation(player.yRot.toDouble(), player.xRot.toDouble(), rotationTime, target.mode)
         val limiter = SimonSaysTurnLimiter(maxTurnSpeed.toDouble())
+        var wasReady = false
 
         rotationTask {
             if (aim !== target || mc.player !== rotatingPlayer || !active || !auto ||
@@ -423,9 +439,20 @@ object SimonSays : Module(
             val limited = limiter.sample(yRot.toDouble(), xRot.toDouble(), step.yaw, step.pitch, System.nanoTime() / 1_000_000)
             rotate(limited.yaw, limited.pitch)
             target.ready = step.finished && limited.caughtUp
-            if (diagnosticLogging && (target.ready || System.currentTimeMillis() - lastRotationLog >= 250)) {
+            if (diagnosticLogging && ((target.ready && !wasReady) || System.currentTimeMillis() - lastRotationLog >= 250)) {
                 lastRotationLog = System.currentTimeMillis()
                 trace("rotation-sample") { "pos=$pos wantedYaw=${direction.yaw} wantedPitch=${direction.pitch} yaw=${limited.yaw} pitch=${limited.pitch} finished=${target.ready} animationFinished=${step.finished} maxTurnSpeed=$maxTurnSpeed ageMs=${lastRotationLog - target.startedAt}" }
+            }
+            wasReady = target.ready
+            // Click the frame the crosshair is over the button instead of at the next tick, then turn straight to the next.
+            if (canClickFromFrame()) {
+                val now = System.currentTimeMillis()
+                val next = clicks.getOrNull(progress)
+                if (next != null) {
+                    if (clickBlocked(next, true, now) == null && clickIfAimed(next, now, fromFrame = true)) return@rotationTask true
+                    // (there but the click delay hasn't run out: keep checking every frame so it clicks the moment it does)
+                    if (target.pos == next && now - lastClickTime < clickDelay) return@rotationTask false
+                }
             }
             target.ready
         }
