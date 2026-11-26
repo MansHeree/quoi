@@ -65,6 +65,7 @@ object SimonSays : Module(
     private val rotationMode by selector("Rotation mode", RotationAnimation.Mode.None, desc = "None clicks without turning. Natural varies movement; Curve follows a smooth timed turn.").childOf(::auto)
     private val rotationTime by slider("Rotation time", 180, 50, 500, 10, "Base turn duration. Larger turns take longer; natural movement varies.", unit = "ms").childOf(::rotationMode) { it.selected != RotationAnimation.Mode.None }
     private val maxTurnSpeed by slider("Max turn speed", 180, 60, 540, 10, "Caps camera speed during Simon Says. Lower values make turns slower; clicking still happens as soon as the button is under the crosshair.", unit = "deg/s").childOf(::rotationMode) { it.selected != RotationAnimation.Mode.None }
+    private val clickDelay by slider("Click delay", 0, 0, 250, 10, "Minimum time between device clicks, timed from the last click. The turn to the next button runs during it, so it only makes you wait if you reach the button early. 0 = click the moment you're aimed.", unit = "ms").childOf(::auto)
     private val announceTime by switch("Announce time", desc = "Announces device completion time in party chat")
 
     private var lastClickTime = 0L
@@ -252,7 +253,8 @@ object SimonSays : Module(
                 !canClick -> "sequence-not-ready"
                 next == null -> "sequence-exhausted"
                 next.state.block != Blocks.STONE_BUTTON -> "button-not-present"
-                lastSolutionClickTick?.let { serverTick - it < 3 } == true -> "server-tick-cooldown"
+                // Concurrent click delay: the turn already started on the last click; only wait if we got here early.
+                now - lastClickTime < clickDelay -> "click-delay"
                 else -> null
             }
             if (waitReason != null) {
