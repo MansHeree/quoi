@@ -26,12 +26,21 @@ object Leaps : Module(
     area = Island.Dungeon
 ) {
     private val presets by configMap<String, JsonObject>("leap_presets.json")
-    private val leapMode by selector("Leap mode", LeapMode.Class, "Choose boss leap targets by player name or class.").open()
+    private val leapMode by selector(
+        "Leap mode",
+        LeapMode.Class,
+        "Choose boss leap targets by player name or class."
+    ).open()
     private val containerSettings = ContainerSettings(this)
     private val swapBack by switch("Swap back", desc = "Restores your previous hotbar slot after leaping.")
     val byName get() = leapMode.selected == LeapMode.Name
 
-    private var presetName by textInput("Preset name", length = 32, desc = "Preset to save or load.", placeholder = "My preset").suggests { presets.keys.sorted() }
+    private var presetName by textInput(
+        "Preset name",
+        length = 32,
+        desc = "Preset to save or load.",
+        placeholder = "My preset"
+    ).suggests { presets.keys.sorted() }
 
     init {
         importOldPresets()

@@ -23,6 +23,9 @@ import quoi.api.skyblock.dungeon.Dungeon.inDungeons
 import quoi.api.skyblock.dungeon.enums.DungeonClass
 import quoi.api.skyblock.dungeon.enums.DungeonPlayer
 import quoi.utils.ChatUtils.modMessage
+import quoi.utils.DualTime
+import quoi.utils.Shortcuts
+import quoi.utils.StringUtils.noControlCodes
 import quoi.utils.StringUtils.toFixed
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.player.container.CONTAINER_MENU
@@ -35,6 +38,7 @@ import java.util.concurrent.ConcurrentHashMap
 @Init
 object LeapManager : EventListener {
     private const val MENU_TIMEOUT_TICKS = 20
+    private const val LEAP_MENU_TITLE = "Spirit Leap"
     // (one more go if the menu never came: the use can get lost right after another menu closed)
     private const val MENU_TRIES = 2
     private const val MENU_TIMEOUT_MESSAGE = "Spirit Leap menu did not open in time. Try again."
@@ -77,6 +81,14 @@ object LeapManager : EventListener {
         fun now() = (System.nanoTime() - askedAt) / 1_000_000
     }
 
+    private data class MenuUse(val itemId: String, val expiresAt: Int)
+    private data class LeapClick(
+        val target: String,
+        val itemId: String?,
+        val baseTicks: Long,
+        val expiresAtMs: Long,
+    )
+
     private var activeLeap: LeapRequest? = null
     // (a leap whose target was clicked, until its teleport comes in)
     @Volatile private var teleportWatch: LeapRequest? = null
@@ -86,6 +98,9 @@ object LeapManager : EventListener {
     private var carriedSlot: Int? = null
     private var task: ContainerTask? = null
     private var useInputSuppressed = false
+    private var menuUse: MenuUse? = null
+    private var menuItemId: String? = null
+    private var lastLeapClick: LeapClick? = null
 
     var lastLeap = 0L
         private set
@@ -247,9 +262,8 @@ object LeapManager : EventListener {
 
             when (doLeap(pending)) {
                 LeapStartResult.Started,
-                LeapStartResult.Rejected -> if (pendingLeap === pending) {
-                    pendingLeap = null
-                }
+                LeapStartResult.Rejected -> if (pendingLeap === pending) pendingLeap = null
+
                 LeapStartResult.Retry -> Unit
             }
         }
@@ -300,6 +314,7 @@ object LeapManager : EventListener {
         ownTriggerAt: Long,
     ) {
         teammate ?: return modMessage("&cFailed to leap! $formattedTarget &cnot found")
+        if (activeLeap?.target?.name == teammate.name || pendingLeap?.target?.name == teammate.name) return
 
         // Auto Leap doesn't leap while one you made yourself is on its way or just landed; yours goes ahead of its
         val plan = when (val p = currentPlan(auto, ownTriggerAt)) {
@@ -410,7 +425,7 @@ object LeapManager : EventListener {
                     leap.timing.used = leap.timing.now()
                 }
                 awaitContainer(
-                    "Spirit Leap",
+                    LEAP_MENU_TITLE,
                     waitForItems = true,
                     timeout = MENU_TIMEOUT_TICKS,
                     failureMessage = MENU_TIMEOUT_MESSAGE,

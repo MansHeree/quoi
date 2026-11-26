@@ -84,7 +84,8 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
     // hold it back; that's often under Auto Leap's 2.5 s hold, as you get there just before the relics spawn)
     private var relicAt = 0L
     private var firstDragonDied = false
-    private val relicIds = setOf("GREEN_KING_RELIC", "PURPLE_KING_RELIC", "BLUE_KING_RELIC", "ORANGE_KING_RELIC", "RED_KING_RELIC")
+    private val relicIds =
+        setOf("GREEN_KING_RELIC", "PURPLE_KING_RELIC", "BLUE_KING_RELIC", "ORANGE_KING_RELIC", "RED_KING_RELIC")
 
     init {
         on<DungeonEvent.StageComplete> {
@@ -106,6 +107,7 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
                     1 -> firstCrush.leap()
                     2 -> secondCrush.leap()
                 }
+
                 "The Energy Laser is charging up!" -> if (p1.enabled && ++crystalCount == 2) p1.leap()
                 "⚠ Storm is enraged! ⚠" -> stormEnrage.leap()
                 "[BOSS] Storm: I'd be happy to show you what that's like!" -> predev.leap()

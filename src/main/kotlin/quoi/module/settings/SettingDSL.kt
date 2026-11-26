@@ -41,12 +41,19 @@ abstract class SettingsDSL {
 
     /**
      * Entries the user can rearrange by dragging. See [OrderComponent].
+     * The editor starts collapsed when [collapsible] is enabled.
      */
-    protected fun <T> order(name: String, default: List<T>, desc: String = "", displayString: ((T) -> String)? = null) =
-        OrderComponent(name, default, desc, displayString)
+    protected fun <T> order(
+        name: String,
+        default: List<T>,
+        desc: String = "",
+        collapsible: Boolean = true,
+        displayString: ((T) -> String)? = null,
+    ) = OrderComponent(name, default, desc, collapsible, displayString)
 
     /**
      * Editable list of strings backed by [default]. See [StringListComponent].
+     * The editor starts collapsed when [collapsible] is enabled.
      */
     protected fun <T : MutableCollection<String>> stringList(
         name: String,
@@ -55,13 +62,23 @@ abstract class SettingsDSL {
         placeholder: String = "Add entry...",
         maxLength: Int = 0,
         defaults: Collection<String> = emptyList(),
-    ) = StringListComponent(name, default, desc, placeholder, maxLength, defaults = defaults)
+        collapsible: Boolean = true,
+    ) = StringListComponent(
+        name, default, desc, placeholder, maxLength,
+        defaults = defaults, collapsible = collapsible,
+    )
 
     protected fun text(value: String, desc: String = "") =
         TextComponent(value, desc)
 
-    protected fun textInput(name: String, default: String = "", length: Int = 20, desc: String = "", placeholder: String = "") =
-        TextInputComponent(name ,default, length, desc, placeholder)
+    protected fun textInput(
+        name: String,
+        default: String = "",
+        length: Int = 20,
+        desc: String = "",
+        placeholder: String = ""
+    ) =
+        TextInputComponent(name, default, length, desc, placeholder)
 
     protected fun button(name: String, desc: String = "", block: () -> Unit = {}) =
         ButtonComponent(name, desc, block)
@@ -98,7 +115,18 @@ abstract class SettingsDSL {
         customFillColour: Boolean = false,
         aabbOffset: Boolean = false,
         defaultStyle: String = "Box",
-    ) = HighlightSettings(this as AreaBoundListener, name, desc, colour, fillColour, glow, customColour, customFillColour, aabbOffset, defaultStyle)
+    ) = HighlightSettings(
+        this as AreaBoundListener,
+        name,
+        desc,
+        colour,
+        fillColour,
+        glow,
+        customColour,
+        customFillColour,
+        aabbOffset,
+        defaultStyle
+    )
 
     protected fun tracer(
         name: String = "Tracer",
