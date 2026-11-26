@@ -237,10 +237,13 @@ object SimonSays : Module(
 
             val next = clicks.getOrNull(progress)
             if (rotationMode.selected != RotationAnimation.Mode.None) {
+                // While a click is still in flight for the current button, lead the aim by one so the camera
+                // moves on to the next button instead of finishing its turn onto the one we already clicked.
+                val lead = if (pendingClick != null) 1 else 0
                 val target = when {
-                    clicks.size >= 5 && progress >= clicks.size -> null
+                    clicks.size >= 5 && progress + lead >= clicks.size -> null
                     !doneFirst && startClicks > 1 -> clicks.getOrNull(1)
-                    else -> next ?: clicks.firstOrNull()
+                    else -> clicks.getOrNull(progress + lead) ?: clicks.firstOrNull()
                 }
                 if (target != null) aimAtButton(target) else aim = null
             } else aim = null
@@ -265,18 +268,19 @@ object SimonSays : Module(
                     return@on
                 }
                 logWait(null)
+                // The button to turn to next, captured before the click (progress advances when the packet is sent).
+                val following = clicks.getOrNull(progress + 1)
                 pendingClick = PendingClick(next, now)
                 trace("rotated-click") { "pos=$next hit=$hit" }
                 val result = gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit)
                 trace("local-interaction-result") { "$result" }
                 player.swing(InteractionHand.MAIN_HAND)
+                // Start turning to the next button immediately instead of finishing the turn onto the one just clicked.
+                if (following != null) aimAtButton(following) else aim = null
             } else {
                 logWait(null)
                 pendingClick = PendingClick(next, now)
                 clickButton(next)
-            }
-            if (pendingClick == null && rotationMode.selected != RotationAnimation.Mode.None) {
-                clicks.getOrNull(progress)?.let { aimAtButton(it) }
             }
         }
 
