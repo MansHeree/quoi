@@ -37,7 +37,7 @@ public class MouseHandlerMixin {
     private void onMouseScroll(long window, double horizontal, double vertical, CallbackInfo ci) {
         if (checkShit(window)) return;
 
-        if (ChatPeek.isDown()) {
+        if (ChatPeek.scrollsChat()) {
             ChatPeek.scroll((int) vertical);
             ci.cancel();
         }

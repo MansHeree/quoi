@@ -16,8 +16,16 @@ object ChatPeek : ToggleableGroup(
             if (running) scroll(-Int.MAX_VALUE)
         }
 
+    private val scrollChat by switch(
+        "Scroll chat",
+        desc = "Scrolls chat with the mouse wheel while peeking. Off: the wheel scrolls your hotbar as usual."
+    )
+
     @JvmStatic
     fun isDown(): Boolean = running && this.peekKey.isDown()
+
+    @JvmStatic
+    fun scrollsChat(): Boolean = isDown() && scrollChat
 
     @JvmStatic
     fun displayMode(mode: ChatComponent.DisplayMode): ChatComponent.DisplayMode {
