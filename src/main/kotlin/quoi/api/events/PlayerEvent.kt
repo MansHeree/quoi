@@ -27,4 +27,7 @@ abstract class PlayerEvent {
             val interactionResult: InteractionResult
         ) : Event()
     }
+
+    /** Dropping the selected hotbar item with the drop key ([all]: the whole stack). Cancel to keep it. */
+    class Drop(val all: Boolean) : CancellableEvent()
 }

@@ -18,6 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import quoi.module.impl.dungeon.recorder.Recorders;
 import quoi.api.events.EntityEvent;
+import quoi.api.events.PlayerEvent;
 import quoi.api.world.Direction;
 import quoi.module.impl.render.ItemAnimations;
 import quoi.utils.skyblock.player.RotationUtils;
@@ -37,6 +38,14 @@ public class LocalPlayerMixin extends AbstractClientPlayer {
     public LocalPlayerMixin(ClientLevel world, GameProfile profile) {
         super(world, profile);
     }
+
+    // (26.3+ drops through MultiPlayerGameMode.dropItem instead: see MultiPlayerGameModeMixin)
+    //? if <26.3 {
+    @Inject(method = "drop", at = @At("HEAD"), cancellable = true)
+    private void quoi$onDrop(boolean all, CallbackInfoReturnable<Boolean> cir) {
+        if (new PlayerEvent.Drop(all).post()) cir.setReturnValue(false);
+    }
+    //?}
 
     //? if <26.3 {
     @Inject(
