@@ -4,8 +4,10 @@ import java.io.File
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import net.minecraft.client.resources.sounds.SimpleSoundInstance
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
-import net.minecraft.sounds.SoundEvents
+import net.minecraft.sounds.SoundEvent
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.inventory.ChestMenu
 import net.minecraft.world.inventory.ContainerInput
@@ -34,7 +36,6 @@ import quoi.module.settings.impl.Keybinding
 import quoi.utils.ChatUtils
 import quoi.utils.ChatUtils.modMessage
 import quoi.utils.Scheduler
-import quoi.utils.SoundUtils
 import quoi.utils.StringUtils.noControlCodes
 import quoi.utils.render.DrawContextUtils.drawImage
 import quoi.utils.render.DrawContextUtils.drawLine
@@ -374,10 +375,20 @@ object SlotLocking : Module(
         if (protectSound) failure()
     }
 
-    private fun success() = SoundUtils.play(SoundEvents.EXPERIENCE_ORB_PICKUP)
+    // (Firmament's sounds, played as UI sounds: an arrow hitting a player, and an anvil being placed, which 26.4 doesn't
+    // have, so there it's the anvil landing)
+    private val dingSound = Identifier.fromNamespaceAndPath("minecraft", "entity.arrow.hit_player")
+    private val anvilSound by lazy {
+        listOf("block.anvil.place", "block.anvil.land").map { Identifier.fromNamespaceAndPath("minecraft", it) }
+            .first { BuiltInRegistries.SOUND_EVENT.containsKey(it) }
+    }
 
-    // (Firmament's is the anvil being placed; that sound is gone in 26.4, the anvil landing is on every version)
-    private fun failure() = SoundUtils.play(SoundEvents.ANVIL_LAND, 0.6f)
+    private fun success() = uiSound(dingSound)
+
+    private fun failure() = uiSound(anvilSound)
+
+    private fun uiSound(id: Identifier) =
+        mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvent.createVariableRangeEvent(id), 1f))
 
     private fun isSalvageScreen(screen: AbstractContainerScreen<*>?) =
         screen?.title?.string?.noControlCodes?.contains("Salvage Item") == true
