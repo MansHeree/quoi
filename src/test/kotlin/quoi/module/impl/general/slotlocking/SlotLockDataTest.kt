@@ -111,4 +111,59 @@ class SlotLockDataTest {
     @Test fun notAStoreIsNull() {
         assertNull(SlotLockStore.fromJson("not json {"))
     }
+
+    @Test fun absorbingKeepsTheseOnAClash() {
+        val here = DimensionData().apply {
+            bind(hotbar = 0, inventory = 9, multiBind = true)
+            toggleLock(20)
+        }
+        val other = DimensionData().apply {
+            bind(hotbar = 0, inventory = 10, multiBind = true) // hotbar 0 is bound here
+            bind(hotbar = 1, inventory = 11, multiBind = true)
+            bind(hotbar = 2, inventory = 20, multiBind = true) // 20 is locked here
+            toggleLock(25)
+            toggleLock(9) // 9 is bound here
+        }
+        here.absorb(other)
+        assertEquals(setOf(BoundSlot(0, 9), BoundSlot(1, 11)), here.boundSlots)
+        assertEquals(setOf(20, 25), here.lockedSlots)
+    }
+
+    @Test fun absorbingKeepsTheOtherSidesMultiBindings() {
+        val here = DimensionData()
+        val other = DimensionData().apply {
+            bind(hotbar = 0, inventory = 9, multiBind = true)
+            bind(hotbar = 0, inventory = 10, multiBind = true)
+        }
+        here.absorb(other)
+        assertEquals(setOf(BoundSlot(0, 9), BoundSlot(0, 10)), here.boundSlots)
+    }
+
+    @Test fun profilesAbsorbItemLocksAndBothInventories() {
+        val here = ProfileData(lockedUuids = linkedSetOf("a"))
+        val other = ProfileData(lockedUuids = linkedSetOf("b")).apply {
+            overworld.toggleLock(12)
+            rift.toggleLock(13)
+        }
+        here.absorb(other)
+        assertEquals(setOf("a", "b"), here.lockedUuids)
+        assertEquals(setOf(12), here.overworld.lockedSlots)
+        assertEquals(setOf(13), here.rift.lockedSlots)
+    }
+
+    @Test fun anImportWithoutACurrentProfileReads() {
+        // (shaped like a file converted from Firmament's: no current profile yet, no item locks)
+        val json = """
+            {"profiles": {"p": {"lockedUuids": [],
+                "overworld": {"lockedSlots": [5], "boundSlots": [{"hotbar": 0, "inventory": 18}]},
+                "rift": {"lockedSlots": [], "boundSlots": []}}},
+             "lastProfile": null}
+        """.trimIndent()
+        val store = SlotLockStore.fromJson(json)!!
+        assertNull(store.lastProfile)
+        val p = store.profiles.getValue("p")
+        assertEquals(setOf(5), p.overworld.lockedSlots)
+        assertEquals(setOf(BoundSlot(0, 18)), p.overworld.boundSlots)
+        assertTrue(p.lockedUuids.isEmpty())
+    }
 }

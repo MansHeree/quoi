@@ -124,8 +124,8 @@ object SlotLocking : Module(
             profileId = id
             if (store.lastProfile == id) return@on
             store.lastProfile = id
-            // (locks made before a profile ID was ever seen belong to the first profile seen)
-            store.profiles.remove("default")?.let { store.profiles.putIfAbsent(id, it) }
+            // (locks made before a profile ID was ever seen join the first profile seen, which may have locks already)
+            store.profiles.remove("default")?.let { store.profile(id).absorb(it) }
             save()
         }
 
