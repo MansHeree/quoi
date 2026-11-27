@@ -46,6 +46,17 @@ class DimensionData(
             LockChange.Locked
         }
     }
+
+    /** Adds [other]'s locks and bindings, except where they clash with these (on a slot either side uses, these win). */
+    fun absorb(other: DimensionData) {
+        val boundHere = boundSlots.flatMapTo(hashSetOf()) { listOf(it.hotbar, it.inventory) }
+        val lockedHere = lockedSlots.toSet()
+        for (binding in other.boundSlots) {
+            val slots = listOf(binding.hotbar, binding.inventory)
+            if (slots.none { it in boundHere || it in lockedHere }) boundSlots.add(binding)
+        }
+        for (slot in other.lockedSlots) if (bindingsOf(slot).isEmpty()) lockedSlots.add(slot)
+    }
 }
 
 enum class LockChange { Locked, Unlocked, Unbound }
@@ -58,6 +69,13 @@ class ProfileData(
 ) {
     /** Locks [uuid], or unlocks it if it was locked; true when it's locked now. */
     fun toggleUuid(uuid: String): Boolean = if (lockedUuids.remove(uuid)) false else lockedUuids.add(uuid)
+
+    /** Adds [other]'s locks and bindings (see [DimensionData.absorb]). */
+    fun absorb(other: ProfileData) {
+        lockedUuids.addAll(other.lockedUuids)
+        overworld.absorb(other.overworld)
+        rift.absorb(other.rift)
+    }
 }
 
 /** The saved file: what is locked on each SkyBlock profile (by profile ID), and the last profile seen. */
