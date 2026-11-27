@@ -6,6 +6,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.phys.BlockHitResult;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import quoi.api.events.BlockEvent;
 import quoi.api.events.PlayerEvent;
@@ -47,4 +48,12 @@ public class MultiPlayerGameModeMixin {
     private void onStartDestroyBlock(BlockPos blockPos, Direction direction, CallbackInfoReturnable<Boolean> cir) {
         if (new BlockEvent.Destroy.Start(blockPos, direction).post()) cir.setReturnValue(false);
     }
+
+    // (the drop key: LocalPlayer.drop before 26.3, see LocalPlayerMixin)
+    //? if >=26.3 {
+    /*@Inject(method = "dropItem", at = @At("HEAD"), cancellable = true)
+    private void quoi$onDrop(LocalPlayer player, boolean all, CallbackInfo ci) {
+        if (new PlayerEvent.Drop(all).post()) ci.cancel();
+    }
+    *///?}
 }

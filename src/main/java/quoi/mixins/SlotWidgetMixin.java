@@ -29,5 +29,18 @@ public class SlotWidgetMixin {
         context.pose().popMatrix();
         if (cancelled) ci.cancel();
     }
+
+    @Inject(method = "extractWidgetRenderState", at = @At("TAIL"))
+    private void quoi$onDrawSlotPost(GuiGraphicsExtractor context, CallbackInfo ci) {
+        Screen screen = Minecraft.getInstance().gui.screen();
+        if (!(screen instanceof AbstractContainerScreen<?>)) return;
+        SlotWidget widget = (SlotWidget) (Object) this;
+        Slot slot = widget.slot();
+
+        context.pose().pushMatrix();
+        context.pose().translate(widget.getX() - slot.x, widget.getY() - slot.y);
+        new GuiEvent.Slot.DrawPost(screen, context, slot).post();
+        context.pose().popMatrix();
+    }
 }
 *///?}

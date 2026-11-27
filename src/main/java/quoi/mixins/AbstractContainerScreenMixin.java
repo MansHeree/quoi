@@ -10,6 +10,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -28,6 +29,11 @@ public class AbstractContainerScreenMixin {
     private void quoi$onDrawSlot(GuiGraphicsExtractor context, Slot slot, int x, int y, CallbackInfo ci) {
         if (new GuiEvent.Slot.Draw((Screen) (Object) this, context, slot).post()) ci.cancel();
     }
+
+    @Inject(method = "extractSlot", at = @At("TAIL"))
+    private void quoi$onDrawSlotPost(GuiGraphicsExtractor context, Slot slot, int x, int y, CallbackInfo ci) {
+        new GuiEvent.Slot.DrawPost((Screen) (Object) this, context, slot).post();
+    }
     //?}
 
     @Inject(
@@ -40,7 +46,14 @@ public class AbstractContainerScreenMixin {
     public void quoi$onMouseClickedSlot(Slot slot, int slotId, int button, ContainerInput actionType, CallbackInfo ci) {
         //? if >=26.4
         //Slot slot = slotWidget == null ? null : slotWidget.slot();
-        if (slot == null) return;
+        if (slot == null) {
+            // -999: clicked outside the window, which throws whatever is on the cursor
+            if (slotId == -999 && actionType == ContainerInput.PICKUP) {
+                ItemStack carried = ((AbstractContainerScreen<?>) (Object) this).getMenu().getCarried();
+                if (!carried.isEmpty() && new GuiEvent.Slot.ThrowCarried((Screen) (Object) this, carried).post()) ci.cancel();
+            }
+            return;
+        }
         if (new GuiEvent.Slot.Click((Screen) (Object) this, slot, slotId, button, actionType).post()) ci.cancel();
     }
 

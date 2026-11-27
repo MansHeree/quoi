@@ -5,6 +5,7 @@ import quoi.api.events.core.Event
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.world.inventory.ContainerInput
+import net.minecraft.world.item.ItemStack
 
 abstract class GuiEvent {
     class Open(val screen: Screen) : CancellableEvent() {
@@ -43,6 +44,13 @@ abstract class GuiEvent {
 
         class Draw(val screen: Screen, val ctx: GuiGraphicsExtractor, val slot: net.minecraft.world.inventory.Slot) :
             CancellableEvent()
+
+        /** After the slot and its item are drawn, so anything drawn here sits on top. Same coordinates as [Draw]. */
+        class DrawPost(val screen: Screen, val ctx: GuiGraphicsExtractor, val slot: net.minecraft.world.inventory.Slot) :
+            Event()
+
+        /** A click outside the window with [stack] on the cursor, which throws it. Cancel to keep it. */
+        class ThrowCarried(val screen: Screen, val stack: ItemStack) : CancellableEvent()
     }
 
     class DrawTooltip(val screen: Screen, val ctx: GuiGraphicsExtractor, val mouseX: Int, val mouseY: Int) :

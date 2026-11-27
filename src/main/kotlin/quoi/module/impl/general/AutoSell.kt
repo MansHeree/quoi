@@ -12,6 +12,7 @@ import quoi.api.events.core.on
 import quoi.api.input.Keybinds
 import quoi.config.Config
 import quoi.module.Module
+import quoi.module.impl.general.slotlocking.SlotLocking
 import quoi.utils.ChatUtils.modMessage
 import quoi.utils.StringUtils.noControlCodes
 import quoi.utils.skyblock.item.ItemUtils.cleanName
@@ -59,12 +60,18 @@ object AutoSell : Module(
         },
     ) {
         val entries = normalizedEntries
-        val candidates = ((9..35) + (0..8)).filter { shouldSell(player.inventory.getItem(it), entries) }
+        // (never what Slot Locking keeps: these clicks don't go through the menu, so its own checks don't see them)
+        val candidates = ((9..35) + (0..8)).filter {
+            val stack = player.inventory.getItem(it)
+            shouldSell(stack, entries) && !SlotLocking.keepsFromSelling(it, stack)
+        }
         if (candidates.isNotEmpty()) {
             check("Not a sell menu") { player.containerMenu.isSellMenu() }
             for (inventoryIndex in candidates) {
                 val inventorySlot = if (inventoryIndex in 0..8) inventoryIndex + 36 else inventoryIndex
-                quickMove(inventorySlot.inv).unless { !shouldSell(it, normalizedEntries) }
+                quickMove(inventorySlot.inv).unless {
+                    !shouldSell(it, normalizedEntries) || SlotLocking.keepsFromSelling(inventoryIndex, it)
+                }
             }
         }
     }

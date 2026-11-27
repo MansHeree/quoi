@@ -1,0 +1,3 @@
+slot_locked.png and uuid_locked.png (the Slot Locking lock icons) are from Firmament
+(https://github.com/nea89o/Firmament), by Linnea Gräf and the Firmament contributors,
+used unchanged under CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/).
