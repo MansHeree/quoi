@@ -13,9 +13,12 @@ import net.minecraft.world.inventory.InventoryMenu
 import net.minecraft.world.inventory.Slot
 import net.minecraft.world.item.ItemStack
 import quoi.QuoiMod.logger
+import quoi.QuoiMod.mc
+import quoi.api.events.AreaEvent
 import quoi.api.events.ChatEvent
 import quoi.api.events.GuiEvent
 import quoi.api.events.PlayerEvent
+import quoi.api.events.ServerEvent
 import quoi.api.events.core.Priority
 import quoi.api.events.core.on
 import quoi.api.input.Keybinds
@@ -28,7 +31,9 @@ import quoi.mixins.accessors.AbstractContainerScreenAccessor
 import quoi.module.Module
 import quoi.module.settings.impl.KeybindComponent
 import quoi.module.settings.impl.Keybinding
+import quoi.utils.ChatUtils
 import quoi.utils.ChatUtils.modMessage
+import quoi.utils.Scheduler
 import quoi.utils.SoundUtils
 import quoi.utils.StringUtils.noControlCodes
 import quoi.utils.render.DrawContextUtils.drawImage
@@ -108,9 +113,12 @@ object SlotLocking : Module(
     private var loaded: SlotLockStore? = null
     private val store: SlotLockStore get() = loaded ?: readStore().also { loaded = it }
 
-    // (Hypixel names your profile when you join SkyBlock; locks are kept per profile, like Firmament's)
+    // (locks are kept per SkyBlock profile, like Firmament's. Hypixel says which profile you're on when it's asked with
+    // /profileid, and answers with two buttons under the ID, hidden here when it was this that asked)
     private val profileRegex = Regex("^Profile ID: ([a-z0-9-]+)$")
+    private val profileIdButtons = setOf("CLICK THIS TO SUGGEST IT IN CHAT [DASHES]", "CLICK THIS TO SUGGEST IT IN CHAT [NO DASHES]")
     private var profileId: String? = null
+    private var askedForProfileAt = 0L
     private val profile: ProfileData get() = store.profile(profileId ?: store.lastProfile ?: "default")
     private val inventory: DimensionData
         get() = if (Location.currentArea == Island.Rift) profile.rift else profile.overworld
@@ -120,6 +128,10 @@ object SlotLocking : Module(
 
     init {
         on<ChatEvent.Packet> {
+            if (unformatted in profileIdButtons && System.currentTimeMillis() - askedForProfileAt < 5_000) {
+                cancel()
+                return@on
+            }
             val id = profileRegex.find(unformatted)?.groupValues?.get(1) ?: return@on
             profileId = id
             if (store.lastProfile == id) return@on
@@ -128,6 +140,14 @@ object SlotLocking : Module(
             store.profiles.remove("default")?.let { store.profile(id).absorb(it) }
             save()
         }
+        // (Hypixel doesn't always say it on its own, so a few seconds after joining a SkyBlock server it's asked, as
+        // Firmament does, unless the ID has come by then: Firmament, when it's installed, asks straight away)
+        on<AreaEvent.Main> {
+            if (profileId != null || area == null || area == Island.Unknown || area == Island.SinglePlayer) return@on
+            Scheduler.scheduleTask(60) { askForProfile() }
+        }
+        // (asked again after a reconnect, which may be another account)
+        on<ServerEvent.Disconnect> { profileId = null }
 
         // (lowest priority: a text box in the menu, the inventory search bar, takes its keys first)
         on<GuiEvent.Key.Press>(Priority.LOWEST) { if (onKey(screen, key, down = true)) cancel() }
@@ -155,6 +175,22 @@ object SlotLocking : Module(
         on<GuiEvent.Slot.DrawPost> { drawSlot(screen, ctx, slot) }
         on<GuiEvent.Open> { bindStart = null }
         on<GuiEvent.Removed> { bindStart = null }
+    }
+
+    // (only on Hypixel itself, which knows the command, and at most every 10 seconds)
+    private fun askForProfile() {
+        if (!enabled || profileId != null || mc.player == null) return
+        if (!Location.inSkyblock || !Location.onHypixel || Location.onP3Sim) return
+        val now = System.currentTimeMillis()
+        if (now - askedForProfileAt < 10_000) return
+        askedForProfileAt = now
+        ChatUtils.command("profileid")
+    }
+
+    // (it may have been off while you changed account or profile, so the ID is asked for again)
+    override fun onEnable() {
+        profileId = null
+        super.onEnable()
     }
 
     // (your inventory menu's slot for a hotbar index: a real slot, so it gets the same checks as a clicked one)
