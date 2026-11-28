@@ -63,14 +63,14 @@ object SimonSays : Module(
 
     private val auto by switch("Auto")
     private val startClicks by slider("Start Clicks", 3, 1, 10, 1, "Number of clicks sent to start the device.").childOf(::auto)
-    private val startDelay by slider("Start delay", 3, 1, 25, 1, "Minimum time between start clicks.", unit = "ticks").json("Start delay ticks").childOf(::auto)
+    private val startDelay by slider("Start delay", 3, 1, 25, 1, "Minimum server ticks between start clicks.", unit = "ticks").json("Start delay ticks").childOf(::auto)
     private val rotationMode by selector("Rotation mode", RotationAnimation.Mode.None, desc = "None clicks without turning. Natural varies movement; Curve follows a smooth timed turn.").childOf(::auto)
     private val rotationTime by slider("Rotation time", 180, 50, 500, 10, "Base turn duration. Larger turns take longer; natural movement varies.", unit = "ms").childOf(::rotationMode) { it.selected != RotationAnimation.Mode.None }
     private val maxTurnSpeed by slider("Max turn speed", 180, 60, 540, 10, "Caps camera speed during Simon Says. Lower values make turns slower; clicking still happens as soon as the button is under the crosshair.", unit = "deg/s").childOf(::rotationMode) { it.selected != RotationAnimation.Mode.None }
-    private val clickDelay by slider("Click delay", 0, 0, 10, 1, "Minimum time between device clicks, counted from the last click. The turn to the next button runs during it, so it only makes you wait if you reach the button early. 0 = click the moment you're aimed.", unit = "ticks").json("Click delay ticks").childOf(::auto)
+    private val clickDelay by slider("Click delay", 0, 0, 10, 1, "Minimum server ticks between device clicks, counted from the last click (so it stretches when the server lags, like NoammAddons' triggerbot). The turn to the next button runs during it, so it only makes you wait if you reach the button early. 0 = click the moment you're aimed.", unit = "ticks").json("Click delay ticks").childOf(::auto)
     private val announceTime by switch("Announce time", desc = "Announces device completion time in party chat")
 
-    // (the two delays were milliseconds before they were ticks: saved ones come over at 50 ms to a tick)
+    // (the two delays were milliseconds before they were server ticks: saved ones come over at 50 ms to a tick)
     override fun upgradeSettings(settings: JsonObject): JsonObject {
         for ((old, new) in listOf("Start delay" to "Start delay ticks", "Click delay" to "Click delay ticks")) {
             val ms = settings.get(old)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble ?: continue
@@ -81,9 +81,8 @@ object SimonSays : Module(
     }
 
     private var lastClickTime = 0L
-    // (client ticks: the delays are counted in them)
-    private var clientTick = 0
-    private var lastClickTick = 0
+    // (the server tick of the last click: the delays count server ticks, like NoammAddons' triggerbot, so they stretch when the server lags)
+    private var lastClickTick = Int.MIN_VALUE / 2
     @Volatile private var serverTick = 0
     private var lastSolutionClickTick: Int? = null
     private var lastWaitReason: String? = null
@@ -124,7 +123,7 @@ object SimonSays : Module(
             if (target != null && packet.hitResult.blockPos == target) {
                 trace("pending-packet-observed") { "pos=$target waitMs=${System.currentTimeMillis() - (pendingClick?.sentAt ?: 0)}; outgoing packet, not server confirmation" }
                 lastClickTime = System.currentTimeMillis()
-                lastClickTick = clientTick
+                lastClickTick = serverTick
                 pendingClick = null
                 if (target == startButton) {
                     startStep++
@@ -200,7 +199,6 @@ object SimonSays : Module(
         }
 
         on<TickEvent.Start> {
-            clientTick++
             if (diagnosticLogging && (startActive || doingSS) && System.currentTimeMillis() - lastTickLog >= 500) {
                 lastTickLog = System.currentTimeMillis()
                 trace("tick") { "dead=${Dungeon.isDead} distanceSq=${player.distanceToSqr(startButton.center)} auto=$auto mode=${rotationMode.selected} serverTick=$serverTick lastSolutionTick=$lastSolutionClickTick startDelay=$startDelay rotationTime=$rotationTime next=${clicks.getOrNull(progress)} hit=${mc.hitResult} sinceClickMs=${lastTickLog - lastClickTime} sequence=$clicks" }
@@ -221,7 +219,7 @@ object SimonSays : Module(
                         trace("start-pending-timeout") { "pos=${it.pos} ageMs=${System.currentTimeMillis() - it.sentAt}" }
                         pendingClick = null
                     }
-                    if (clientTick >= nextStartClickTick) sendStartClick()
+                    if (serverTick >= nextStartClickTick) sendStartClick()
                 }
                 return@on
             }
@@ -337,6 +335,7 @@ object SimonSays : Module(
         startActive = false
         startStep = 0
         nextStartClickTick = 0
+        lastClickTick = Int.MIN_VALUE / 2
         startUsesCrosshair = false
         reset()
     }
@@ -364,7 +363,7 @@ object SimonSays : Module(
         startActive = true
         startStep = 0
         startUsesCrosshair = usingCrosshair
-        nextStartClickTick = clientTick
+        nextStartClickTick = serverTick
         trace("start-accepted") { "count=$startClicks startDelay=$startDelay" }
     }
 
@@ -378,7 +377,7 @@ object SimonSays : Module(
     private fun clickButton(pos: BlockPos) {
         if (Dungeon.isDead || player.distanceToSqr(pos.center) > 25) return
         lastClickTime = System.currentTimeMillis()
-        lastClickTick = clientTick
+        lastClickTick = serverTick
         trace("aura-click-request") { "pos=$pos distanceSq=${player.distanceToSqr(pos.center)}" }
         AuraManager.interactBlock(pos)
         player.swing(InteractionHand.MAIN_HAND)
@@ -390,7 +389,7 @@ object SimonSays : Module(
         next == null -> "sequence-exhausted"
         next.state.block != Blocks.STONE_BUTTON -> "button-not-present"
         // Concurrent click delay: the turn already started on the last click; only wait if we got here early.
-        clientTick - lastClickTick < clickDelay -> "click-delay"
+        serverTick - lastClickTick < clickDelay -> "click-delay"
         else -> null
     }
 
@@ -469,7 +468,7 @@ object SimonSays : Module(
                 if (next != null) {
                     if (clickBlocked(next, true, now) == null && clickIfAimed(next, now, fromFrame = true)) return@rotationTask true
                     // (there but the click delay hasn't run out: keep checking every frame so it clicks the moment it does)
-                    if (target.pos == next && clientTick - lastClickTick < clickDelay) return@rotationTask false
+                    if (target.pos == next && serverTick - lastClickTick < clickDelay) return@rotationTask false
                 }
             }
             target.ready
