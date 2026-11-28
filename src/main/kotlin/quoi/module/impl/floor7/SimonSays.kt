@@ -113,9 +113,12 @@ object SimonSays : Module(
     private var lastSawButtons = false
     private var darkSince: Int? = null
     // (whether buttons have come up since the last reset, so ones left on the wall from before a restart don't count; and
-    // the server tick of the last press on the device's buttons, which the break watch counts from)
+    // the last press on the device's buttons: which one, the server tick it went out, and the server tick the server let
+    // go of it, which the break watch counts from)
     private var buttonsShown = false
+    private var lastPressPos: BlockPos? = null
     private var lastPressTick: Int? = null
+    private var releaseTick: Int? = null
     private val lanternPositions = (120..123).flatMap { y -> (92..95).map { z -> BlockPos(111, y, z) } }
     private var doingSS = false
     private val clicks = ArrayList<BlockPos>()
@@ -162,7 +165,7 @@ object SimonSays : Module(
                 lastClickTick = serverTick
                 if (clicks.getOrNull(progress) == target) progress++
                 lastSolutionClickTick = serverTick
-                lastPressTick = serverTick
+                notePress(target)
                 // (the use key's click goes out after the turn to the next button began: keep that one)
                 if (aim?.pos == target) aim = null
             }
@@ -218,6 +221,10 @@ object SimonSays : Module(
 
             if (pos.x == 110) {
                 if (updated.block == Blocks.STONE_BUTTON && old.block != Blocks.STONE_BUTTON) buttonsShown = true
+                // (the server letting go of the last pressed button: it has taken that press)
+                if (pos == lastPressPos && old.block == Blocks.STONE_BUTTON && updated.block == Blocks.STONE_BUTTON &&
+                    old.getValue(BlockStateProperties.POWERED) && !updated.getValue(BlockStateProperties.POWERED)
+                ) releaseTick = serverTick
                 if (updated.block == Blocks.STONE_BUTTON && updated.hasProperty(BlockStateProperties.POWERED) && updated.getValue(
                         BlockStateProperties.POWERED
                     )
@@ -225,7 +232,7 @@ object SimonSays : Module(
                     val i = clicks.indexOf(pos)
                     if (i != -1) {
                         progress = i + 1
-                        lastPressTick = serverTick
+                        notePress(pos)
                         trace("button-powered-observed") { "pos=$pos index=$i; may be local prediction, not server confirmation" }
                     }
                 }
@@ -415,7 +422,9 @@ object SimonSays : Module(
         lastSawButtons = false
         darkSince = null
         buttonsShown = false
+        lastPressPos = null
         lastPressTick = null
+        releaseTick = null
         doingSS = false
         startTime = 0L
         pendingClick = null
@@ -508,6 +517,13 @@ object SimonSays : Module(
 
     private fun buttonsUp() = lanternPositions.any { BlockPos(110, it.y, it.z).state.block == Blocks.STONE_BUTTON }
 
+    // (a press on one of the device's buttons, ours or seen on the wall; the server hasn't let go of it yet)
+    private fun notePress(pos: BlockPos) {
+        lastPressPos = pos.immutable()
+        lastPressTick = serverTick
+        releaseTick = null
+    }
+
     private fun deviceActiveLabel() = EntityUtils.getEntities<ArmorStand>(standBox) {
         it.distanceTo(player) < 6 && it.displayName?.string?.contains("Device Active") == true
     }.isNotEmpty()
@@ -531,13 +547,17 @@ object SimonSays : Module(
             seenLantern && darkSince == null -> darkSince = serverTick
         }
         val dark = darkSince?.let { serverTick - it }
+        val sinceRelease = releaseTick?.let { serverTick - it }
         val sincePress = lastPressTick?.let { serverTick - it }
-        if (!SimonSaysBreak.stopped(lit, up, clicks.size, progress, dark, lastSawButtons, sincePress)) return false
+        if (!SimonSaysBreak.stopped(lit, up, clicks.size, progress, dark, lastSawButtons, sinceRelease, sincePress)) return false
         // (the device says it's done: finished, not broken)
         if (deviceActiveLabel()) return false
         trace("break-detected") {
-            val how = if (dark != null) "dark for $dark server ticks after ${if (lastSawButtons) "the buttons" else "a lantern"}"
-                else "no lantern $sincePress server ticks after the round's last press, buttons still up"
+            val how = when {
+                dark != null -> "dark for $dark server ticks after ${if (lastSawButtons) "the buttons" else "a lantern"}"
+                sinceRelease != null -> "no lantern $sinceRelease server ticks after the server let go of the round's last press, buttons still up"
+                else -> "no lantern and no release $sincePress server ticks after the round's last press, buttons still up"
+            }
             "$how; sequence=$clicks progress=$progress"
         }
         fullReset("break")
