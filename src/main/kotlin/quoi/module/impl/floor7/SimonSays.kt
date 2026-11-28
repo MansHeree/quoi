@@ -1,5 +1,6 @@
 package quoi.module.impl.floor7
 
+import com.google.gson.JsonObject
 import quoi.QuoiMod.logger
 import kotlin.random.Random
 import net.minecraft.core.BlockPos
@@ -21,6 +22,7 @@ import quoi.api.skyblock.dungeon.enums.Stage
 import quoi.api.skyblock.location.Island
 import quoi.api.skyblock.location.invoke
 import quoi.module.Module
+import quoi.module.settings.Setting.Companion.json
 import quoi.module.settings.UIComponent.Companion.childOf
 import quoi.utils.ChatUtils
 import quoi.utils.ChatUtils.modMessage
@@ -61,14 +63,27 @@ object SimonSays : Module(
 
     private val auto by switch("Auto")
     private val startClicks by slider("Start Clicks", 3, 1, 10, 1, "Number of clicks sent to start the device.").childOf(::auto)
-    private val startDelay by slider("Start delay", 150, 50, 1250, 10, "Minimum time between start clicks.", unit = "ms").childOf(::auto)
+    private val startDelay by slider("Start delay", 3, 1, 25, 1, "Minimum time between start clicks.", unit = "ticks").json("Start delay ticks").childOf(::auto)
     private val rotationMode by selector("Rotation mode", RotationAnimation.Mode.None, desc = "None clicks without turning. Natural varies movement; Curve follows a smooth timed turn.").childOf(::auto)
     private val rotationTime by slider("Rotation time", 180, 50, 500, 10, "Base turn duration. Larger turns take longer; natural movement varies.", unit = "ms").childOf(::rotationMode) { it.selected != RotationAnimation.Mode.None }
     private val maxTurnSpeed by slider("Max turn speed", 180, 60, 540, 10, "Caps camera speed during Simon Says. Lower values make turns slower; clicking still happens as soon as the button is under the crosshair.", unit = "deg/s").childOf(::rotationMode) { it.selected != RotationAnimation.Mode.None }
-    private val clickDelay by slider("Click delay", 0, 0, 250, 10, "Minimum time between device clicks, timed from the last click. The turn to the next button runs during it, so it only makes you wait if you reach the button early. 0 = click the moment you're aimed.", unit = "ms").childOf(::auto)
+    private val clickDelay by slider("Click delay", 0, 0, 10, 1, "Minimum time between device clicks, counted from the last click. The turn to the next button runs during it, so it only makes you wait if you reach the button early. 0 = click the moment you're aimed.", unit = "ticks").json("Click delay ticks").childOf(::auto)
     private val announceTime by switch("Announce time", desc = "Announces device completion time in party chat")
 
+    // (the two delays were milliseconds before they were ticks: saved ones come over at 50 ms to a tick)
+    override fun upgradeSettings(settings: JsonObject): JsonObject {
+        for ((old, new) in listOf("Start delay" to "Start delay ticks", "Click delay" to "Click delay ticks")) {
+            val ms = settings.get(old)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble ?: continue
+            if (!settings.has(new)) settings.addProperty(new, Math.round(ms / 50.0).toInt())
+            settings.remove(old)
+        }
+        return settings
+    }
+
     private var lastClickTime = 0L
+    // (client ticks: the delays are counted in them)
+    private var clientTick = 0
+    private var lastClickTick = 0
     @Volatile private var serverTick = 0
     private var lastSolutionClickTick: Int? = null
     private var lastWaitReason: String? = null
@@ -81,7 +96,7 @@ object SimonSays : Module(
 
     private var startActive = false
     private var startStep = 0
-    private var nextStartClickAt = 0L
+    private var nextStartClickTick = 0
     private var startUsesCrosshair = false
     private var lastManualReset = 0L
     private var startTime = 0L
@@ -109,10 +124,11 @@ object SimonSays : Module(
             if (target != null && packet.hitResult.blockPos == target) {
                 trace("pending-packet-observed") { "pos=$target waitMs=${System.currentTimeMillis() - (pendingClick?.sentAt ?: 0)}; outgoing packet, not server confirmation" }
                 lastClickTime = System.currentTimeMillis()
+                lastClickTick = clientTick
                 pendingClick = null
                 if (target == startButton) {
                     startStep++
-                    nextStartClickAt = lastClickTime + startDelay
+                    nextStartClickTick = lastClickTick + startDelay
                     if (startStep >= startClicks) {
                         doingSS = true
                         startTime = lastClickTime
@@ -184,6 +200,7 @@ object SimonSays : Module(
         }
 
         on<TickEvent.Start> {
+            clientTick++
             if (diagnosticLogging && (startActive || doingSS) && System.currentTimeMillis() - lastTickLog >= 500) {
                 lastTickLog = System.currentTimeMillis()
                 trace("tick") { "dead=${Dungeon.isDead} distanceSq=${player.distanceToSqr(startButton.center)} auto=$auto mode=${rotationMode.selected} serverTick=$serverTick lastSolutionTick=$lastSolutionClickTick startDelay=$startDelay rotationTime=$rotationTime next=${clicks.getOrNull(progress)} hit=${mc.hitResult} sinceClickMs=${lastTickLog - lastClickTime} sequence=$clicks" }
@@ -204,7 +221,7 @@ object SimonSays : Module(
                         trace("start-pending-timeout") { "pos=${it.pos} ageMs=${System.currentTimeMillis() - it.sentAt}" }
                         pendingClick = null
                     }
-                    if (System.currentTimeMillis() >= nextStartClickAt) sendStartClick()
+                    if (clientTick >= nextStartClickTick) sendStartClick()
                 }
                 return@on
             }
@@ -319,7 +336,7 @@ object SimonSays : Module(
         lastWaitReason = null
         startActive = false
         startStep = 0
-        nextStartClickAt = 0L
+        nextStartClickTick = 0
         startUsesCrosshair = false
         reset()
     }
@@ -347,7 +364,7 @@ object SimonSays : Module(
         startActive = true
         startStep = 0
         startUsesCrosshair = usingCrosshair
-        nextStartClickAt = System.currentTimeMillis()
+        nextStartClickTick = clientTick
         trace("start-accepted") { "count=$startClicks startDelay=$startDelay" }
     }
 
@@ -361,6 +378,7 @@ object SimonSays : Module(
     private fun clickButton(pos: BlockPos) {
         if (Dungeon.isDead || player.distanceToSqr(pos.center) > 25) return
         lastClickTime = System.currentTimeMillis()
+        lastClickTick = clientTick
         trace("aura-click-request") { "pos=$pos distanceSq=${player.distanceToSqr(pos.center)}" }
         AuraManager.interactBlock(pos)
         player.swing(InteractionHand.MAIN_HAND)
@@ -372,7 +390,7 @@ object SimonSays : Module(
         next == null -> "sequence-exhausted"
         next.state.block != Blocks.STONE_BUTTON -> "button-not-present"
         // Concurrent click delay: the turn already started on the last click; only wait if we got here early.
-        now - lastClickTime < clickDelay -> "click-delay"
+        clientTick - lastClickTick < clickDelay -> "click-delay"
         else -> null
     }
 
@@ -451,7 +469,7 @@ object SimonSays : Module(
                 if (next != null) {
                     if (clickBlocked(next, true, now) == null && clickIfAimed(next, now, fromFrame = true)) return@rotationTask true
                     // (there but the click delay hasn't run out: keep checking every frame so it clicks the moment it does)
-                    if (target.pos == next && now - lastClickTime < clickDelay) return@rotationTask false
+                    if (target.pos == next && clientTick - lastClickTick < clickDelay) return@rotationTask false
                 }
             }
             target.ready
