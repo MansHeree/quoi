@@ -149,12 +149,11 @@ object SimonSays : Module(
             if (target != null && packet.hitResult.blockPos == target) {
                 trace("pending-packet-observed") { "pos=$target waitMs=${System.currentTimeMillis() - (pendingClick?.sentAt ?: 0)}; outgoing packet, not server confirmation" }
                 lastClickTime = System.currentTimeMillis()
-                lastClickTick = serverTick
-                lastClickClientTick = clientTick
                 pendingClick = null
                 if (target == startButton) {
                     startStep++
-                    nextStartClickTick = lastClickClientTick + startDelay
+                    // (start clicks keep to the Start delay; the Click delay is only between the lantern buttons)
+                    nextStartClickTick = clientTick + startDelay
                     if (startStep >= startClicks) {
                         doingSS = true
                         startTime = lastClickTime
@@ -162,6 +161,8 @@ object SimonSays : Module(
                     }
                     return@on
                 }
+                lastClickTick = serverTick
+                lastClickClientTick = clientTick
                 if (clicks.getOrNull(progress) == target) progress++
                 lastSolutionClickTick = serverTick
                 // (the use key's click goes out after the turn to the next button began: keep that one)
