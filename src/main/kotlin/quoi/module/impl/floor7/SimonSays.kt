@@ -454,8 +454,11 @@ object SimonSays : Module(
         val result = gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit)
         trace("local-interaction-result") { "$result" }
         player.swing(InteractionHand.MAIN_HAND)
-        // Start turning to the next button immediately instead of finishing the turn onto the one just clicked.
-        if (following != null) aimAtButton(following) else aim = null
+        // Start turning to the next button immediately instead of finishing the turn onto the one just clicked. After a
+        // stage's last button that's the first one, which the next stage starts with (unless this was the last stage):
+        // left to the next tick, the camera stopped on the last button for up to a tick before the pre-aim began.
+        val after = following ?: clicks.firstOrNull()?.takeIf { clicks.size < 5 }
+        if (after != null) aimAtButton(after) else aim = null
         return true
     }
 
