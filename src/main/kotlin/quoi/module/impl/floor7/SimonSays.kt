@@ -250,7 +250,9 @@ object SimonSays : Module(
                         trace("start-pending-timeout") { "pos=${it.pos} ageMs=${System.currentTimeMillis() - it.sentAt}" }
                         pendingClick = null
                     }
-                    if (serverTick >= nextStartClickTick) sendStartClick()
+                    // Start is pressed through the crosshair like a real click, never by aura: turned to when rotating.
+                    if (rotationMode.selected != RotationAnimation.Mode.None) aimAtButton(startButton)
+                    if (serverTick >= nextStartClickTick) pressStartIfAimed()
                 }
                 return@on
             }
@@ -408,11 +410,16 @@ object SimonSays : Module(
         trace("start-accepted") { "count=$startClicks startDelay=$startDelay" }
     }
 
-    private fun sendStartClick() {
-        trace("start-click-request") { "step=$startStep count=$startClicks" }
+    // Presses start through the crosshair, as a real click goes: only while it's on the start button with nothing in the
+    // way, so it waits for the turn (or for you to look at it with Rotation mode None). Never an aura click.
+    private fun pressStartIfAimed() {
+        val hit = player.pick(5.0, 1.0f, false) as? BlockHitResult
+        if (hit?.type != HitResult.Type.BLOCK || hit.blockPos != startButton || entityInTheWay(hit)) return
+        trace("start-click-request") { "step=$startStep count=$startClicks hit=$hit" }
         if (startStep < startClicks - 1) reset()
         pendingClick = PendingClick(startButton, System.currentTimeMillis())
-        clickButton(startButton)
+        gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit)
+        player.swing(InteractionHand.MAIN_HAND)
     }
 
     private fun clickButton(pos: BlockPos) {
@@ -496,8 +503,13 @@ object SimonSays : Module(
         if (clicks.size >= 5 && progress >= clicks.size) return false
         if (EntityUtils.getEntities<ArmorStand>(standBox) { it.distanceTo(player) < 6 && it.displayName?.string?.contains("Device Active") == true }.isNotEmpty()) return false
         trace("break-detected") { "dark for ${serverTick - since} server ticks after ${if (lastSawButtons) "the buttons" else "a lantern"}; sequence=$clicks progress=$progress" }
-        modMessage("&cSimon Says broke, &fpressing start again.")
         fullReset("break")
+        // (start is only ever pressed through the crosshair: with no turning, that's up to you)
+        if (rotationMode.selected == RotationAnimation.Mode.None) {
+            modMessage("&cSimon Says broke. &fPress start to go again.")
+            return true
+        }
+        modMessage("&cSimon Says broke, &fturning to start to press it again.")
         start()
         return true
     }
@@ -530,7 +542,7 @@ object SimonSays : Module(
         rotationTask {
             if (aim !== target || mc.player !== rotatingPlayer || !active || !auto ||
                 rotationMode.selected == RotationAnimation.Mode.None ||
-                rotationMode.selected != target.mode || !doingSS || Dungeon.isDead || distanceToSqr(pos.center) > 25) {
+                rotationMode.selected != target.mode || !(doingSS || startActive) || Dungeon.isDead || distanceToSqr(pos.center) > 25) {
                 trace("rotation-cancelled") { "pos=$pos targetChanged=${aim !== target} playerChanged=${mc.player !== rotatingPlayer} active=$active auto=$auto mode=${rotationMode.selected} doing=$doingSS dead=${Dungeon.isDead} distanceSq=${distanceToSqr(pos.center)}" }
                 return@rotationTask true
             }
