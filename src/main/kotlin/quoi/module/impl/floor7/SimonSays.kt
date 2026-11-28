@@ -78,9 +78,9 @@ object SimonSays : Module(
     ).childOf(::rotationMode) { it.selected != RotationAnimation.Mode.None }
     private val tickAlignedClicks by switch(
         "Tick-aligned clicks", true,
-        desc = "Clicks only at the start of a game tick, as a real click goes out: when the crosshair reaches the button " +
-            "mid-frame the camera holds there and the click is sent on the next tick, so the rotation the server gets " +
-            "next still points at that button. Off: clicks the frame the crosshair touches the button, up to a tick sooner."
+        desc = "Clicks only at the start of a game tick, as a real click goes out: the first tick the crosshair is on the " +
+            "button and the click delay is over, while the camera carries on to its aim point. The rotation the server " +
+            "gets that tick is the one the click was aimed with. Off: clicks the frame the crosshair touches the button."
     ).childOf(::rotationMode) { it.selected != RotationAnimation.Mode.None }
     private val restartOnBreak by switch(
         "Restart on break", true,
@@ -478,10 +478,6 @@ object SimonSays : Module(
     }
 
     private fun buttonsUp() = lanternPositions.any { BlockPos(110, it.y, it.z).state.block == Blocks.STONE_BUTTON }
-
-    private fun crosshairOn(pos: BlockPos) =
-        (player.pick(5.0, 1.0f, false) as? BlockHitResult)?.let { it.type == HitResult.Type.BLOCK && it.blockPos == pos } == true
-
     // A break: once a lantern has lit this round, the wall stays dark with no buttons for 20 server ticks after the buttons
     // went (a press the device didn't take) or 60 after a lantern (it stopped mid-pattern). Start is pressed again, once:
     // the next break can only come after a lantern lights in the new round. A failed skip keeps playing, so it isn't one.
@@ -548,23 +544,17 @@ object SimonSays : Module(
                 trace("rotation-sample") { "pos=$pos wantedYaw=${direction.yaw} wantedPitch=${direction.pitch} yaw=${limited.yaw} pitch=${limited.pitch} finished=${target.ready} animationFinished=${step.finished} maxTurnSpeed=$maxTurnSpeed ageMs=${lastRotationLog - target.startedAt}" }
             }
             wasReady = target.ready
-            if (canClickFromFrame()) {
+            // Tick-aligned clicks are left to the tick (it clicks at the first tick start the crosshair is on the button and
+            // the delay is over, with the rotation that tick's movement packet then carries), so the turn just goes on to
+            // its aim point instead of stopping on the button's edge.
+            if (!tickAlignedClicks && canClickFromFrame()) {
                 val now = System.currentTimeMillis()
                 val next = clicks.getOrNull(progress)
                 if (next != null) {
-                    if (tickAlignedClicks) {
-                        // Tick-aligned: stop turning the frame the crosshair is on the button and leave the click to the
-                        // start of the next tick, so it goes out with the rotation that tick's movement packet carries.
-                        if (target.pos == next && crosshairOn(next)) {
-                            target.ready = true
-                            return@rotationTask true
-                        }
-                    } else {
-                        // Click the frame the crosshair is over the button instead of at the next tick, then turn straight on.
-                        if (clickBlocked(next, true, now) == null && clickIfAimed(next, now, fromFrame = true)) return@rotationTask true
-                        // (there but the click delay hasn't run out: keep checking every frame so it clicks the moment it does)
-                        if (target.pos == next && serverTick - lastClickTick < clickDelay) return@rotationTask false
-                    }
+                    // Click the frame the crosshair is over the button instead of at the next tick, then turn straight on.
+                    if (clickBlocked(next, true, now) == null && clickIfAimed(next, now, fromFrame = true)) return@rotationTask true
+                    // (there but the click delay hasn't run out: keep checking every frame so it clicks the moment it does)
+                    if (target.pos == next && serverTick - lastClickTick < clickDelay) return@rotationTask false
                 }
             }
             target.ready
