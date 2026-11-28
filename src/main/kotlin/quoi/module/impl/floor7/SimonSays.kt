@@ -34,6 +34,7 @@ import quoi.utils.StringUtils
 import quoi.utils.WorldUtils.state
 import quoi.utils.getDirection
 import quoi.utils.render.drawFilledBox
+import quoi.utils.skyblock.player.PlayerUtils.rightClick
 import quoi.utils.skyblock.player.RotationAnimation
 import quoi.utils.skyblock.player.RotationUtils.rotate
 import quoi.utils.skyblock.player.RotationUtils.rotationTask
@@ -75,12 +76,6 @@ object SimonSays : Module(
         "Aim mode", "Pre-aim", listOf("Pre-aim", "Path"),
         desc = "Pre-aim: hold the aim on the button to press next. Path: follow the lanterns as the pattern plays, then " +
             "press; the aim moves on to the first button as the stage's new lantern lights."
-    ).childOf(::rotationMode) { it.selected != RotationAnimation.Mode.None }
-    private val tickAlignedClicks by switch(
-        "Tick-aligned clicks", true,
-        desc = "Clicks only at the start of a game tick, as a real click goes out: the first tick the crosshair is on the " +
-            "button and the click delay is over, while the camera carries on to its aim point. The rotation the server " +
-            "gets that tick is the one the click was aimed with. Off: clicks the frame the crosshair touches the button."
     ).childOf(::rotationMode) { it.selected != RotationAnimation.Mode.None }
     private val restartOnBreak by switch(
         "Restart on break", true,
@@ -166,7 +161,8 @@ object SimonSays : Module(
                 }
                 if (clicks.getOrNull(progress) == target) progress++
                 lastSolutionClickTick = serverTick
-                aim = null
+                // (the use key's click goes out after the turn to the next button began: keep that one)
+                if (aim?.pos == target) aim = null
             }
             if (startActive || packet.hitResult.blockPos != startButton) return@on
 
@@ -246,7 +242,7 @@ object SimonSays : Module(
                     startActive = false
                 } else {
                     pendingClick?.let {
-                        if (System.currentTimeMillis() - it.sentAt < 2000) return@on
+                        if (!it.expired(System.currentTimeMillis())) return@on
                         trace("start-pending-timeout") { "pos=${it.pos} ageMs=${System.currentTimeMillis() - it.sentAt}" }
                         pendingClick = null
                     }
@@ -273,7 +269,7 @@ object SimonSays : Module(
 
             val now = System.currentTimeMillis()
             pendingClick?.let {
-                if (now - it.sentAt < 2000) return@on
+                if (!it.expired(now)) return@on
                 trace("pending-timeout") { "pos=${it.pos} ageMs=${now - it.sentAt}" }
                 pendingClick = null
             }
@@ -309,8 +305,8 @@ object SimonSays : Module(
             }
             if (next == null) return@on
             if (rotationMode.selected != RotationAnimation.Mode.None) {
-                // Click if the crosshair is on it (the turn also tries this every frame: see aimAtButton).
-                clickIfAimed(next, now, fromFrame = false)
+                // Click with the use key if the crosshair is on it.
+                clickIfAimed(next, now)
             } else {
                 logWait(null)
                 pendingClick = PendingClick(next, now)
@@ -410,17 +406,20 @@ object SimonSays : Module(
         trace("start-accepted") { "count=$startClicks startDelay=$startDelay" }
     }
 
-    // Presses start through the crosshair, as a real click goes: only while it's on the start button with nothing in the
-    // way, so it waits for the turn (or for you to look at it with Rotation mode None). Never an aura click.
+    // Presses start with your use key, as you would: only while the crosshair is on it within your reach with nothing in
+    // the way, so it waits for the turn (or for you to look at it with Rotation mode None). Never an aura click.
     private fun pressStartIfAimed() {
-        val hit = player.pick(5.0, 1.0f, false) as? BlockHitResult
+        val hit = crosshairHit()
         if (hit?.type != HitResult.Type.BLOCK || hit.blockPos != startButton || entityInTheWay(hit)) return
-        trace("start-click-request") { "step=$startStep count=$startClicks hit=$hit" }
+        trace("start-use-key") { "step=$startStep count=$startClicks hit=${hit.location}" }
         if (startStep < startClicks - 1) reset()
-        pendingClick = PendingClick(startButton, System.currentTimeMillis())
-        gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit)
-        player.swing(InteractionHand.MAIN_HAND)
+        pendingClick = PendingClick(startButton, System.currentTimeMillis(), byKey = true)
+        player.rightClick()
     }
+
+    // What the game will see under your crosshair this tick: a block within your own reach (the vanilla range, so the use
+    // key never lands on air, which would use the held item instead).
+    private fun crosshairHit() = player.pick(player.blockInteractionRange(), 1.0f, false) as? BlockHitResult
 
     private fun clickButton(pos: BlockPos) {
         if (Dungeon.isDead || player.distanceToSqr(pos.center) > 25) return
@@ -441,32 +440,26 @@ object SimonSays : Module(
         else -> null
     }
 
-    // Frame clicks wait for the tick to settle the round's first-button state, and for nothing to be in flight.
-    private fun canClickFromFrame() = doingSS && auto && doneFirst && pendingClick == null &&
-        rotationMode.selected != RotationAnimation.Mode.None && !Dungeon.isDead && player.distanceToSqr(startButton.center) <= 25
-
-    // Clicks `next` if the crosshair is over it and turns straight on to the button after it. Runs each tick and, while
-    // turning, every frame: so the click lands the moment the crosshair reaches the button, instead of at the next tick
-    // once the turn has already carried the camera on to its aim point. Returns whether it clicked.
-    private fun clickIfAimed(next: BlockPos, now: Long, fromFrame: Boolean): Boolean {
-        val hit = player.pick(5.0, 1.0f, false) as? BlockHitResult
+    // Clicks `next` the way you would, from the tick: when the crosshair is on it (within your reach, nothing nearer in the
+    // way) it presses your use key, and the game's own right-click handler clicks it later this same tick, with this tick's
+    // rotation, swing and all. Then it turns straight on to the button after. Returns whether it pressed.
+    private fun clickIfAimed(next: BlockPos, now: Long): Boolean {
+        val hit = crosshairHit()
         if (hit?.type != HitResult.Type.BLOCK || hit.blockPos != next) {
-            if (!fromFrame) logWait("crosshair-not-on-next-button")
+            logWait("crosshair-not-on-next-button")
             return false
         }
         // A real click with an entity under the crosshair would land on the entity, not the button: wait until there's none.
         if (entityInTheWay(hit)) {
-            if (!fromFrame) logWait("entity-under-crosshair")
+            logWait("entity-under-crosshair")
             return false
         }
         logWait(null)
         // The button to turn to next, captured before the click (progress advances when the packet is sent).
         val following = clicks.getOrNull(progress + 1)
-        pendingClick = PendingClick(next, now)
-        trace("rotated-click") { "pos=$next frame=$fromFrame hit=$hit" }
-        val result = gameMode.useItemOn(player, InteractionHand.MAIN_HAND, hit)
-        trace("local-interaction-result") { "$result" }
-        player.swing(InteractionHand.MAIN_HAND)
+        pendingClick = PendingClick(next, now, byKey = true)
+        trace("use-key-click") { "pos=$next hit=${hit.location}" }
+        player.rightClick()
         // Start turning to the next button immediately instead of finishing the turn onto the one just clicked. After a
         // stage's last button that's the first one, which the next stage starts with (unless this was the last stage):
         // left to the next tick, the camera stopped on the last button for up to a tick before the pre-aim began.
@@ -556,24 +549,15 @@ object SimonSays : Module(
                 trace("rotation-sample") { "pos=$pos wantedYaw=${direction.yaw} wantedPitch=${direction.pitch} yaw=${limited.yaw} pitch=${limited.pitch} finished=${target.ready} animationFinished=${step.finished} maxTurnSpeed=$maxTurnSpeed ageMs=${lastRotationLog - target.startedAt}" }
             }
             wasReady = target.ready
-            // Tick-aligned clicks are left to the tick (it clicks at the first tick start the crosshair is on the button and
-            // the delay is over, with the rotation that tick's movement packet then carries), so the turn just goes on to
-            // its aim point instead of stopping on the button's edge.
-            if (!tickAlignedClicks && canClickFromFrame()) {
-                val now = System.currentTimeMillis()
-                val next = clicks.getOrNull(progress)
-                if (next != null) {
-                    // Click the frame the crosshair is over the button instead of at the next tick, then turn straight on.
-                    if (clickBlocked(next, true, now) == null && clickIfAimed(next, now, fromFrame = true)) return@rotationTask true
-                    // (there but the click delay hasn't run out: keep checking every frame so it clicks the moment it does)
-                    if (target.pos == next && serverTick - lastClickTick < clickDelay) return@rotationTask false
-                }
-            }
+            // (clicks are the tick's: the turn just goes on to its aim point)
             target.ready
         }
     }
 
-    private class PendingClick(val pos: BlockPos, val sentAt: Long)
+    // (a use-key click goes out within the tick, so one not seen by the next tick never went; an aura click can queue)
+    private class PendingClick(val pos: BlockPos, val sentAt: Long, val byKey: Boolean = false) {
+        fun expired(now: Long) = now - sentAt >= if (byKey) 100 else 2000
+    }
 
     private class Aim(val pos: BlockPos, val point: Vec3, val mode: RotationAnimation.Mode) {
         val startedAt = System.currentTimeMillis()
