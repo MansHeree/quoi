@@ -6,14 +6,12 @@ import kotlin.random.Random
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket
 import net.minecraft.world.InteractionHand
-import net.minecraft.world.entity.EntitySelector
 import net.minecraft.world.entity.decoration.ArmorStand
-import net.minecraft.world.entity.projectile.ProjectileUtil
-import kotlin.math.min
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.BlockHitResult
+import net.minecraft.world.phys.EntityHitResult
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import quoi.api.colour.Colour
@@ -67,11 +65,11 @@ object SimonSays : Module(
 
     private val auto by switch("Auto")
     private val startClicks by slider("Start Clicks", 3, 1, 10, 1, "Number of clicks sent to start the device.").childOf(::auto)
-    private val startDelay by slider("Start delay", 3, 1, 25, 1, "Minimum server ticks between start clicks.", unit = "ticks").json("Start delay ticks").childOf(::auto)
+    private val startDelay by slider("Start delay", 3, 1, 25, 1, "Minimum game ticks between start clicks.", unit = "ticks").json("Start delay ticks").childOf(::auto)
     private val rotationMode by selector("Rotation mode", RotationAnimation.Mode.None, desc = "None clicks without turning. Natural varies movement; Curve follows a smooth timed turn.").childOf(::auto)
     private val rotationTime by slider("Rotation time", 180, 50, 500, 10, "Base turn duration. Larger turns take longer; natural movement varies.", unit = "ms").childOf(::rotationMode) { it.selected != RotationAnimation.Mode.None }
     private val maxTurnSpeed by slider("Max turn speed", 180, 60, 540, 10, "Caps camera speed during Simon Says. Lower values make turns slower; clicking still happens as soon as the button is under the crosshair.", unit = "deg/s").childOf(::rotationMode) { it.selected != RotationAnimation.Mode.None }
-    private val clickDelay by slider("Click delay", 0, 0, 10, 1, "Minimum server ticks between device clicks, counted from the last click (so it stretches when the server lags, like NoammAddons' triggerbot). The turn to the next button runs during it, so it only makes you wait if you reach the button early. 0 = click the moment you're aimed.", unit = "ticks").json("Click delay ticks").childOf(::auto)
+    private val clickDelay by slider("Click delay", 0, 0, 10, 1, "Minimum server ticks between device clicks, counted from the last click, so it stretches when the server lags (and never fewer of your own game ticks, as server ticks can arrive in bursts). The turn to the next button runs during it, so it only makes you wait if you reach the button early. 0 = click the moment you're aimed.", unit = "ticks").json("Click delay ticks").childOf(::auto)
     private val aimMode by selector(
         "Aim mode", "Pre-aim", listOf("Pre-aim", "Path"),
         desc = "Pre-aim: hold the aim on the button to press next. Path: follow the lanterns as the pattern plays, then " +
@@ -95,8 +93,11 @@ object SimonSays : Module(
     }
 
     private var lastClickTime = 0L
-    // (the server tick of the last click: the delays count server ticks, like NoammAddons' triggerbot, so they stretch when the server lags)
+    // (the server tick of the last click: the click delay counts server ticks, so it stretches when the server lags)
     private var lastClickTick = Int.MIN_VALUE / 2
+    // (and your own game ticks: the start delay counts these, and the click delay never comes out shorter in them)
+    private var clientTick = 0
+    private var lastClickClientTick = Int.MIN_VALUE / 2
     @Volatile private var serverTick = 0
     private var lastSolutionClickTick: Int? = null
     private var lastWaitReason: String? = null
@@ -120,6 +121,7 @@ object SimonSays : Module(
     private var startActive = false
     private var startStep = 0
     private var nextStartClickTick = 0
+    private var lastStartWait: String? = null
     private var startUsesCrosshair = false
     private var lastManualReset = 0L
     private var startTime = 0L
@@ -148,10 +150,11 @@ object SimonSays : Module(
                 trace("pending-packet-observed") { "pos=$target waitMs=${System.currentTimeMillis() - (pendingClick?.sentAt ?: 0)}; outgoing packet, not server confirmation" }
                 lastClickTime = System.currentTimeMillis()
                 lastClickTick = serverTick
+                lastClickClientTick = clientTick
                 pendingClick = null
                 if (target == startButton) {
                     startStep++
-                    nextStartClickTick = lastClickTick + startDelay
+                    nextStartClickTick = lastClickClientTick + startDelay
                     if (startStep >= startClicks) {
                         doingSS = true
                         startTime = lastClickTime
@@ -226,6 +229,7 @@ object SimonSays : Module(
         }
 
         on<TickEvent.Start> {
+            clientTick++
             if (diagnosticLogging && (startActive || doingSS) && System.currentTimeMillis() - lastTickLog >= 500) {
                 lastTickLog = System.currentTimeMillis()
                 trace("tick") { "dead=${Dungeon.isDead} distanceSq=${player.distanceToSqr(startButton.center)} auto=$auto mode=${rotationMode.selected} serverTick=$serverTick lastSolutionTick=$lastSolutionClickTick startDelay=$startDelay rotationTime=$rotationTime next=${clicks.getOrNull(progress)} hit=${mc.hitResult} sinceClickMs=${lastTickLog - lastClickTime} sequence=$clicks" }
@@ -248,7 +252,7 @@ object SimonSays : Module(
                     }
                     // Start is pressed through the crosshair like a real click, never by aura: turned to when rotating.
                     if (rotationMode.selected != RotationAnimation.Mode.None) aimAtButton(startButton)
-                    if (serverTick >= nextStartClickTick) pressStartIfAimed()
+                    if (clientTick >= nextStartClickTick) pressStartIfAimed()
                 }
                 return@on
             }
@@ -370,6 +374,7 @@ object SimonSays : Module(
         startStep = 0
         nextStartClickTick = 0
         lastClickTick = Int.MIN_VALUE / 2
+        lastClickClientTick = Int.MIN_VALUE / 2
         startUsesCrosshair = false
         reset()
     }
@@ -402,29 +407,44 @@ object SimonSays : Module(
         startActive = true
         startStep = 0
         startUsesCrosshair = usingCrosshair
-        nextStartClickTick = serverTick
+        nextStartClickTick = clientTick
         trace("start-accepted") { "count=$startClicks startDelay=$startDelay" }
     }
 
-    // Presses start with your use key, as you would: only while the crosshair is on it within your reach with nothing in
-    // the way, so it waits for the turn (or for you to look at it with Rotation mode None). Never an aura click.
+    // Presses start with your use key, as you would: only while the game's own crosshair target is the start button, so
+    // it waits for the turn (or for you to look at it with Rotation mode None). Never an aura click.
     private fun pressStartIfAimed() {
-        val hit = crosshairHit()
-        if (hit?.type != HitResult.Type.BLOCK || hit.blockPos != startButton || entityInTheWay(hit)) return
+        val hit = useKeyTarget()
+        if (hit !is BlockHitResult || hit.type != HitResult.Type.BLOCK || hit.blockPos != startButton) {
+            // (said once each time what's under the crosshair changes, not every tick)
+            val why = describe(hit)
+            if (why != lastStartWait) trace("start-wait") { "target=$why" }
+            lastStartWait = why
+            return
+        }
+        lastStartWait = null
         trace("start-use-key") { "step=$startStep count=$startClicks hit=${hit.location}" }
         if (startStep < startClicks - 1) reset()
         pendingClick = PendingClick(startButton, System.currentTimeMillis(), byKey = true)
         player.rightClick()
     }
 
-    // What the game will see under your crosshair this tick: a block within your own reach (the vanilla range, so the use
-    // key never lands on air, which would use the held item instead).
-    private fun crosshairHit() = player.pick(player.blockInteractionRange(), 1.0f, false) as? BlockHitResult
+    // What the use key will click this tick: the game works out its crosshair target with this same call later in the
+    // tick, just before it handles your keys, from the same camera, rotation and reach (an entity in the way included).
+    // Asked here at the tick's start, it's what that press will land on.
+    private fun useKeyTarget(): HitResult? = player.raycastHitResult(1.0f, mc.cameraEntity ?: player)
+
+    private fun describe(hit: HitResult?) = when (hit) {
+        is EntityHitResult -> "entity ${hit.entity.name.string}"
+        is BlockHitResult -> if (hit.type == HitResult.Type.MISS) "nothing in reach" else "block ${hit.blockPos.toShortString()}"
+        else -> "nothing"
+    }
 
     private fun clickButton(pos: BlockPos) {
         if (Dungeon.isDead || player.distanceToSqr(pos.center) > 25) return
         lastClickTime = System.currentTimeMillis()
         lastClickTick = serverTick
+        lastClickClientTick = clientTick
         trace("aura-click-request") { "pos=$pos distanceSq=${player.distanceToSqr(pos.center)}" }
         AuraManager.interactBlock(pos)
         player.swing(InteractionHand.MAIN_HAND)
@@ -436,22 +456,18 @@ object SimonSays : Module(
         next == null -> "sequence-exhausted"
         next.state.block != Blocks.STONE_BUTTON -> "button-not-present"
         // Concurrent click delay: the turn already started on the last click; only wait if we got here early.
-        serverTick - lastClickTick < clickDelay -> "click-delay"
+        serverTick - lastClickTick < clickDelay || clientTick - lastClickClientTick < clickDelay -> "click-delay"
         else -> null
     }
 
-    // Clicks `next` the way you would, from the tick: when the crosshair is on it (within your reach, nothing nearer in the
-    // way) it presses your use key, and the game's own right-click handler clicks it later this same tick, with this tick's
-    // rotation, swing and all. Then it turns straight on to the button after. Returns whether it pressed.
+    // Clicks `next` the way you would, from the tick: when the game's own crosshair target is that button it presses your
+    // use key, and the game's right-click handler clicks it later this same tick, with this tick's rotation, swing and
+    // all. Then it turns straight on to the button after. Returns whether it pressed.
     private fun clickIfAimed(next: BlockPos, now: Long): Boolean {
-        val hit = crosshairHit()
-        if (hit?.type != HitResult.Type.BLOCK || hit.blockPos != next) {
-            logWait("crosshair-not-on-next-button")
-            return false
-        }
-        // A real click with an entity under the crosshair would land on the entity, not the button: wait until there's none.
-        if (entityInTheWay(hit)) {
-            logWait("entity-under-crosshair")
+        val hit = useKeyTarget()
+        if (hit !is BlockHitResult || hit.type != HitResult.Type.BLOCK || hit.blockPos != next) {
+            // (an entity in the way is the game's target too: a real click would land on it, so it waits)
+            logWait(if (hit is EntityHitResult) "entity-under-crosshair" else "crosshair-not-on-next-button")
             return false
         }
         logWait(null)
@@ -466,15 +482,6 @@ object SimonSays : Module(
         val after = following ?: clicks.firstOrNull()?.takeIf { clicks.size < 5 }
         if (after != null) aimAtButton(after) else aim = null
         return true
-    }
-
-    // As the game picks what a click lands on: an entity within reach and nearer than the button gets it.
-    private fun entityInTheWay(blockHit: BlockHitResult): Boolean {
-        val eye = player.getEyePosition(1.0f)
-        val reach = min(player.entityInteractionRange(), eye.distanceTo(blockHit.location))
-        val path = player.getViewVector(1.0f).scale(reach)
-        val box = player.boundingBox.expandTowards(path).inflate(1.0)
-        return ProjectileUtil.getEntityHitResult(player, eye, eye.add(path), box, EntitySelector.CAN_BE_PICKED, reach * reach) != null
     }
 
     private fun buttonsUp() = lanternPositions.any { BlockPos(110, it.y, it.z).state.block == Blocks.STONE_BUTTON }
