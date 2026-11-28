@@ -77,8 +77,9 @@ object SimonSays : Module(
     ).childOf(::rotationMode) { it.selected != RotationAnimation.Mode.None }
     private val restartOnBreak by switch(
         "Restart on break", true,
-        desc = "Presses start again, once, when the device breaks: the wall stays dark with no buttons, 20 server ticks " +
-            "after the buttons go or 60 after a lantern. Not after a failed skip, where the device keeps playing."
+        desc = "Presses start again when the device stops: no new lantern 20 server ticks after a round's last press " +
+            "(the buttons just stay up), or the wall dark with no buttons 20 server ticks after the buttons go (60 after " +
+            "a lantern). Once per round, never after the last one."
     ).childOf(::auto)
     private val announceTime by switch("Announce time", desc = "Announces device completion time in party chat")
 
@@ -111,11 +112,17 @@ object SimonSays : Module(
     private var seenLantern = false
     private var lastSawButtons = false
     private var darkSince: Int? = null
+    // (whether buttons have come up since the last reset, so ones left on the wall from before a restart don't count; and
+    // the server tick of the last press on the device's buttons, which the break watch counts from)
+    private var buttonsShown = false
+    private var lastPressTick: Int? = null
     private val lanternPositions = (120..123).flatMap { y -> (92..95).map { z -> BlockPos(111, y, z) } }
     private var doingSS = false
     private val clicks = ArrayList<BlockPos>()
     private val startButton = BlockPos(110, 121, 91)
     private val standBox = AABB(108.0, 120.0, 90.0, 115.0, 125.0, 95.0)
+    private val deviceCenter = Vec3(110.5, 121.5, 93.5)
+    private val deviceDone = Regex("^(.{1,16}) completed (?:a )?device! \\(\\d+/\\d+\\)(?: .*)?$")
 
     private var startActive = false
     private var startStep = 0
@@ -155,6 +162,7 @@ object SimonSays : Module(
                 lastClickTick = serverTick
                 if (clicks.getOrNull(progress) == target) progress++
                 lastSolutionClickTick = serverTick
+                lastPressTick = serverTick
                 // (the use key's click goes out after the turn to the next button began: keep that one)
                 if (aim?.pos == target) aim = null
             }
@@ -166,10 +174,7 @@ object SimonSays : Module(
             }
             if (startActive || packet.hitResult.blockPos != startButton) return@on
 
-            val isActive = EntityUtils.getEntities<ArmorStand>(standBox) {
-                it.distanceTo(player) < 6 && it.displayName?.string?.contains("Device Active") == true
-            }.isNotEmpty()
-            if (isActive) { trace("manual-start-ignored") { "device already active" }; return@on }
+            if (deviceActiveLabel()) { trace("manual-start-ignored") { "device already active" }; return@on }
 
             if (System.currentTimeMillis() - lastManualReset > 500) {
                 if (auto) {
@@ -212,6 +217,7 @@ object SimonSays : Module(
             }
 
             if (pos.x == 110) {
+                if (updated.block == Blocks.STONE_BUTTON && old.block != Blocks.STONE_BUTTON) buttonsShown = true
                 if (updated.block == Blocks.STONE_BUTTON && updated.hasProperty(BlockStateProperties.POWERED) && updated.getValue(
                         BlockStateProperties.POWERED
                     )
@@ -219,10 +225,21 @@ object SimonSays : Module(
                     val i = clicks.indexOf(pos)
                     if (i != -1) {
                         progress = i + 1
+                        lastPressTick = serverTick
                         trace("button-powered-observed") { "pos=$pos index=$i; may be local prediction, not server confirmation" }
                     }
                 }
             }
+        }
+
+        // Hypixel's word that the device is done (the practice server shows "Device Active" instead): whoever finished it
+        // was standing at it, and the Simon Says device is the only one within 6 blocks.
+        on<ChatEvent.Packet> {
+            if (!doingSS) return@on
+            val name = deviceDone.find(unformatted)?.groupValues?.get(1) ?: return@on
+            val by = level.players().firstOrNull { it.gameProfile.name == name } ?: return@on
+            if (by.distanceToSqr(deviceCenter) > 36) return@on
+            complete("completed-device-message by $name")
         }
 
         on<TickEvent.Start> {
@@ -286,7 +303,9 @@ object SimonSays : Module(
                 pendingClick = null
             }
 
-            val canClick = BlockPos(110, 123, 92).state.block == Blocks.STONE_BUTTON || doneFirst
+            // (the round's buttons are up: ones left from before a restart don't count, or the skip's extra first lantern
+            // would stay in the sequence and the first press would be wrong)
+            val canClick = buttonsShown || doneFirst
             if (canClick) {
                 if (!doneFirst && clicks.size == 3) clicks.removeFirst()
                 doneFirst = true
@@ -340,13 +359,8 @@ object SimonSays : Module(
 
                 val boardCleared = clicks.size == 5 && clicks.all { it.state.isAir }
                 val clearedFinalRound = SimonSaysCompletion.clearedFinalRound(progress, clicks.size, boardCleared)
-                if (finished || clearedFinalRound) {
-                    val time = StringUtils.formatTime(System.currentTimeMillis() - startTime)
-                    modMessage("Simon Says took $time")
-                    if (announceTime) ChatUtils.command("pc Simon Says took $time")
-                    trace("completed") { "elapsed=$time source=${if (finished) "device-active-label" else "final-board-cleared"} announce=$announceTime" }
-                    fullReset("completed")
-                } else if (!active) fullReset("device-label-missing")
+                if (finished || clearedFinalRound) complete(if (finished) "device-active-label" else "final-board-cleared")
+                else if (!active) fullReset("device-label-missing")
             }
 
             if (!solver || !doingSS) return@on
@@ -400,6 +414,8 @@ object SimonSays : Module(
         seenLantern = false
         lastSawButtons = false
         darkSince = null
+        buttonsShown = false
+        lastPressTick = null
         doingSS = false
         startTime = 0L
         pendingClick = null
@@ -419,11 +435,12 @@ object SimonSays : Module(
         trace("start-accepted") { "count=$startClicks startDelay=$startDelay" }
     }
 
-    // One start press with your use key, on the schedule (the device's sequence is cleared before each but the last).
+    // One start press with your use key, on the schedule. The sequence is cleared before each, the last one too: a press
+    // that lands after the pattern began starts it over, so a lantern lit before it isn't part of the new pattern.
     private fun pressStart() {
         startStep++
         trace("start-use-key") { "step=$startStep count=$startClicks target=${describe(useKeyTarget())}" }
-        if (startStep < startClicks) reset()
+        reset()
         ownStartPress = true
         player.rightClick()
         nextStartClickTick = clientTick + startDelay
@@ -490,9 +507,21 @@ object SimonSays : Module(
     }
 
     private fun buttonsUp() = lanternPositions.any { BlockPos(110, it.y, it.z).state.block == Blocks.STONE_BUTTON }
-    // A break: once a lantern has lit this round, the wall stays dark with no buttons for 20 server ticks after the buttons
-    // went (a press the device didn't take) or 60 after a lantern (it stopped mid-pattern). Start is pressed again, once:
-    // the next break can only come after a lantern lights in the new round. A failed skip keeps playing, so it isn't one.
+
+    private fun deviceActiveLabel() = EntityUtils.getEntities<ArmorStand>(standBox) {
+        it.distanceTo(player) < 6 && it.displayName?.string?.contains("Device Active") == true
+    }.isNotEmpty()
+
+    private fun complete(source: String) {
+        val time = StringUtils.formatTime(System.currentTimeMillis() - startTime)
+        modMessage("Simon Says took $time")
+        if (announceTime) ChatUtils.command("pc Simon Says took $time")
+        trace("completed") { "elapsed=$time source=$source announce=$announceTime" }
+        fullReset("completed")
+    }
+
+    // A break, as SimonSaysBreak has it: on Hypixel the device can stop with its buttons still up, all pressed and no new
+    // lantern. Start is pressed again, once: the next break can only come after a lantern lights in the new round.
     private fun watchForBreak(): Boolean {
         val lit = lanternPositions.any { it.state.block == Blocks.SEA_LANTERN }
         val up = buttonsUp()
@@ -501,13 +530,16 @@ object SimonSays : Module(
             up -> { lastSawButtons = true; darkSince = null }
             seenLantern && darkSince == null -> darkSince = serverTick
         }
-        val since = darkSince ?: return false
-        val window = if (lastSawButtons) 20 else 60
-        if (serverTick - since < window) return false
-        // (the last round pressed, or the device says it's done: finished, not broken)
-        if (clicks.size >= 5 && progress >= clicks.size) return false
-        if (EntityUtils.getEntities<ArmorStand>(standBox) { it.distanceTo(player) < 6 && it.displayName?.string?.contains("Device Active") == true }.isNotEmpty()) return false
-        trace("break-detected") { "dark for ${serverTick - since} server ticks after ${if (lastSawButtons) "the buttons" else "a lantern"}; sequence=$clicks progress=$progress" }
+        val dark = darkSince?.let { serverTick - it }
+        val sincePress = lastPressTick?.let { serverTick - it }
+        if (!SimonSaysBreak.stopped(lit, up, clicks.size, progress, dark, lastSawButtons, sincePress)) return false
+        // (the device says it's done: finished, not broken)
+        if (deviceActiveLabel()) return false
+        trace("break-detected") {
+            val how = if (dark != null) "dark for $dark server ticks after ${if (lastSawButtons) "the buttons" else "a lantern"}"
+                else "no lantern $sincePress server ticks after the round's last press, buttons still up"
+            "$how; sequence=$clicks progress=$progress"
+        }
         fullReset("break")
         // (start is only ever pressed through the crosshair: with no turning, that's up to you)
         if (rotationMode.selected == RotationAnimation.Mode.None) {
