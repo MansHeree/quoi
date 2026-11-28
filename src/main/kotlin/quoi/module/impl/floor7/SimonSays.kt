@@ -6,7 +6,10 @@ import kotlin.random.Random
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket
 import net.minecraft.world.InteractionHand
+import net.minecraft.world.entity.EntitySelector
 import net.minecraft.world.entity.decoration.ArmorStand
+import net.minecraft.world.entity.projectile.ProjectileUtil
+import kotlin.math.min
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import net.minecraft.world.phys.AABB
@@ -68,6 +71,16 @@ object SimonSays : Module(
     private val rotationTime by slider("Rotation time", 180, 50, 500, 10, "Base turn duration. Larger turns take longer; natural movement varies.", unit = "ms").childOf(::rotationMode) { it.selected != RotationAnimation.Mode.None }
     private val maxTurnSpeed by slider("Max turn speed", 180, 60, 540, 10, "Caps camera speed during Simon Says. Lower values make turns slower; clicking still happens as soon as the button is under the crosshair.", unit = "deg/s").childOf(::rotationMode) { it.selected != RotationAnimation.Mode.None }
     private val clickDelay by slider("Click delay", 0, 0, 10, 1, "Minimum server ticks between device clicks, counted from the last click (so it stretches when the server lags, like NoammAddons' triggerbot). The turn to the next button runs during it, so it only makes you wait if you reach the button early. 0 = click the moment you're aimed.", unit = "ticks").json("Click delay ticks").childOf(::auto)
+    private val aimMode by selector(
+        "Aim mode", "Pre-aim", listOf("Pre-aim", "Path"),
+        desc = "Pre-aim: hold the aim on the button to press next. Path: follow the lanterns as the pattern plays, then " +
+            "press; the aim moves on to the first button as the stage's new lantern lights."
+    ).childOf(::rotationMode) { it.selected != RotationAnimation.Mode.None }
+    private val restartOnBreak by switch(
+        "Restart on break", true,
+        desc = "Presses start again, once, when the device breaks: the wall stays dark with no buttons, 20 server ticks " +
+            "after the buttons go or 60 after a lantern. Not after a failed skip, where the device keeps playing."
+    ).childOf(::auto)
     private val announceTime by switch("Announce time", desc = "Announces device completion time in party chat")
 
     // (the two delays were milliseconds before they were server ticks: saved ones come over at 50 ms to a tick)
@@ -88,6 +101,16 @@ object SimonSays : Module(
     private var lastWaitReason: String? = null
     private var progress = 0
     private var doneFirst = false
+
+    // (Path mode: the button of the lantern lit last, and whether that lantern was new, which makes it the stage's last)
+    private var lastLit: BlockPos? = null
+    private var lastLitNew = false
+
+    // (break watch: whether a lantern has lit this round, whether buttons were what went dark last, and since when)
+    private var seenLantern = false
+    private var lastSawButtons = false
+    private var darkSince: Int? = null
+    private val lanternPositions = (120..123).flatMap { y -> (92..95).map { z -> BlockPos(111, y, z) } }
     private var doingSS = false
     private val clicks = ArrayList<BlockPos>()
     private val startButton = BlockPos(110, 121, 91)
@@ -167,6 +190,8 @@ object SimonSays : Module(
             if (pos.x == 110 || pos.x == 111) trace("block-update") { "pos=$pos state=$updated" }
             if (pos.x == 111 && updated.block == Blocks.SEA_LANTERN) {
                 val buttonPos = BlockPos(110, pos.y, pos.z)
+                lastLit = buttonPos
+                lastLitNew = !clicks.contains(buttonPos)
                 if (clicks.getOrNull(0) == buttonPos) {
                     progress = 0
                 }
@@ -236,6 +261,8 @@ object SimonSays : Module(
                 pendingClick = null
             }
 
+            if (auto && restartOnBreak && watchForBreak()) return@on
+
             val now = System.currentTimeMillis()
             pendingClick?.let {
                 if (now - it.sentAt < 2000) return@on
@@ -256,9 +283,12 @@ object SimonSays : Module(
                 // While a click is still in flight for the current button, lead the aim by one so the camera
                 // moves on to the next button instead of finishing its turn onto the one we already clicked.
                 val lead = if (pendingClick != null) 1 else 0
+                // Path mode follows the lanterns while the pattern plays, up to the stage's new one: then on to the first press.
+                val following = lastLit.takeIf { aimMode.selected == "Path" && !lastLitNew && !buttonsUp() }
                 val target = when {
                     clicks.size >= 5 && progress + lead >= clicks.size -> null
                     !doneFirst && startClicks > 1 -> clicks.getOrNull(1)
+                    following != null -> following
                     else -> clicks.getOrNull(progress + lead) ?: clicks.firstOrNull()
                 }
                 if (target != null) aimAtButton(target) else aim = null
@@ -348,6 +378,11 @@ object SimonSays : Module(
         clicks.clear()
         progress = 0
         doneFirst = false
+        lastLit = null
+        lastLitNew = false
+        seenLantern = false
+        lastSawButtons = false
+        darkSince = null
         doingSS = false
         startTime = 0L
         pendingClick = null
@@ -406,6 +441,11 @@ object SimonSays : Module(
             if (!fromFrame) logWait("crosshair-not-on-next-button")
             return false
         }
+        // A real click with an entity under the crosshair would land on the entity, not the button: wait until there's none.
+        if (entityInTheWay(hit)) {
+            if (!fromFrame) logWait("entity-under-crosshair")
+            return false
+        }
         logWait(null)
         // The button to turn to next, captured before the click (progress advances when the packet is sent).
         val following = clicks.getOrNull(progress + 1)
@@ -416,6 +456,41 @@ object SimonSays : Module(
         player.swing(InteractionHand.MAIN_HAND)
         // Start turning to the next button immediately instead of finishing the turn onto the one just clicked.
         if (following != null) aimAtButton(following) else aim = null
+        return true
+    }
+
+    // As the game picks what a click lands on: an entity within reach and nearer than the button gets it.
+    private fun entityInTheWay(blockHit: BlockHitResult): Boolean {
+        val eye = player.getEyePosition(1.0f)
+        val reach = min(player.entityInteractionRange(), eye.distanceTo(blockHit.location))
+        val path = player.getViewVector(1.0f).scale(reach)
+        val box = player.boundingBox.expandTowards(path).inflate(1.0)
+        return ProjectileUtil.getEntityHitResult(player, eye, eye.add(path), box, EntitySelector.CAN_BE_PICKED, reach * reach) != null
+    }
+
+    private fun buttonsUp() = lanternPositions.any { BlockPos(110, it.y, it.z).state.block == Blocks.STONE_BUTTON }
+
+    // A break: once a lantern has lit this round, the wall stays dark with no buttons for 20 server ticks after the buttons
+    // went (a press the device didn't take) or 60 after a lantern (it stopped mid-pattern). Start is pressed again, once:
+    // the next break can only come after a lantern lights in the new round. A failed skip keeps playing, so it isn't one.
+    private fun watchForBreak(): Boolean {
+        val lit = lanternPositions.any { it.state.block == Blocks.SEA_LANTERN }
+        val up = buttonsUp()
+        when {
+            lit -> { seenLantern = true; lastSawButtons = false; darkSince = null }
+            up -> { lastSawButtons = true; darkSince = null }
+            seenLantern && darkSince == null -> darkSince = serverTick
+        }
+        val since = darkSince ?: return false
+        val window = if (lastSawButtons) 20 else 60
+        if (serverTick - since < window) return false
+        // (the last round pressed, or the device says it's done: finished, not broken)
+        if (clicks.size >= 5 && progress >= clicks.size) return false
+        if (EntityUtils.getEntities<ArmorStand>(standBox) { it.distanceTo(player) < 6 && it.displayName?.string?.contains("Device Active") == true }.isNotEmpty()) return false
+        trace("break-detected") { "dark for ${serverTick - since} server ticks after ${if (lastSawButtons) "the buttons" else "a lantern"}; sequence=$clicks progress=$progress" }
+        modMessage("&cSimon Says broke, &fpressing start again.")
+        fullReset("break")
+        start()
         return true
     }
 
