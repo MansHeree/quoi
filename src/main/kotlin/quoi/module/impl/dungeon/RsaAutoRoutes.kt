@@ -292,6 +292,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     /** Zero ping: a warp sent and not answered by the server yet, with where it lands. */
     private class InFlight(val feet: Vec3, val ring: RsaNode, val sent: Int)
     private val inFlight = ArrayDeque<InFlight>()
+    /** Packets sent in the last 2 s (when, which kind), for the trace if the server says they come too fast. */
+    private val sentLog = ArrayDeque<Pair<Long, String>>()
     /** Ashfall: the file order of the last ring done in this room (a route that comes back to a spot goes on from there). */
     private var ashfallLast = -1
     /** Where the look-back after mining applies: the break ring's spot. */
@@ -434,13 +436,21 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         on<PacketEvent.Received, ClientboundPlayerPositionPacket> {
             if (!enabled || !zeroPing) return@on
             val p = mc.player ?: return@on
+            val to = net.minecraft.world.entity.PositionMoveRotation.calculateAbsolute(net.minecraft.world.entity.PositionMoveRotation.of(p), packet.change(), packet.relatives()).position()
             // (a wither blade used straight down, a bat ring's, teleports you where you are: its answer can come in before
             // the landing of the warp sent right after it, and isn't that landing)
             if (tick - bladeAt in 0..10) {
-                val to = net.minecraft.world.entity.PositionMoveRotation.calculateAbsolute(net.minecraft.world.entity.PositionMoveRotation.of(p), packet.change(), packet.relatives()).position()
                 if (to.distanceTo(p.position()) < 0.3) {
                     bladeLanded = tick
                     if (inFlight.isNotEmpty()) { bladeAt = -100; trace("zero ping: the blade's teleport in place, not a warp's landing"); takeQuietly(packet); cancel(); return@on }
+                }
+            }
+            // (the server putting you where you already stand while a warp is in the air, as Hypixel did a few ticks after a
+            // landing, isn't that warp's landing either: taken as one, the route went on from the wrong spot and warped again)
+            inFlight.firstOrNull()?.let { next ->
+                if (to.distanceTo(p.position()) < 0.3 && next.feet.distanceTo(p.position()) > 0.6) {
+                    trace("zero ping: the server put you where you stand, not where ${name(next.ring)} lands; still waiting for that")
+                    takeQuietly(packet); cancel(); return@on
                 }
             }
             val f = inFlight.removeFirstOrNull()
@@ -463,6 +473,12 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             }
         }
         on<PacketEvent.ReceivedPost, ClientboundPlayerPositionPacket> { if (teleportFrom != null) { teleportWait = 0; teleported = true } }
+        // (what went out in the last 2 s, by kind: traced if the server says packets come too fast)
+        on<PacketEvent.Sent> {
+            val now = System.nanoTime()
+            sentLog.addLast(now to packet.javaClass.name.substringAfterLast('.'))
+            while (now - sentLog.first().first > 2_000_000_000L) sentLog.removeFirst()
+        }
         // a block changed near you (a boom's blast reaching your client, a block mined): the warp look worked out before it
         // is worked out again
         on<PacketEvent.ReceivedPost, ClientboundBlockUpdatePacket> { blockChanged(packet.pos); keyShown(packet.pos); secretSent(packet.pos.immutable()) }
@@ -474,6 +490,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             }
         }
         on<ChatEvent.Packet> {
+            if (unformatted.contains("Sending packets too fast")) {
+                trace("server: sending packets too fast; sent in the last 2 s: ${sentLog.groupingBy { it.second }.eachCount().entries.sortedByDescending { it.value }.joinToString { "${it.key} ${it.value}" }}")
+            }
             if (teleportFrom != null && unformatted.contains("There are blocks in the way")) { trace("server: there are blocks in the way"); teleportWait = 0 }
             if (inFlight.isNotEmpty() && unformatted.contains("There are blocks in the way")) zeroPingFailed("the server says there are blocks in the way")
             // (puzzle rooms: what's mined comes straight back, booms too)
@@ -2026,8 +2045,11 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     }
 
     /**
-     * Noamm's no rotate: take the server's teleport (position, then the accept and the move it expects) without letting
-     * it turn your camera. The server is told the look it sent; your real look goes out with the next movement packet.
+     * No rotate: take the server's teleport without letting it turn your camera, answered just as the game answers
+     * it on this version: from 26.3 one accept that carries the spot and look, before that the accept and then a move. The
+     * server is told the look it sent; your real look goes out with the next movement packet. Anything more is a packet the
+     * game never sends, once a warp: on 26.3 the old extra move had Hypixel teleport you again a few ticks after landings,
+     * and a run with it ended in "Sending packets too fast!".
      */
     private fun takeQuietly(packet: ClientboundPlayerPositionPacket) {
         val p = mc.player ?: return
@@ -2044,8 +2066,13 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         /*conn.send(net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket(packet.id(), moved.position().x, moved.position().y, moved.position().z, moved.yRot(), moved.xRot()))
         *///?} else {
         conn.send(net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket(packet.id()))
-        //?}
         conn.send(net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.PosRot(p.x, p.y, p.z, moved.yRot(), moved.xRot(), false, false))
+        //?}
+        // (and what the game does after answering: block guesses from before the teleport are done with; from 26.3 mining too)
+        mc.level?.blockStatePredictionHandler?.onTeleport()
+        //? if >=26.3 {
+        /*mc.gameMode?.stopDestroyBlock()
+        *///?}
         p.yRotLast = moved.yRot(); p.xRotLast = moved.xRot()
     }
 
