@@ -56,8 +56,8 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     private val editMode by switch("Edit mode", false, "Show rings without running them.")
     private val resyncItem by switch("Resync held item", false, "When a route starts, swap to another slot and back first (practice servers).")
     private val zeroPing by switch("Zero ping warps", true,
-        "Like Noamm's zero ping etherwarp: once a warp is sent, the route carries on from where it will land (the next warp can go " +
-        "before the server has answered), and the server's teleport is taken without it turning your camera back (no rotate).")
+        "Once a warp is sent, the route carries on from where it will land (the next warp can go before the server has " +
+        "answered). The server's teleport is left to the game, as it comes, so a zero ping camera works along with it.")
     private val startEsp by switch("Start rings through walls", true, "Draw the route's green start rings through walls, so you can find them from anywhere.")
     private val backups by switch("Backups", false,
         "Extra steps for when RSA's route misses a secret (they cost time): going back for a bat, or after it; a detour to a " +
@@ -432,7 +432,9 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         }
         on<DungeonEvent.Secret.Item> { val r = creditRing(); r?.awaits?.let { it.collected++ }; pickedItems += entity.position(); counted(r, "picked up ${entity.item.hoverName.string}") }
         on<DungeonEvent.Secret.Bat> { val r = creditRing(); r?.awaits?.let { it.collected++ }; lastBatTick = tick; counted(r, "bat killed") }
-        // the server's teleport for one of our warps: taken without letting it turn the camera (Noamm's no rotate)
+        // The server's teleport for a warp the route went on from: only looked at, never held back nor answered by quoi. The
+        // game takes it as it takes any teleport (so a zero ping camera hears the warp landed too); here it tells the route
+        // where that warp really landed.
         on<PacketEvent.Received, ClientboundPlayerPositionPacket> {
             if (!enabled || !zeroPing) return@on
             val p = mc.player ?: return@on
@@ -442,7 +444,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             if (tick - bladeAt in 0..10) {
                 if (to.distanceTo(p.position()) < 0.3) {
                     bladeLanded = tick
-                    if (inFlight.isNotEmpty()) { bladeAt = -100; trace("zero ping: the blade's teleport in place, not a warp's landing"); takeQuietly(packet); cancel(); return@on }
+                    if (inFlight.isNotEmpty()) { bladeAt = -100; trace("zero ping: the blade's teleport in place, not a warp's landing"); return@on }
                 }
             }
             // (the server putting you where you already stand while a warp is in the air, as Hypixel did a few ticks after a
@@ -450,27 +452,20 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             inFlight.firstOrNull()?.let { next ->
                 if (to.distanceTo(p.position()) < 0.3 && next.feet.distanceTo(p.position()) > 0.6) {
                     trace("zero ping: the server put you where you stand, not where ${name(next.ring)} lands; still waiting for that")
-                    takeQuietly(packet); cancel(); return@on
+                    return@on
                 }
             }
-            val f = inFlight.removeFirstOrNull()
-            if (f == null && teleportFrom == null) return@on
-            takeQuietly(packet)
-            cancel()
-            if (teleportFrom != null) { teleportWait = 0; teleported = true }
-            if (f != null) {
-                landedTick = tick; landedMs = System.currentTimeMillis()
-                val off = p.position().distanceTo(f.feet)
-                if (off > 0.6) {
-                    // it didn't land where it was meant to: anything carried on from there is off; go on from where you are
-                    trace("zero ping: ${name(f.ring)} landed at ${fmt(p.position())}, not ${fmt(f.feet)}; going on from here")
-                    // (that warp, and the ones sent after it, didn't do theirs: they run again when you're in them)
-                    ranThisRun -= f.ring; inFlight.forEach { ranThisRun -= it.ring }
-                    inFlight.clear()
-                    if (current != null) stopAction("the warp before it landed elsewhere")
-                    pendingOffRoute = f.ring to BlockPos.containing(f.feet.x, f.feet.y - 1.0, f.feet.z); pendingOffRouteAt = tick + 2
-                } else trace("zero ping: ${name(f.ring)} landed where it was meant to${if (inFlight.isEmpty()) "" else " (${inFlight.size} more on the way)"}")
-            }
+            val f = inFlight.removeFirstOrNull() ?: return@on
+            landedTick = tick; landedMs = System.currentTimeMillis()
+            if (to.distanceTo(f.feet) > 0.6) {
+                // it didn't land where it was meant to: anything carried on from there is off; go on from where you are
+                trace("zero ping: ${name(f.ring)} landed at ${fmt(to)}, not ${fmt(f.feet)}; going on from here")
+                // (that warp, and the ones sent after it, didn't do theirs: they run again when you're in them)
+                ranThisRun -= f.ring; inFlight.forEach { ranThisRun -= it.ring }
+                inFlight.clear()
+                if (current != null) stopAction("the warp before it landed elsewhere")
+                pendingOffRoute = f.ring to BlockPos.containing(f.feet.x, f.feet.y - 1.0, f.feet.z); pendingOffRouteAt = tick + 2
+            } else trace("zero ping: ${name(f.ring)} landed where it was meant to${if (inFlight.isEmpty()) "" else " (${inFlight.size} more on the way)"}")
         }
         on<PacketEvent.ReceivedPost, ClientboundPlayerPositionPacket> { if (teleportFrom != null) { teleportWait = 0; teleported = true } }
         // (what went out in the last 2 s, by kind: traced if the server says packets come too fast)
@@ -587,17 +582,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         if (tick % 10 == 0) recordMarkers()
         tickRoute()
         account()
-        if (runStart >= 0 || current != null || navHops != null || navSearching || inFlight.isNotEmpty() || teleportFrom != null)
-            routingUntil = System.currentTimeMillis() + 500
     }
-
-    /** Until when a route counts as under way (half a second past its last step, for a warp's teleport still to come). */
-    private var routingUntil = 0L
-    /**
-     * A route is under way: its rings running, going to a start ring, or a warp's teleport to come. Zero ping cameras sit
-     * it out meanwhile, as the route takes its warps' teleports itself and they'd never hear they landed.
-     */
-    val routing get() = enabled && System.currentTimeMillis() < routingUntil
 
     private fun tickRoute() {
         val player = mc.player ?: return
@@ -2052,38 +2037,6 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         inFlight.clear()
         warpRetries.merge(f.ring, 1, Int::plus)
         if (current != null) stopAction("the warp before it didn't go")
-    }
-
-    /**
-     * No rotate: take the server's teleport without letting it turn your camera, answered just as the game answers
-     * it on this version: from 26.3 one accept that carries the spot and look, before that the accept and then a move. The
-     * server is told the look it sent; your real look goes out with the next movement packet. Anything more is a packet the
-     * game never sends, once a warp: on 26.3 the old extra move had Hypixel teleport you again a few ticks after landings,
-     * and a run with it ended in "Sending packets too fast!".
-     */
-    private fun takeQuietly(packet: ClientboundPlayerPositionPacket) {
-        val p = mc.player ?: return
-        val conn = mc.connection ?: return
-        val now = net.minecraft.world.entity.PositionMoveRotation.of(p)
-        val moved = net.minecraft.world.entity.PositionMoveRotation.calculateAbsolute(now, packet.change(), packet.relatives())
-        p.setPos(moved.position())
-        p.deltaMovement = moved.deltaMovement()
-        val before = net.minecraft.world.entity.PositionMoveRotation(Vec3(p.xo, p.yo, p.zo), Vec3.ZERO, p.yRotO, p.xRotO)
-        val old = net.minecraft.world.entity.PositionMoveRotation.calculateAbsolute(before, packet.change(), packet.relatives()).position()
-        p.xo = old.x; p.yo = old.y; p.zo = old.z
-        p.xOld = old.x; p.yOld = old.y; p.zOld = old.z
-        //? if >=26.3 {
-        /*conn.send(net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket(packet.id(), moved.position().x, moved.position().y, moved.position().z, moved.yRot(), moved.xRot()))
-        *///?} else {
-        conn.send(net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket(packet.id()))
-        conn.send(net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.PosRot(p.x, p.y, p.z, moved.yRot(), moved.xRot(), false, false))
-        //?}
-        // (and what the game does after answering: block guesses from before the teleport are done with; from 26.3 mining too)
-        mc.level?.blockStatePredictionHandler?.onTeleport()
-        //? if >=26.3 {
-        /*mc.gameMode?.stopDestroyBlock()
-        *///?}
-        p.yRotLast = moved.yRot(); p.xRotLast = moved.xRot()
     }
 
     /** Something here could still count as a secret: an item to pick up close by, or a bat about. */
