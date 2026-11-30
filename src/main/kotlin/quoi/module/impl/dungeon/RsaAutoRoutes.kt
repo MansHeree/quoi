@@ -723,7 +723,13 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         if (chaining && !chainable(next, pos)) { why = "warp in flight"; preAimNext(next, pos); return }
         // a green start ring, before its route begins: step exactly onto its middle first (the room recorder's start aligner)
         if (alignStart && next.start && runStart < 0 && !chaining && alignedRing !== next && aligning(player, next)) return
-        if (inNode !== next) { inNode = next; next.awaits?.onEnter(); awaitSince = tick; skippedHere.clear() }
+        if (inNode !== next) {
+            // (what was given up on gets another look from a new spot, or from a ring that waits for secrets; a ring on the
+            // same spot, a break ring's warp after it, would only dig for the same one again)
+            val sameSpot = inNode?.let { it.realPos.distanceTo(next.realPos) < 1.0 } == true
+            inNode = next; next.awaits?.onEnter(); awaitSince = tick
+            if (!sameSpot || next.awaits?.let { it.secrets > it.collected } == true) skippedHere.clear()
+        }
         // a ring that waits for secrets digs through to them; on RSA routes every other ring still clicks whatever is
         // already in reach on the way (RSA's secret aura), on Ashfall routes only their waitsecret rings grab
         val waits = next.awaits?.let { it.secrets > it.collected } == true
@@ -1446,9 +1452,17 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
             // you in easy reach of it (less in the way) is taken from there instead
             val landing by lazy { ownLanding() }
             fun later(b: BlockPos): Boolean {
-                if (reachablePoint(b, e) != null || !betterFromLanding(b, e, landing)) return false
+                if (reachablePoint(b, e) != null) return false
+                if (betterFromLanding(b, e, landing)) {
+                    skippedHere += b
+                    trace("secret: ${b.toShortString()} is easier from where ${inNode?.let(::name)} lands; taking it there")
+                    return true
+                }
+                // (a ring that doesn't wait for it: one still to come has it in easier reach, and the route gets it there)
+                if (dig) return false
+                val laterRing = laterRingFor(b, e) ?: return false
                 skippedHere += b
-                trace("secret: ${b.toShortString()} is easier from where ${inNode?.let(::name)} lands; taking it there")
+                trace("secret: ${b.toShortString()} is easier from ${name(laterRing)}, still to come; taking it there")
                 return true
             }
             // (the one a step just brought you to first: that's what it was for)
@@ -1468,6 +1482,14 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                     .filter { it !in clickedSecrets && it !in skippedHere && it !in detoured && isSecret(it) && !keySocket(it) && faceDistance(it, e) <= GO_NEARER_RANGE && reachablePoint(it, e) == null }
                     .minByOrNull { faceDistance(it, e) }
                     ?.let { far ->
+                        // (a ring that doesn't wait for it: one still to come has it in reach, and the route gets it there;
+                        // dug or stepped toward from here, it was given up on and then dug for again from the same spot)
+                        val laterRing = if (dig) null else laterRingFor(far, e)
+                        if (laterRing != null) {
+                            skippedHere += far
+                            trace("secret: ${far.toShortString()} is in reach from ${name(laterRing)}, still to come; taking it there")
+                            return@let
+                        }
                         if (stepFor(far)) { secretTarget = null; return }
                         // or from partway up a jump, here or a step away
                         if (jumpClickFor(far)) { secretTarget = far; return@let }
@@ -1866,6 +1888,20 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         fun d(feet: Vec3) = faceDistance(secret, feet.add(0.0, RsaEther.STAND_EYE_HEIGHT, 0.0))
         val mine = d(at)
         return nodes.none { it !== inNode && d(it.realPos) + 0.5 < mine }
+    }
+
+    /**
+     * A ring of the route still to come (after the one you're in, not run yet) with [secret] in easy reach from where you'd
+     * stand on it, and no more in the way than from [e] (two blocks at most): the route gets it there.
+     */
+    private fun laterRingFor(secret: BlockPos, e: Vec3): RsaNode? {
+        val from = inNode?.let { nodes.indexOf(it) } ?: -1
+        val here = blocksInWay(e, secret)
+        return nodes.withIndex().firstOrNull { (i, r) ->
+            if (i <= from || r in ranThisRun) return@firstOrNull false
+            val there = r.realPos.add(0.0, RsaEther.STAND_EYE_HEIGHT, 0.0)
+            faceDistance(secret, there) <= 4.2 && blocksInWay(there, secret).let { it <= 2 && it <= here }
+        }?.value
     }
 
     /** [secret] is in easy reach from [landing] with fewer blocks in the way than from [e] (two at most). */
