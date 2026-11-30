@@ -1462,7 +1462,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                 if (dig) return false
                 val laterRing = laterRingFor(b, e) ?: return false
                 skippedHere += b
-                trace("secret: ${b.toShortString()} is easier from ${name(laterRing)}, still to come; taking it there")
+                trace("secret: ${b.toShortString()} is left to ${name(laterRing)}, still to come, which gets it")
                 return true
             }
             // (the one a step just brought you to first: that's what it was for)
@@ -1487,7 +1487,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
                         val laterRing = if (dig) null else laterRingFor(far, e)
                         if (laterRing != null) {
                             skippedHere += far
-                            trace("secret: ${far.toShortString()} is in reach from ${name(laterRing)}, still to come; taking it there")
+                            trace("secret: ${far.toShortString()} is left to ${name(laterRing)}, still to come, which gets it")
                             return@let
                         }
                         if (stepFor(far)) { secretTarget = null; return }
@@ -1891,16 +1891,21 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
     }
 
     /**
-     * A ring of the route still to come (after the one you're in, not run yet) with [secret] in easy reach from where you'd
-     * stand on it, and no more in the way than from [e] (two blocks at most): the route gets it there.
+     * A ring of the route still to come (after the one you're in, not run yet) that gets [secret]: one with it in easy
+     * reach from where you'd stand on it and no more in the way than from [e] (two blocks at most), or the route's nearest
+     * ring to it when that ring waits for secrets and has it near enough to go for (it digs and steps for it itself, so a
+     * dig toward it from here was only undone or done again there).
      */
     private fun laterRingFor(secret: BlockPos, e: Vec3): RsaNode? {
         val from = inNode?.let { nodes.indexOf(it) } ?: -1
         val here = blocksInWay(e, secret)
+        fun eye(r: RsaNode) = r.realPos.add(0.0, RsaEther.STAND_EYE_HEIGHT, 0.0)
+        val nearest = nodes.minByOrNull { faceDistance(secret, eye(it)) }
         return nodes.withIndex().firstOrNull { (i, r) ->
             if (i <= from || r in ranThisRun) return@firstOrNull false
-            val there = r.realPos.add(0.0, RsaEther.STAND_EYE_HEIGHT, 0.0)
-            faceDistance(secret, there) <= 4.2 && blocksInWay(there, secret).let { it <= 2 && it <= here }
+            val d = faceDistance(secret, eye(r))
+            (d <= 4.2 && blocksInWay(eye(r), secret).let { it <= 2 && it <= here }) ||
+                (r === nearest && d <= GO_NEARER_RANGE && r.awaits?.let { it.secrets > it.collected } == true)
         }?.value
     }
 
