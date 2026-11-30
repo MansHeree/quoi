@@ -587,7 +587,17 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         if (tick % 10 == 0) recordMarkers()
         tickRoute()
         account()
+        if (runStart >= 0 || current != null || navHops != null || navSearching || inFlight.isNotEmpty() || teleportFrom != null)
+            routingUntil = System.currentTimeMillis() + 500
     }
+
+    /** Until when a route counts as under way (half a second past its last step, for a warp's teleport still to come). */
+    private var routingUntil = 0L
+    /**
+     * A route is under way: its rings running, going to a start ring, or a warp's teleport to come. Zero ping cameras sit
+     * it out meanwhile, as the route takes its warps' teleports itself and they'd never hear they landed.
+     */
+    val routing get() = enabled && System.currentTimeMillis() < routingUntil
 
     private fun tickRoute() {
         val player = mc.player ?: return
