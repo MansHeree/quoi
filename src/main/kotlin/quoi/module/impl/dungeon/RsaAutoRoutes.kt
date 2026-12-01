@@ -501,7 +501,7 @@ object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legi
         }
 
         on<TickEvent.Start>(Priority.LOW) {
-            if (enabled && tick - closeArmed in 0..60 && mc.gui.screen() is net.minecraft.client.gui.screens.inventory.ContainerScreen) { mc.player?.closeContainer(); closeArmed = -1000 }
+            if (enabled && tick - closeArmed in 0..60 && mc.gui.screen() is net.minecraft.client.gui.screens.inventory.ContainerScreen) { mc.player?.containerMenu?.let { quoi.utils.skyblock.player.container.MenuCloser.closeLater(it) }; closeArmed = -1000 }
             onTick()
         }
         on<TickEvent.End> { restoreAlignCamera(); if (enabled) actIfSent() }

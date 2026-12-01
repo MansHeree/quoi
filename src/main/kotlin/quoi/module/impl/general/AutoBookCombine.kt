@@ -87,7 +87,8 @@ object AutoBookCombine : Module(
     private fun finish(screen: AbstractContainerScreen<*>) {
         if (combinedInCurrentAnvil) {
             modMessage("&aFinished Book Combining!")
-            if (autoCloseAfterFinish) screen.onClose()
+            // the tick after the last click, as a hand would
+            if (autoCloseAfterFinish) quoi.utils.skyblock.player.container.MenuCloser.closeLater(screen.menu)
         }
 
         reset()

@@ -95,6 +95,8 @@ interface ContainerAction {
      */
     class Close : ContainerAction {
         override suspend fun ContainerManager.execute(): ContainerActionResult {
+            // never in the tick of a click: the tick after, as a hand would
+            if ((activeTask?.ticksSinceLastClick ?: 1) < 1) wait(1)
             activeTask?.let { closeOwnedMenu(it) }
             return SUCCESS
         }

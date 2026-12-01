@@ -1,7 +1,6 @@
 package quoi.module.impl.dungeon
 
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
-import net.minecraft.network.protocol.game.ServerboundContainerClosePacket
 import net.minecraft.network.protocol.game.ServerboundInteractPacket
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.item.Items
@@ -31,6 +30,7 @@ import quoi.utils.romanToInt
 import quoi.utils.skyblock.item.ItemUtils.cleanName
 import quoi.utils.skyblock.item.ItemUtils.getCleanLore
 import quoi.utils.skyblock.player.container.ContainerUtils.clickSlot
+import quoi.utils.skyblock.player.container.MenuCloser
 import kotlin.math.roundToLong
 
 /**
@@ -363,8 +363,7 @@ object AutoCroesus : Module(
 
         modMessage("&aAuto Croesus finished. All chests looted.")
         reset()
-        connection.send(ServerboundContainerClosePacket(container.menu.containerId))
-        mc.gui.setScreen(null)
+        MenuCloser.closeLater(container.menu)
     }
 
     private fun onRunChestTick() {
@@ -457,8 +456,7 @@ object AutoCroesus : Module(
                 canKismet = false
                 modMessage("&cNo Kismet Feather found. Auto Croesus disabled kismet claims for this session.")
                 currentChest = null
-                connection.send(ServerboundContainerClosePacket(container.menu.containerId))
-                mc.gui.setScreen(null)
+                MenuCloser.closeLater(container.menu)
                 return
             }
 
