@@ -138,6 +138,8 @@ interface ContainerAction {
         private val timeout: Int,
         private val waitForItems: Boolean,
         failureMessage: String? = null,
+        /** Other containers opening meanwhile are passed over (waited past) instead of failing the wait. */
+        private val ignoreOthers: Boolean = false,
     ) : ContainerAction {
         override var failureReason =
             failureMessage ?: "Timed out waiting for container matching ${containerName.pattern}"
@@ -150,9 +152,10 @@ interface ContainerAction {
             task.skippedLast = false
             if (skipped) return SUCCESS
 
+            fun wanted(container: ContainerUtils.OpenContainer) = !ignoreOthers || containerName.containsMatchIn(container.title)
             // the container may have opened while another action was waiting
-            val open = ContainerUtils.current?.takeIf { it.revision > task.containerRevision }
-                ?: await<ContainerEvent.Open>(timeout = timeout, serverTicks = true)?.container
+            val open = ContainerUtils.current?.takeIf { it.revision > task.containerRevision && wanted(it) }
+                ?: await<ContainerEvent.Open>(timeout = timeout, serverTicks = true) { wanted(container) }?.container
                 ?: return FAILURE
             task.containerRevision = open.revision
             if (!containerName.containsMatchIn(open.title)) {

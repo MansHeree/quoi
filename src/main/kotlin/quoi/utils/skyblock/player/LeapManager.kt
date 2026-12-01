@@ -51,6 +51,8 @@ object LeapManager : EventListener {
     // Auto Leap holds off this long after a leap you made yourself (from its latest step: your click, its head, its
     // teleport), so a trigger that comes in just after you leapt ahead of it doesn't leap you again
     private const val OWN_LEAP_HOLD_MS = 2500L
+    // (a leap queued this long is logged once with what it's waiting on)
+    private const val STUCK_REPORT_MS = 2000L
 
     private data class LeapRequest(
         // (a leap of yours that takes over Auto Leap's running one changes its target, and makes it yours)
@@ -68,6 +70,9 @@ object LeapManager : EventListener {
         @Volatile var item: LeapItem? = null
         /** Its head has been clicked: it's happening. */
         @Volatile var headSent = false
+        /** When it was queued (System.currentTimeMillis), and whether its long wait was logged. */
+        var queuedAt = System.currentTimeMillis()
+        var reportedStuck = false
     }
 
     /** When each step of a leap happened, in ms after it was asked for (a retry keeps the first ask's). */
@@ -258,7 +263,13 @@ object LeapManager : EventListener {
 
         on<TickEvent.Start>(Priority.LOWEST) {
             val pending = pendingLeap ?: return@on
-            if (mc.gui.screen() != null || ContainerUtils.containerId != 0 || ContainerManager.activeTask != null) return@on
+            if (menuInTheWay()) {
+                if (!pending.reportedStuck && System.currentTimeMillis() - pending.queuedAt > STUCK_REPORT_MS) {
+                    pending.reportedStuck = true
+                    logger.info("[LeapManager] leap to {} still queued after {}ms: {}", pending.target.name, STUCK_REPORT_MS, menuState())
+                }
+                return@on
+            }
 
             when (doLeap(pending)) {
                 LeapStartResult.Started,
@@ -355,18 +366,35 @@ object LeapManager : EventListener {
 
         if (!inProgress && pendingLeap == null && (openLeapMenu != null || leftOpen) && ContainerManager.activeTask == null) {
             doLeap(request, preOpened = true)
-        } else if (mc.gui.screen() != null || ContainerUtils.containerId != 0 || ContainerManager.activeTask != null) {
+        } else if (menuInTheWay()) {
             queueLeap(request)
         } else if (doLeap(request) == LeapStartResult.Retry) {
             queueLeap(request)
         }
     }
 
+    /**
+     * Whether a leap now would land in a menu: a screen or menu is open, a menu task is running, or the server may yet
+     * reopen a menu that was clicked in and closed (a loadout swap's reopen comes a round trip after the click).
+     */
+    private fun menuInTheWay(): Boolean {
+        ContainerUtils.syncWithClient()
+        return mc.gui.screen() != null || ContainerUtils.containerId != 0 || ContainerManager.activeTask != null ||
+            ContainerUtils.reopenPossible
+    }
+
+    private fun menuState(): String {
+        val reopen = ContainerUtils.reopenPossibleUntil - System.currentTimeMillis()
+        return "screen=${mc.gui.screen()?.javaClass?.simpleName}, container=${ContainerUtils.containerId}, " +
+            "client menu=${mc.player?.containerMenu?.containerId}, task=${ContainerManager.activeTask?.name}, " +
+            "reopen=${if (reopen > 0) "${reopen}ms" else "-"}"
+    }
+
     private fun queueLeap(request: LeapRequest) {
         val alreadyQueued = pendingLeap?.target?.name == request.target.name
+        request.queuedAt = System.currentTimeMillis()
         pendingLeap = request
-        logger.info("[LeapManager] leap to {} queued (screen={}, container={}, task={})",
-            request.target.name, mc.gui.screen()?.javaClass?.simpleName, ContainerUtils.containerId, ContainerManager.activeTask?.name)
+        logger.info("[LeapManager] leap to {} queued ({})", request.target.name, menuState())
         if (alreadyQueued) return
         modMessage("&eQueued leap to ${formatName(request.target)}")
     }
@@ -427,11 +455,14 @@ object LeapManager : EventListener {
                     PlayerUtils.interact()
                     leap.timing.used = leap.timing.now()
                 }
+                // another menu opening first (a loadout swap's reopen, say) isn't the leap menu, which may still come after
+                // it: that's waited for (and the leap tried again if it doesn't come)
                 awaitContainer(
                     LEAP_MENU_TITLE,
                     waitForItems = true,
                     timeout = MENU_TIMEOUT_TICKS,
                     failureMessage = MENU_TIMEOUT_MESSAGE,
+                    ignoreOthers = true,
                 )
                 action { leap.timing.loaded = leap.timing.now() }
             }

@@ -9,11 +9,14 @@ import net.minecraft.network.protocol.game.ClientboundContainerClosePacket
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
+import net.minecraft.network.protocol.game.ServerboundContainerClickPacket
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket
 import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.inventory.MenuType
 import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.inventory.Slot
+import quoi.QuoiMod.logger
+import quoi.api.ServerInfo
 import quoi.api.events.ContainerEvent
 import quoi.annotations.Init
 import quoi.annotations.Internal
@@ -45,6 +48,22 @@ object ContainerUtils : EventListener, Shortcuts {
     var containerServerSide = false
         private set
 
+    /** Whether [containerId]'s menu opened on the client (shown, or a silent one of quoi's), not just on the server. */
+    private var openOnClient = false
+
+    private var lastClickContainer = -1
+    private var lastClickAt = 0L
+
+    /**
+     * Until when (System.currentTimeMillis) the server may still reopen a container that was clicked in and then closed
+     * before the server answered the click (a loadout or wardrobe click reopens its menu a round trip later): 0 for
+     * none. The next open ends it.
+     */
+    var reopenPossibleUntil = 0L
+        private set
+
+    val reopenPossible: Boolean get() = System.currentTimeMillis() < reopenPossibleUntil
+
     class OpenContainer(val title: String, val menu: AbstractContainerMenu, val revision: Long) {
         var itemsLoaded = false
             internal set
@@ -62,12 +81,16 @@ object ContainerUtils : EventListener, Shortcuts {
                     containerId = packet.containerId
                     lastStateId = 0
                     containerServerSide = false
+                    openOnClient = false
+                    reopenPossibleUntil = 0L
                 }
                 is ClientboundContainerClosePacket -> {
-                    if (packet.containerId != containerId) return@on
-                    containerId = 0
-                    lastStateId = 0
-                    containerServerSide = false
+                    if (packet.containerId != containerId) {
+                        // the game still closes the open menu, whichever container a close names (syncWithClient follows it)
+                        if (containerId != 0) logger.info("[Containers] the server closed {} while {} is open", packet.containerId, containerId)
+                        return@on
+                    }
+                    forget()
                 }
                 is ClientboundContainerSetSlotPacket -> {
                     if (packet.containerId == containerId) lastStateId = packet.stateId
@@ -109,6 +132,7 @@ object ContainerUtils : EventListener, Shortcuts {
                     }
                     containerServerSide = true
                     player.containerMenu = packet.type.create(packet.containerId, player.inventory)
+                    if (packet.containerId == containerId) openOnClient = true
                     if (owner != null) owner.ownedMenu = player.containerMenu
                     opened(packet, player.containerMenu)
                 }
@@ -126,7 +150,9 @@ object ContainerUtils : EventListener, Shortcuts {
         on<PacketEvent.ReceivedPost>(Priority.LOWEST) {
             when (val p = packet) {
                 is ClientboundOpenScreenPacket -> mc.player?.containerMenu?.let { menu ->
-                    if (menu.containerId == p.containerId) opened(p, menu)
+                    if (menu.containerId != p.containerId) return@let
+                    if (p.containerId == containerId) openOnClient = true
+                    opened(p, menu)
                 }
 
                 is ClientboundContainerSetContentPacket -> loaded(p.containerId)
@@ -139,25 +165,60 @@ object ContainerUtils : EventListener, Shortcuts {
 
                 is ClientboundContainerClosePacket -> {
                     if (current?.menu?.containerId == p.containerId) current = null
+                    syncWithClient()
                 }
             }
         }
+        on<PacketEvent.Sent, ServerboundContainerClickPacket>(Priority.HIGHEST + 1) {
+            lastClickContainer = packet.containerId()
+            lastClickAt = System.currentTimeMillis()
+        }
         on<PacketEvent.Sent, ServerboundContainerClosePacket>(Priority.HIGHEST + 1) {
             if (current?.menu?.containerId == packet.containerId) current = null
+            // closed before the server answered a click in it: its reopen may still be on the way (your own inventory's
+            // never reopens)
+            if (packet.containerId != 0 && packet.containerId == lastClickContainer) {
+                val until = lastClickAt + reopenWaitMs()
+                if (until > System.currentTimeMillis()) reopenPossibleUntil = until
+            }
             if (packet.containerId != containerId) return@on
-            containerId = 0
-            lastStateId = 0
-            containerServerSide = false
+            forget()
         }
+        on<TickEvent.Start>(Priority.HIGHEST) { syncWithClient() }
         on<TickEvent.Server> { catches.removeAll { --it.ticksRemaining <= 0 } }
         on<WorldEvent.Change> {
             catches.clear()
-            containerId = 0
-            lastStateId = 0
-            containerServerSide = false
+            forget()
             current = null
+            lastClickContainer = -1
+            reopenPossibleUntil = 0L
         }
     }
+
+    /**
+     * Lets go of the tracked container once its menu is gone from the client without a close quoi could match. The game
+     * closes whatever menu is open on any close from the server, whichever container the close names, so a close naming
+     * an older container closes a newer one too (after loadout swaps the tracked menu was left counted as open, holding
+     * up every leap until the next menu came and went).
+     */
+    fun syncWithClient() {
+        if (containerId == 0 || !openOnClient) return
+        val player = mc.player ?: return
+        if (player.containerMenu !== player.inventoryMenu) return
+        logger.info("[Containers] {} closed on the client without a close for it; no longer counted as open", containerId)
+        if (current?.menu !== player.containerMenu) current = null
+        forget()
+    }
+
+    private fun forget() {
+        containerId = 0
+        lastStateId = 0
+        containerServerSide = false
+        openOnClient = false
+    }
+
+    /** How long after a click the reopen it brings can still come: a round trip and a server tick, with room to spare. */
+    private fun reopenWaitMs() = (ServerInfo.medianPing * 2 + 100).toLong().coerceIn(250L, 800L)
 
     /**
      * Registers a catch for [task], or closes a matching container that has already reopened

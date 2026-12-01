@@ -173,20 +173,23 @@ class ContainerTaskBuilder(val force: Boolean) {
      * @param waitForItems if `true`, waits for items to fill the container
      * @param timeout time to wait for the container to open (server ticks)
      * @param failureMessage optional message if the container does not open in time
+     * @param ignoreOthers if `true`, other containers opening meanwhile are waited past instead of failing the wait
      */
     fun awaitContainer(
         name: Regex,
         waitForItems: Boolean = false,
         timeout: Int = 20,
         failureMessage: String? = null,
-    ) = actions.add(ContainerAction.AwaitContainer(name, timeout, waitForItems, failureMessage))
+        ignoreOthers: Boolean = false,
+    ) = actions.add(ContainerAction.AwaitContainer(name, timeout, waitForItems, failureMessage, ignoreOthers))
 
     fun awaitContainer(
         name: String,
         waitForItems: Boolean = false,
         timeout: Int = 20,
         failureMessage: String? = null,
-    ) = awaitContainer(Regex(Regex.escape(name), RegexOption.IGNORE_CASE), waitForItems, timeout, failureMessage)
+        ignoreOthers: Boolean = false,
+    ) = awaitContainer(Regex(Regex.escape(name), RegexOption.IGNORE_CASE), waitForItems, timeout, failureMessage, ignoreOthers)
 
     /**
      * Applies [awaitContainer] before each action.
