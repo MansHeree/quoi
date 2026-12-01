@@ -55,8 +55,8 @@ class ContainerTask(
     internal var cleanupAllowed = true
     internal var cancellationRequested = false
     internal var silentInventoryOpen = false
-    /** On success its menu is left for the server to close (a leap's closes as you leap); closed after this many ticks if it isn't. 0: closed at the end. */
-    internal var serverCloseTicks = 0
+    /** On success its menu is left for the server to close (a leap menu closes as you leap); otherwise it's closed at the end. */
+    internal var leaveOpen = false
 
     private val blocksForMenu: Boolean
         get() = !completed && settings.silent && mc.gui.screen() == null &&
@@ -132,7 +132,7 @@ class ContainerTaskBuilder(val force: Boolean) {
     val actions = mutableListOf<ContainerAction>()
     var onComplete: (() -> Unit)? = null
     var onFinished: ((ContainerTaskResult) -> Unit)? = null
-    var serverCloseTicks = 0
+    var leaveOpen = false
 
     private fun click(
         slot: MenuSlot,
@@ -241,11 +241,11 @@ class ContainerTaskBuilder(val force: Boolean) {
     fun closeContainer() = actions.add(ContainerAction.Close()) // only closes the task's container
 
     /**
-     * On success the task's menu isn't closed: the server closes it (a leap menu closes as you leap). If it's still open
-     * [ticks] ticks after the task, it's closed then. A failed or cancelled task closes it as usual.
+     * On success the task's menu isn't closed: the server closes it (a leap menu closes as you leap), so it's just
+     * waited for. A failed or cancelled task closes it as usual.
      */
-    fun leaveOpenForServer(ticks: Int = 20) {
-        serverCloseTicks = ticks.coerceAtLeast(1)
+    fun leaveOpenForServer() {
+        leaveOpen = true
     }
 
     /**
@@ -303,5 +303,5 @@ fun containerTask(
     reportErrors: Boolean = true,
     builder: ContainerTaskBuilder.() -> Unit
 ): ContainerTask = ContainerTaskBuilder(force).apply(builder).run {
-    ContainerTask(name, actions.toList(), force, settings, onComplete, onFinished, reportErrors).also { it.serverCloseTicks = serverCloseTicks }
+    ContainerTask(name, actions.toList(), force, settings, onComplete, onFinished, reportErrors).also { it.leaveOpen = leaveOpen }
 }
