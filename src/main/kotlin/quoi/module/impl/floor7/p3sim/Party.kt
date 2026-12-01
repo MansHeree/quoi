@@ -21,9 +21,9 @@ import kotlin.random.Random
  * The other four of the party: one bot per class you're not, named after its class, in leap menu
  * slots 1-4 ([P3Plan.botOrder]).
  *
- * In P3 the plan runs ([Roles]): every job that isn't a player's is done at the preset's time, exactly (a bot not
- * there by then is put there; with the Bots setting off nobody's shown and the jobs are still done on time). The bots
- * are only the look of it: the early enterer goes to its spot after its last job, the others pre-leap onto it
+ * In P3, with the Party Bots setting on, the plan runs ([Roles]): every job that isn't a player's is done at the
+ * preset's time, exactly (a bot not there by then is put there). Off, nobody else does anything: every job is left to
+ * the players. The early enterer goes to its spot after its last job, the others pre-leap onto it
  * (onto you once you're at yours) and walk on to their next terminals; a section's last job waits
  * for you if you're early-entering the next one; at the core, everyone leaps in at once.
  */
@@ -279,7 +279,7 @@ object Party {
         val order = P3Plan.botOrder()
         val want = order.filter { !Players.isPlayerClass(it) }
         if (bots.map { it.clazz } == want) return bots
-        // Mid-P3 the bots' jobs and leaps are kept even when none has a body (Bots off: the plan still does their jobs).
+        // Mid-P3 the bots' jobs and leaps are kept even when none has a body yet (a roster change mid-fight).
         val midP3 = botsFor != null && Fight.phase === botsFor
         val live = bots.any { it.entity != null } || midP3
         if (live) {
@@ -321,7 +321,7 @@ object Party {
         // (The one leaving is still listed while they go: theirs count as nobody's.)
         val others = Sim.players().filter { Players.classOf(it) != c }
         val todo = theirs.filter { j -> others.none { j in Players.jobsOf(it) } && jobs.none { it.job == j } && phase.stations.firstOrNull { it.id == j }?.done != true }
-        put(b, at ?: todo.firstOrNull { (phase.stations.firstOrNull { s -> s.id == it }?.section ?: 0) == phase.section }?.let { spotOf(it) } ?: Sim.host?.position() ?: CORE_SPOT)
+        spawn(b, at ?: todo.firstOrNull { (phase.stations.firstOrNull { s -> s.id == it }?.section ?: 0) == phase.section }?.let { spotOf(it) } ?: Sim.host?.position() ?: CORE_SPOT)
         for (job in todo) {
             val st = phase.stations.firstOrNull { it.id == job }
             if (st == null && job.startsWith("gate") && phase.gateIsDown(job.removePrefix("gate ").toIntOrNull() ?: 0)) continue
@@ -545,11 +545,9 @@ object Party {
 
     /** Bots in P3: the setting, never in practice (only your part is left there). */
     private val botsOn get() = P3Sim.bots && !Practice.active
-    /** The plan runs (every job no player has, done at its time; shown by bots or not): any P3 but practice. */
-    private val planOn get() = !Practice.active
+    /** The plan runs (every job no player has, done at its time by the bots): with Party Bots on, in any P3 but practice. Off, nobody else does anything. */
+    private val planOn get() = P3Sim.bots && !Practice.active
 
-    /** [b] at [at]: a body only with the Bots setting on (off: its jobs are still done on time, nobody shown). */
-    private fun put(b: Bot, at: Vec3) { if (P3Sim.bots) spawn(b, at) else { b.pos = at; b.entity = null } }
 
     fun startP3(phase: GoldorPhase) {
         // From the lead-in: where each bot got to, and where it was going.
@@ -642,7 +640,7 @@ object Party {
             val lg = legsFor(b, from)
             val f = lg?.pieces?.firstOrNull { it.frames.isNotEmpty() }?.frames?.first()
             // Its lead-in ended near there: on from where it got to (blended onto your route).
-            if (lg != null && f != null) { b.legs = lg; b.yaw = f.yaw; b.pitch = f.pitch; put(b, walked[b.clazz]?.first?.takeIf { it.distanceTo(f.p.vec()) <= 3.0 } ?: f.p.vec()); place(b); continue }
+            if (lg != null && f != null) { b.legs = lg; b.yaw = f.yaw; b.pitch = f.pitch; spawn(b, walked[b.clazz]?.first?.takeIf { it.distanceTo(f.p.vec()) <= 3.0 } ?: f.p.vec()); place(b); continue }
             val core = eeOf(5)?.owner == b.clazz && from >= 3
             // Starting from S3/S4: the core early enterer is already on its spot (by the core), holding.
             if (core) { b.inSection = 5; eeArrived[5] = true; b.hold = from < 5; eeOf(5)?.let { b.yaw = it.yaw; b.pitch = it.pitch } }
@@ -661,9 +659,9 @@ object Party {
             // enter's spot: earlyEnterBots sends it).
             val w = walked[b.clazz]
             if (w != null && !core && next(b)?.job !in EARLY_DEVICES) {
-                put(b, w.first)
+                spawn(b, w.first)
                 if (w.first.distanceTo(w.second) > 0.5 && w.second == start) go(b, start, phase.n, phase.n, "where it starts P3 (still on its way)")
-            } else put(b, start)
+            } else spawn(b, start)
         }
     }
 
@@ -816,7 +814,11 @@ object Party {
 
     fun tickP3(phase: GoldorPhase) {
         trackYou(phase)
-        if (!planOn) return
+        if (!planOn) {
+            // Party Bots turned off mid-P3: the bots leave, and their jobs with them (everything left is yours).
+            if (botsFor === phase) { clear(); botsFor = null }
+            return
+        }
         val n = phase.n
         val s = phase.section
         dbgN = n; dbgS = s; curPhase = phase
