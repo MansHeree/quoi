@@ -51,6 +51,9 @@ object LeapManager : EventListener {
     // Auto Leap holds off this long after a leap you made yourself (from its latest step: your click, its head, its
     // teleport), so a trigger that comes in just after you leapt ahead of it doesn't leap you again
     private const val OWN_LEAP_HOLD_MS = 2500L
+    // The leap menu isn't closed after the head's clicked: the server closes it as you leap. One still open this long
+    // after (the leap didn't go) is closed then.
+    private const val SERVER_CLOSE_TICKS = 20
 
     private data class LeapRequest(
         // (a leap of yours that takes over Auto Leap's running one changes its target, and makes it yours)
@@ -349,8 +352,11 @@ object LeapManager : EventListener {
 
         val request = LeapRequest(teammate, settings, swapBack, avoid = avoid, auto = auto)
         val openLeapMenu = (mc.gui.screen() as? AbstractContainerScreen<*>)?.takeIf { it.title.string == "Spirit Leap" }
+        // A leap menu of quoi's left for the server to close (its head clicked): a leap asked for before it closes goes
+        // in it, as a second click on a head would (one the server already took lands nowhere, wasting no leap)
+        val leftOpen = mc.gui.screen() == null && menuContainerId != -1 && mc.player?.containerMenu?.containerId == menuContainerId
 
-        if (!inProgress && pendingLeap == null && openLeapMenu != null && ContainerManager.activeTask == null) {
+        if (!inProgress && pendingLeap == null && (openLeapMenu != null || leftOpen) && ContainerManager.activeTask == null) {
             doLeap(request, preOpened = true)
         } else if (mc.gui.screen() != null || ContainerUtils.containerId != 0 || ContainerManager.activeTask != null) {
             queueLeap(request)
@@ -438,6 +444,7 @@ object LeapManager : EventListener {
             )
 
             onFinished { result -> finishLeap(leap, result, backTo) }
+            leaveOpenForServer(SERVER_CLOSE_TICKS)
         }
 
         task = newTask

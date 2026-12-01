@@ -82,7 +82,7 @@ object ContainerUtils : EventListener, Shortcuts {
             // close caught reopens before creating a silent menu
             if (takeCatch(packet.title.string)) {
                 cancel()
-                mc.connection?.send(ServerboundContainerClosePacket(packet.containerId))
+                MenuCloser.closeIdLater(packet.containerId)
                 return@on
             }
             val owner = ContainerManager.activeTask?.takeIf { task ->
@@ -99,12 +99,12 @@ object ContainerUtils : EventListener, Shortcuts {
                     if (mc.connection !== connection || mc.level !== level) return@openMenu
                     // a catch may have been registered while this open was queued
                     if (owner != null && takeCatch(packet.title.string, owner)) {
-                        connection.send(ServerboundContainerClosePacket(packet.containerId))
+                        MenuCloser.closeIdLater(packet.containerId)
                         return@openMenu
                     }
                     // task was cancelled while the open packet was queued
                     if (owner != null && (owner.cancellationRequested || owner.completed || ContainerManager.activeTask !== owner)) {
-                        connection.send(ServerboundContainerClosePacket(packet.containerId))
+                        MenuCloser.closeIdLater(packet.containerId)
                         return@openMenu
                     }
                     containerServerSide = true
@@ -169,7 +169,7 @@ object ContainerUtils : EventListener, Shortcuts {
         if (open != null && open.revision > task.containerRevision && name.containsMatchIn(open.title) &&
             mc.player?.containerMenu === open.menu
         ) {
-            mc.player?.closeContainer()
+            MenuCloser.closeLater(open.menu)
             return
         }
         if (timeout > 0) catches.add(ContainerCatch(task, name, timeout))
