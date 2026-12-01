@@ -26,6 +26,14 @@ sourceSets.named("main") {
             else -> listOf("quoi/mixins/LegacyItemInHandRendererMixin.java")
         }
     )
+    // The P3 sim is made for 26.3 (its world, its server hooks and its captured arena): other versions leave it out.
+    if (sc.current.version != "26.3") {
+        java.exclude("quoi/mixins/p3sim/**")
+        resources.exclude("assets/quoi/p3sim/**")
+    }
+}
+if (sc.current.version != "26.3") {
+    kotlin.sourceSets.named("main") { kotlin.exclude("quoi/module/impl/floor7/p3sim/**") }
 }
 
 version = "$modVersion+$mcVersion"

@@ -101,6 +101,13 @@ object Dungeon : EventListener, Shortcuts {
     var leapTeammates: List<DungeonPlayer> = ArrayList(4)
         private set
 
+    /** A practice world's party (the P3 sim's players and bots), where there's no tab list to read it from. */
+    fun setPracticeTeam(team: ArrayList<DungeonPlayer>, others: List<DungeonPlayer>) {
+        dungeonTeammates = team
+        dungeonTeammatesNoSelf = others
+        leapTeammates = others
+    }
+
     inline val currentDungeonPlayer: DungeonPlayer
         get() = dungeonTeammates.find { it.name == player.name.string } ?: DungeonPlayer(
             player.name.string,
