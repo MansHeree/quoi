@@ -1,6 +1,12 @@
 package quoi.module.impl.dungeon
 
+import net.minecraft.client.KeyMapping
 import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket
+import net.minecraft.world.InteractionHand
+import net.minecraft.world.level.ClipContext
+import net.minecraft.world.level.Level
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
@@ -11,11 +17,14 @@ import quoi.api.events.RenderEvent
 import quoi.api.events.TickEvent
 import quoi.api.events.core.on
 import quoi.api.input.Keybinds
+import quoi.api.input.Keyboard
 import quoi.api.skyblock.dungeon.Dungeon.isProtectedBlock
 import quoi.api.skyblock.dungeon.Floor7.inF7Boss
 import quoi.api.skyblock.location.Island
 import quoi.config.configList
 import quoi.module.Module
+import quoi.module.impl.dungeon.autop3.AutoP3
+import quoi.module.impl.dungeon.recorder.Recorders
 import quoi.module.settings.Setting.Companion.json
 import quoi.module.settings.UIComponent.Companion.childOf
 import quoi.module.settings.UIComponent.Companion.visibleIf
@@ -23,6 +32,7 @@ import quoi.utils.ChatUtils.modMessage
 import quoi.utils.Scheduler.scheduleLoop
 import quoi.utils.WorldUtils.state
 import quoi.utils.aabb
+import quoi.utils.getHitResult
 import quoi.utils.isWithinFov
 import quoi.utils.minFovDot
 import quoi.utils.render.drawStyledBox
@@ -76,19 +86,22 @@ object DungeonBreaker : Module(
         desc = "Automatically switches to Dungeon Breaker before mining preset blocks."
     )
 
-    private val triggerbot by switch("Triggerbot", desc = "Mines preset blocks when looking at them.")
+    private val triggerbot by switch(
+        "Triggerbot",
+        desc = "Holds left click while you look at a preset block, so the game mines it as your own held click would, on to the next one as each breaks."
+    )
     private val triggerbotDelay by slider(
         "Delay",
         0,
         0,
         10,
         1,
-        desc = "Delay before mining the looked-at block.",
+        desc = "Ticks of looking at a preset block before left click is held on it.",
         unit = " ticks"
     ).childOf(::triggerbot).json("Triggerbot Delay")
     private val aura by switch(
         "Aura",
-        desc = "Automatically mines preset route when in boss."
+        desc = "Mines the preset blocks in reach when in boss, one at a time as a held left click does: a swing every tick until each breaks."
     ).json("Auto dungeon breaker")
     private val auraRange by slider(
         "Range",
@@ -96,7 +109,7 @@ object DungeonBreaker : Module(
         1.0,
         5.5,
         0.1,
-        desc = "Maximum distance to auto dungeon breaker blocks.",
+        desc = "Maximum distance to auto dungeon breaker blocks (a held click never reaches past your own reach).",
         unit = " blocks"
     ).childOf(::aura)
     private val auraFov by slider(
@@ -117,7 +130,10 @@ object DungeonBreaker : Module(
         desc = "Delay between auto dungeon breaker mining attempts.",
         unit = " ticks"
     ).childOf(::aura).json("Aura Delay")
-    private val zeroTickAura by switch("Zero tick").childOf(::aura)
+    private val zeroTickAura by switch(
+        "Zero tick",
+        desc = "Every preset block in range at once, in a single tick, instead of a held click on each in turn."
+    ).childOf(::aura)
 
     private val highlightBlocks by switch("Highlight blocks", true, desc = "Highlights blocks set for dungeon breaker.")
     private val blockStyle by selector(
@@ -183,12 +199,19 @@ object DungeonBreaker : Module(
         modMessage("&aCleared all dungeon breaker blocks.")
     }
 
-    private var triggerTarget: BlockPos? = null
-    private var triggerTicks = 0
+    private val triggerHold = BreakerTriggerHold()
+    /** The triggerbot holds the attack key: the game mines the block you look at, as your own held click. */
+    private var attackOwned = false
     private var autoDbTicks = 0
     private val recentlyBroken = mutableMapOf<BlockPos, Long>()
+    /** The block the aura holds left click on (started; a swing every tick until it breaks), in which world, how long. */
+    private var auraHold: BlockPos? = null
+    private var auraHoldLevel: Level? = null
+    private var auraHoldTicks = 0
 
     private const val DEFAULT_RANGE = 5.5
+    /** Ticks the aura holds left click on a block that won't break before letting go (it's tried again later). */
+    private const val AURA_HOLD_TICKS = 10
 
     init {
         on<BlockEvent.Destroy.Start> {
@@ -211,14 +234,13 @@ object DungeonBreaker : Module(
             }
         }
 
+        // (the triggerbot runs where Minecraft handles the attack key: updateMiningInput)
         on<TickEvent.Start> {
-            if (quoi.module.impl.dungeon.autop3.AutoP3.enabled && quoi.module.impl.dungeon.autop3.AutoP3.normalMining) return@on
-            if ((!aura && !triggerbot) || !inF7Boss) return@on
-            if (disableInGUI()) return@on
-            if (dbBlocks.isEmpty()) return@on
-
-            if (aura) tickAutoDb()
-            if (triggerbot) tickTriggerBot()
+            if (!aura || !inF7Boss || dbBlocks.isEmpty() || disableInGUI() || (AutoP3.enabled && AutoP3.normalMining)) {
+                releaseAuraHold(abort = true)
+                return@on
+            }
+            tickAutoDb()
         }
 
         scheduleLoop(10) {
@@ -248,32 +270,116 @@ object DungeonBreaker : Module(
 
     private fun disableInGUI() = disableInInventory && mc.gui.screen() != null
 
-    private fun tickTriggerBot() {
-        val pos = lookedBlock()?.takeIf { it in dbBlocks && isMineableDbBlock(it) }
+    /**
+     * Called just before Minecraft handles the attack key, its crosshair already picked: while you look at a preset
+     * block, left click is held on it, so the game mines it as your own held click would and goes on to the next one
+     * as each breaks. Let go the moment you look off them.
+     */
+    @JvmStatic
+    fun updateMiningInput() {
+        val p = mc.player
+        val hit = mc.hitResult as? BlockHitResult
+        val pos = hit?.takeIf { it.type == HitResult.Type.BLOCK }?.blockPos
+        if (!active || !triggerbot || !inF7Boss || p == null || !p.isAlive || mc.gui.screen() != null || !mc.isWindowActive ||
+            Recorders.busy || (AutoP3.enabled && AutoP3.normalMining) ||
+            pos == null || pos !in dbBlocks || pos.state.isAir || pos in recentlyBroken ||
+            (preventMineSecrets && isProtectedBlock(pos, allowInteractions = true))
+        ) return stopTrigger()
+        val slot = (if (autoSwap) PlayerUtils.breakerSlot else p.inventory.selectedSlot) ?: return stopTrigger()
+        if (p.inventory.selectedSlot != slot && !SwapManager.swapToSlot(slot).success) return stopTrigger()
+        if (p.mainHandItem.skyblockId != "DUNGEONBREAKER" || getBreakerCharges(p.mainHandItem) == 0) return stopTrigger()
+        val decision = triggerHold.update(pos.asLong(), triggerbotDelay)
+        if (!decision.hold) return releaseTrigger()
+        // the aura's held click gives way (one hand, one click): the game's own start on this block replaces it
+        releaseAuraHold(abort = false)
+        val key = mc.options.keyAttack
+        // a normal mouse-down as the hold begins; going on to the next block while it's held is the game's
+        if (decision.press && !key.isDown) KeyMapping.click(key.key)
+        key.isDown = true
+        attackOwned = true
+    }
 
-        if (pos == null) {
-            triggerTarget = null
-            triggerTicks = 0
-            return
-        }
+    private fun stopTrigger() {
+        triggerHold.update(null, 0)
+        releaseTrigger()
+    }
 
-        if (triggerTarget != pos) {
-            triggerTarget = pos
-            triggerTicks = 0
-        }
+    private fun releaseTrigger() {
+        if (!attackOwned) return
+        // back to the real button (a left click you're holding yourself stays held)
+        mc.options.keyAttack.isDown = Keyboard.isKeyDown(mc.options.keyAttack.key)
+        attackOwned = false
+    }
 
-        if (triggerTicks++ < triggerbotDelay) return
-        if (mineDbBlocks(listOf(pos), allowZeroTick = false)) {
-            triggerTarget = null
-            triggerTicks = 0
-        }
+    override fun onDisable() {
+        stopTrigger()
+        releaseAuraHold(abort = true)
+        super.onDisable()
     }
 
     private fun tickAutoDb() {
-        if (autoDbTicks++ < auraDelay) return
-        if (mineDbBlocks(dbBlocks, allowZeroTick = zeroTickAura, range = auraRange, fov = auraFov)) {
-            autoDbTicks = 0
+        // one click at a time: nothing of the aura's while the triggerbot (or your own click) is mining a block
+        val clickBusy = attackOwned || gameMode.isDestroying
+        if (zeroTickAura) {
+            releaseAuraHold(abort = true)
+            if (attackOwned || autoDbTicks++ < auraDelay) return
+            if (mineDbBlocks(dbBlocks, allowZeroTick = true, range = auraRange, fov = auraFov)) autoDbTicks = 0
+            return
         }
+        auraHold?.let { pos ->
+            if (clickBusy) return releaseAuraHold(abort = false)
+            // still standing and still where a held click reaches it: the click stays on it, a swing a tick
+            if (!pos.state.isAir && auraHoldTicks++ < AURA_HOLD_TICKS && holdHit(pos) != null) {
+                player.swing(InteractionHand.MAIN_HAND)
+                return
+            }
+            // broken (or it won't go): let go, as a held click moving on does, and on to the next at once
+            releaseAuraHold(abort = true)
+        }
+        if (clickBusy || autoDbTicks++ < auraDelay) return
+        val eye = player.eyePosition()
+        val look = player.getViewVector(mc.deltaTracker.getGameTimeDeltaPartialTick(false)).normalize()
+        val minDot = minFovDot(auraFov)
+        val pos = dbBlocks.asSequence()
+            .filter { isMineableDbBlock(it, auraRange) && isWithinFov(eye, Vec3.atCenterOf(it), look, minDot, auraFov >= 360) }
+            .filter { !(preventMineSecrets && isProtectedBlock(it, allowInteractions = true)) }
+            .sortedBy { it.distToCenterSqr(eye) }
+            .firstOrNull { holdHit(it) != null } ?: return
+        val slot = (if (autoSwap) PlayerUtils.breakerSlot else player.inventory.selectedSlot) ?: return
+        if (player.inventory.selectedSlot != slot) {
+            SwapManager.swapToSlot(slot)
+            return
+        }
+        if (getBreakerCharges(player.inventory.getItem(slot)) == 0) return
+        // the click goes down on it: the start and a swing, then a swing every tick it's held
+        AuraManager.breakBlock(pos, immediate = true)
+        recentlyBroken[pos] = System.currentTimeMillis()
+        auraHold = pos
+        auraHoldLevel = level
+        auraHoldTicks = 0
+        autoDbTicks = 0
+    }
+
+    /** Where a held click on [pos] would land: within your reach (never past it) and the first block along the line. */
+    private fun holdHit(pos: BlockPos): BlockHitResult? {
+        val hit = pos.getHitResult() ?: return null
+        val eye = player.eyePosition()
+        val reach = minOf(auraRange, player.blockInteractionRange())
+        if (hit.location.distanceToSqr(eye) > reach * reach) return null
+        val into = hit.location.add(hit.location.subtract(eye).normalize().scale(0.05))
+        val seen = level.clip(ClipContext(eye, into, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player))
+        return hit.takeIf { seen.type == HitResult.Type.BLOCK && seen.blockPos == pos }
+    }
+
+    /**
+     * The aura lets go of its held click. [abort]: tells the server, as letting go of the button does; not when the
+     * game's own click has already taken over (its start replaces the aura's dig).
+     */
+    private fun releaseAuraHold(abort: Boolean) {
+        val pos = auraHold ?: return
+        auraHold = null
+        if (!abort || mc.level == null || mc.level !== auraHoldLevel) return
+        mc.connection?.send(ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK, pos, Direction.DOWN))
     }
 
     private fun mineDbBlocks(
