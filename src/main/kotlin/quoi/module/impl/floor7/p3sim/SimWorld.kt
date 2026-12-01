@@ -79,7 +79,7 @@ object SimWorld {
     fun rebuild() {
         mc.execute {
             // A party's world is the host's: only they can rebuild it.
-            if (P3Sim.inSim && !P3Sim.localSim) { mc.player?.sendSystemMessage(Component.literal("§8[§6ADS§8] §7Only the host can rebuild the world.")); return@execute }
+            if (P3Sim.inSim && !P3Sim.localSim) { mc.player?.sendSystemMessage(Component.literal("§8[§bP3 Sim§8] §7Only the host can rebuild the world.")); return@execute }
             if (mc.level != null) mc.disconnectFromWorld(Component.literal("Rebuilding P3 Sim"))
             opening = true
             try {

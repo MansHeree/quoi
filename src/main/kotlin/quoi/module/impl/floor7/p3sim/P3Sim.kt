@@ -254,6 +254,12 @@ object P3Sim : Module(
                 .executes { ctx -> ctx.source.player?.let { p -> Sim.asPlayer(p) { Loadouts.open(p) } }; 1 })
         }
         ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
+            // /tpto <spot>: the sim's teleports by name (ss, ee2, core...); /tpto alone lists them.
+            dispatcher.register(ClientCommands.literal("tpto")
+                .then(ClientCommands.argument("spot", com.mojang.brigadier.arguments.StringArgumentType.word())
+                    .suggests { _, b -> net.minecraft.commands.SharedSuggestionProvider.suggest(TpSpots.all().keys, b) }
+                    .executes { ctx -> TpSpots.go(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "spot")); 1 })
+                .executes { TpSpots.list(); 1 })
             // /p3sim.
             for (name in listOf("p3sim")) {
                 val cmd = ClientCommands.literal(name).executes { openMenuOrSim(); 1 }
