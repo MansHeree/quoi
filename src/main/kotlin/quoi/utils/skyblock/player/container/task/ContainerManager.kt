@@ -19,6 +19,7 @@ import quoi.utils.skyblock.player.MovementUtils.stop
 import quoi.utils.skyblock.player.PlayerUtils.suppressItemUse
 import quoi.utils.skyblock.player.PlayerUtils.restoreItemUse
 import quoi.utils.skyblock.player.container.ContainerUtils
+import quoi.utils.skyblock.player.container.MenuCloser
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -207,8 +208,8 @@ object ContainerManager : EventListener {
                 if (task.cleanupAllowed && mc.player === player) {
                     val handOver = result == ContainerTaskResult.Success && task.leaveOpen
                     val closing = inventoryScreen != null || (!handOver && task.ownedMenu?.let { player?.containerMenu === it } == true)
-                    // a close never goes out in the tick of a click: the tick after, as a hand would
-                    if (closing && task.ticksSinceLastClick < 1) withContext(NonCancellable) { wait(1) }
+                    // a close never goes out in the tick of a click: a whole tick after it, as a hand would
+                    if (closing) withContext(NonCancellable) { awaitTickAfterClick(task) }
                     if (mc.player === player) {
                         if (handOver) handOverToServer(task) else closeOwnedMenu(task)
                         closeInventory()
@@ -224,6 +225,14 @@ object ContainerManager : EventListener {
     private fun handOverToServer(task: ContainerTask) {
         task.ownedMenu = null
         restoreMovementIfAllowed()
+    }
+
+    /**
+     * Waits until a whole tick of real time has passed since [task]'s last click, to the next tick start after that (the
+     * next tick alone can start a moment after a click, putting the close in the same server tick as it).
+     */
+    internal suspend fun awaitTickAfterClick(task: ContainerTask) {
+        while (task.lastClickAt != 0L && System.nanoTime() - task.lastClickAt < MenuCloser.TICK_NANOS) wait(1)
     }
 
     internal fun closeOwnedMenu(task: ContainerTask) {
