@@ -70,6 +70,7 @@ interface ContainerAction {
             if (!skipped) {
                 gameMode.handleContainerInput(menu.containerId, resolved.index, button, input, player)
                 task.ticksSinceLastClick = 0
+                task.lastClickAt = System.nanoTime()
             }
             return SUCCESS
         }
@@ -95,8 +96,8 @@ interface ContainerAction {
      */
     class Close : ContainerAction {
         override suspend fun ContainerManager.execute(): ContainerActionResult {
-            // never in the tick of a click: the tick after, as a hand would
-            if ((activeTask?.ticksSinceLastClick ?: 1) < 1) wait(1)
+            // never in the tick of a click: a whole tick after it, as a hand would
+            activeTask?.let { awaitTickAfterClick(it) }
             activeTask?.let { closeOwnedMenu(it) }
             return SUCCESS
         }

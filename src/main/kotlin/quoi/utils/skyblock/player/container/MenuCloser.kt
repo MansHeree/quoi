@@ -10,39 +10,44 @@ import quoi.api.events.core.on
 import quoi.utils.Shortcuts
 
 /**
- * quoi's automatic closes go out a tick late: never in the tick a menu opened or was clicked in, as no hand closes one
+ * quoi's automatic closes go out a tick late: at the first client tick at least a whole tick after the click or open
+ * (the next tick alone can start a moment after a click, landing in the same server tick), as no hand closes a menu
  * that fast. Each close is dropped if by then that menu isn't the open one any more (the server closed it, or another
  * one opened).
  */
 @Init
 object MenuCloser : EventListener, Shortcuts {
-    private class Pending(val menu: AbstractContainerMenu?, val containerId: Int, var ticks: Int, val world: Any?)
+    private class Pending(val menu: AbstractContainerMenu?, val containerId: Int, val dueAt: Long, val world: Any?)
+
+    /** A tick of real time (a little under 50 ms, as client ticks drift): how long after a click or open a close waits. */
+    const val TICK_NANOS = 45_000_000L
 
     private val pending = mutableListOf<Pending>()
 
     init {
         on<TickEvent.Start> {
             if (pending.isEmpty()) return@on
-            val due = pending.filter { --it.ticks <= 0 }
+            val now = System.nanoTime()
+            val due = pending.filter { now - it.dueAt >= 0 }
             pending.removeAll(due)
             for (p in due) close(p)
         }
         on<WorldEvent.Change> { pending.clear() }
     }
 
-    /** Closes [menu] [ticks] ticks from now (1: the next tick), if it's still the open one. */
+    /** Closes [menu] at least [ticks] ticks of real time from now, if it's still the open one. */
     fun closeLater(menu: AbstractContainerMenu, ticks: Int = 1) {
         if (pending.any { it.menu === menu }) return
-        pending += Pending(menu, menu.containerId, ticks.coerceAtLeast(1), mc.level)
+        pending += Pending(menu, menu.containerId, System.nanoTime() + ticks.coerceAtLeast(1) * TICK_NANOS, mc.level)
     }
 
     /**
-     * Closes the container [containerId] the server opened and the client never showed (its open was cancelled) [ticks]
-     * ticks from now, if no other container has opened since and the server hasn't closed it.
+     * Closes the container [containerId] the server opened and the client never showed (its open was cancelled) at
+     * least [ticks] ticks of real time from now, if no other container has opened since and the server hasn't closed it.
      */
     fun closeIdLater(containerId: Int, ticks: Int = 1) {
         if (pending.any { it.menu == null && it.containerId == containerId }) return
-        pending += Pending(null, containerId, ticks.coerceAtLeast(1), mc.level)
+        pending += Pending(null, containerId, System.nanoTime() + ticks.coerceAtLeast(1) * TICK_NANOS, mc.level)
     }
 
     private fun close(p: Pending) {

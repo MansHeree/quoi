@@ -50,6 +50,8 @@ class ContainerTask(
         internal set
     internal var skippedLast = false
     internal var ticksSinceLastClick = Int.MAX_VALUE
+    /** When the task last clicked (System.nanoTime), 0 for never: its close waits a whole tick after it. */
+    internal var lastClickAt = 0L
     internal var containerRevision = 0L
     internal var ownedMenu: AbstractContainerMenu? = null
     internal var cleanupAllowed = true
