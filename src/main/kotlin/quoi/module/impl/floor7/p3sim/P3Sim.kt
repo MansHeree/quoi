@@ -261,6 +261,19 @@ object P3Sim : Module(
                     .suggests { _, b -> net.minecraft.commands.SharedSuggestionProvider.suggest(TpSpots.all().keys, b) }
                     .executes { ctx -> TpSpots.go(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "spot")); 1 })
                 .executes { TpSpots.list(); 1 })
+            // /start <p1, p2, p3, s1-s4, core, p4>: the menu's starts by name (s1: P3 from S1, its Simon Says and terminals);
+            // /start alone lists them. Only in the sim, like /tpto.
+            dispatcher.register(ClientCommands.literal("start").requires { inSim }
+                .then(ClientCommands.argument("what", com.mojang.brigadier.arguments.StringArgumentType.word())
+                    .suggests { _, b -> net.minecraft.commands.SharedSuggestionProvider.suggest(Fight.Start.entries.map { it.name.lowercase() }, b) }
+                    .executes { ctx ->
+                        val name = com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "what")
+                        val start = Fight.Start.entries.firstOrNull { it.name.equals(name, true) }
+                        if (start == null) SimCore.msg("§7No start called §f$name§7: ${Fight.Start.entries.joinToString(" ") { it.name.lowercase() }}")
+                        else SimActions.send("start", "what" to start.name)
+                        1
+                    })
+                .executes { SimCore.msg("§7/start: §f" + Fight.Start.entries.joinToString(" ") { it.name.lowercase() }); 1 })
             // /p3sim.
             for (name in listOf("p3sim")) {
                 val cmd = ClientCommands.literal(name).executes { openMenuOrSim(); 1 }
