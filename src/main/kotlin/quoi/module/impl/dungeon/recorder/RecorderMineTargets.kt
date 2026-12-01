@@ -48,6 +48,9 @@ internal object RecorderMineTargets : Shortcuts {
 
     fun find(pos: BlockPos): BossMineTarget? = MineTargetRules.find(targets, pos, Dungeon.floor?.name, Dungeon.inBoss)
 
+    /** Every block marked to mine that applies on the boss you're in (for the highlight). */
+    fun markedOnThisBoss(): List<BossMineTarget> = targets.filter { onThisBoss(it) }.map { it.target }
+
     fun copyAndAdd() {
         val hit = lookedAt() ?: return modMessage("Look at a block within mining reach first.")
         val pos = hit.blockPos
