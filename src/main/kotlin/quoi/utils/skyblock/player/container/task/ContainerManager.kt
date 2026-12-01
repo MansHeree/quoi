@@ -19,7 +19,6 @@ import quoi.utils.skyblock.player.MovementUtils.stop
 import quoi.utils.skyblock.player.PlayerUtils.suppressItemUse
 import quoi.utils.skyblock.player.PlayerUtils.restoreItemUse
 import quoi.utils.skyblock.player.container.ContainerUtils
-import quoi.utils.skyblock.player.container.MenuCloser
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -206,7 +205,7 @@ object ContainerManager : EventListener {
         } finally {
             try {
                 if (task.cleanupAllowed && mc.player === player) {
-                    val handOver = result == ContainerTaskResult.Success && task.serverCloseTicks > 0
+                    val handOver = result == ContainerTaskResult.Success && task.leaveOpen
                     val closing = inventoryScreen != null || (!handOver && task.ownedMenu?.let { player?.containerMenu === it } == true)
                     // a close never goes out in the tick of a click: the tick after, as a hand would
                     if (closing && task.ticksSinceLastClick < 1) withContext(NonCancellable) { wait(1) }
@@ -221,15 +220,9 @@ object ContainerManager : EventListener {
         }
     }
 
-    /**
-     * The task's menu is left for the server to close (a leap menu closes as you leap); one still open
-     * [ContainerTask.serverCloseTicks] ticks later is closed then.
-     */
+    /** The task's menu is left for the server to close (a leap menu closes as you leap): nothing here closes it. */
     private fun handOverToServer(task: ContainerTask) {
-        val player = mc.player ?: return
-        val menu = task.ownedMenu
         task.ownedMenu = null
-        if (menu != null && player.containerMenu === menu) MenuCloser.closeLater(menu, task.serverCloseTicks)
         restoreMovementIfAllowed()
     }
 

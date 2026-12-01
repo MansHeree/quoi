@@ -51,9 +51,6 @@ object LeapManager : EventListener {
     // Auto Leap holds off this long after a leap you made yourself (from its latest step: your click, its head, its
     // teleport), so a trigger that comes in just after you leapt ahead of it doesn't leap you again
     private const val OWN_LEAP_HOLD_MS = 2500L
-    // The leap menu isn't closed after the head's clicked: the server closes it as you leap. One still open this long
-    // after (the leap didn't go) is closed then.
-    private const val SERVER_CLOSE_TICKS = 20
 
     private data class LeapRequest(
         // (a leap of yours that takes over Auto Leap's running one changes its target, and makes it yours)
@@ -444,7 +441,8 @@ object LeapManager : EventListener {
             )
 
             onFinished { result -> finishLeap(leap, result, backTo) }
-            leaveOpenForServer(SERVER_CLOSE_TICKS)
+            // the head's clicked: the server closes the menu as you leap, so it's left to that
+            leaveOpenForServer()
         }
 
         task = newTask
