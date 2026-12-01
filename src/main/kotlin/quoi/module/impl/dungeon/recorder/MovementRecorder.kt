@@ -34,6 +34,9 @@ import quoi.utils.skyblock.player.container.task.ContainerManager
 import net.minecraft.world.phys.Vec3
 import net.minecraft.world.phys.BlockHitResult
 import quoi.api.colour.Colour
+import quoi.api.colour.withAlpha
+import quoi.module.settings.UIComponent.Companion.childOf
+import quoi.utils.render.drawStyledBox
 import quoi.utils.render.drawLine
 import quoi.utils.render.drawText
 import quoi.utils.render.drawWireFrameBox
@@ -73,6 +76,11 @@ abstract class MovementRecorder(
         .json("Copy + add mining block").onPress {
             if (mc.gui.screen() == null) RecorderMineTargets.toggleLookedAt()
         }
+    private val highlightMineTargets by switch("Highlight mining blocks", true, "Outline the blocks marked to mine in the F7/M7 boss.").visibleIf { !rooms }
+    private val mineHighlightColour by colourPicker("Mining block colour", Colour.ORANGE.withAlpha(200), allowAlpha = true, desc = "Outline colour of marked mining blocks (the fill is a faint shade of it).")
+        .childOf(::highlightMineTargets).visibleIf { !rooms }
+    private val mineHighlightDepth by switch("Mining block depth check", false, "Hide the highlight behind other blocks.")
+        .childOf(::highlightMineTargets).visibleIf { !rooms }
     private var recordedMineTarget: BossMineTarget? = null
     private val startRings by switch("Start rings", true, "Walk into enabled recording rings to replay them.")
     private val smoothCamera by switch("Smooth camera", true, "Smooth recorded camera velocity between samples without changing movement timing.")
@@ -549,6 +557,11 @@ abstract class MovementRecorder(
         }
         on<RenderEvent.World> {
             editor?.let { e -> if (mc.gui.screen() === e) e.renderWorld(ctx) }
+            // the blocks marked to mine (Toggle mining block), on this boss
+            if (!rooms && enabled && highlightMineTargets && Dungeon.inBoss) for (t in RecorderMineTargets.markedOnThisBoss()) {
+                val box = net.minecraft.world.phys.AABB(t.x.toDouble(), t.y.toDouble(), t.z.toDouble(), t.x + 1.0, t.y + 1.0, t.z + 1.0)
+                ctx.drawStyledBox("Filled box", box, mineHighlightColour, mineHighlightColour.withAlpha(40), 2f, mineHighlightDepth)
+            }
             if (rooms && enabled) when (rsaGuide.selected) {
                 "Always" -> drawRsaGuide(ctx)
                 "While recording or editing" -> if (recording != null || mc.gui.screen() is RecordingEditorScreen) drawRsaGuide(ctx)
