@@ -55,6 +55,15 @@ internal object RecorderMineTargets : Shortcuts {
         add(pos.x, pos.y, pos.z)
     }
 
+    /** The keybind: the looked-at block is unmarked if it's marked, else marked (and its coordinates copied). */
+    fun toggleLookedAt() {
+        val hit = lookedAt() ?: return modMessage("Look at a block within mining reach first.")
+        val pos = hit.blockPos
+        if (find(pos) != null) return remove(pos.x, pos.y, pos.z)
+        mc.keyboardHandler.clipboard = "${pos.x} ${pos.y} ${pos.z}"
+        add(pos.x, pos.y, pos.z)
+    }
+
     fun add(x: Int, y: Int, z: Int) {
         val floor = Dungeon.floor?.name?.takeIf { it == "F7" || it == "M7" }
         if (!Dungeon.inBoss || floor == null) return modMessage("Add mining targets inside the F7/M7 boss.")

@@ -15,6 +15,7 @@ import quoi.api.skyblock.dungeon.Floor7
 import quoi.api.skyblock.dungeon.odonscanning.tiles.OdonRoom
 import quoi.api.skyblock.dungeon.odonscanning.tiles.Rotations
 import quoi.api.skyblock.dungeon.odonscanning.tiles.RoomState
+import quoi.module.settings.Setting.Companion.json
 import quoi.module.settings.UIComponent.Companion.visibleIf
 import quoi.config.ConfigSystem
 import quoi.config.configPath
@@ -67,9 +68,11 @@ abstract class MovementRecorder(
     ringsName: String,
 ) : Module(name, desc = desc) {
     private val mineTargets by switch("Mine selected blocks", true, "Mine listed blocks under your crosshair while recording or replaying, using your held tool.")
-    private val copyBlockKey by keybind("Copy + add mining block", desc = "Copy the looked-at block coordinates and add it to this boss phase's mining targets.").onPress {
-        if (mc.gui.screen() == null) RecorderMineTargets.copyAndAdd()
-    }
+    // (saved under its old name, so a key bound to it before stays bound)
+    private val copyBlockKey by keybind("Toggle mining block", desc = "Marks the looked-at block as one of this boss phase's mining targets (copying its coordinates), or unmarks it if it's marked already.")
+        .json("Copy + add mining block").onPress {
+            if (mc.gui.screen() == null) RecorderMineTargets.toggleLookedAt()
+        }
     private var recordedMineTarget: BossMineTarget? = null
     private val startRings by switch("Start rings", true, "Walk into enabled recording rings to replay them.")
     private val smoothCamera by switch("Smooth camera", true, "Smooth recorded camera velocity between samples without changing movement timing.")
