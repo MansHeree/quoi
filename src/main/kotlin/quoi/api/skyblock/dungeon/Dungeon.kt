@@ -182,7 +182,7 @@ object Dungeon : EventListener, Shortcuts {
             Puzzle.entries.forEach { it.status = null }
             puzzles.clear()
             floor = if (ClickGui.forceDungeons) ClickGui.dungeonFloor.selected
-            else if (Location.onP3Sim) Floor.F7
+            else if (Location.onP3Sim || Location.inLocalP3Sim) Floor.F7
             else null
         }
 

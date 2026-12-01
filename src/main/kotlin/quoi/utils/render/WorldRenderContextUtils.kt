@@ -160,6 +160,29 @@ fun LevelRenderContext.drawFilledBox(box: AABB, colour: Colour, depth: Boolean =
     }
 }
 
+private const val SPHERE_RINGS = 24
+private const val SPHERE_SEGMENTS = 48
+
+/** A sphere of radius 1's points, worked out once (row 0 the top, [SPHERE_RINGS] the bottom). */
+private val unitSphere: Array<Vec3> = Array((SPHERE_RINGS + 1) * (SPHERE_SEGMENTS + 1)) { i ->
+    val theta = Math.PI * (i / (SPHERE_SEGMENTS + 1)) / SPHERE_RINGS
+    val phi = 2 * Math.PI * (i % (SPHERE_SEGMENTS + 1)) / SPHERE_SEGMENTS
+    Vec3(kotlin.math.sin(theta) * kotlin.math.cos(phi), kotlin.math.cos(theta), kotlin.math.sin(theta) * kotlin.math.sin(phi))
+}
+
+/** A see-through sphere, seen from inside it as well as from out (the overlay isn't culled). */
+fun LevelRenderContext.drawFilledSphere(center: Vec3, radius: Double, colour: Colour, depth: Boolean = true) {
+    if (radius <= 0.05) return
+    val matrix = poseStack()
+    val c = center.subtract(camera().position())
+    val renderColour = Colour.RGB(colour.rgb)
+    fun at(ring: Int, segment: Int) = unitSphere[ring * (SPHERE_SEGMENTS + 1) + segment].scale(radius).add(c)
+    submitNodeCollector().submitOverlayGeometry(matrix, depth) { pose, buffer ->
+        for (ring in 0 until SPHERE_RINGS) for (segment in 0 until SPHERE_SEGMENTS)
+            buffer.addQuad(pose, at(ring, segment), at(ring + 1, segment), at(ring + 1, segment + 1), at(ring, segment + 1), renderColour)
+    }
+}
+
 fun LevelRenderContext.drawStyledBox(
     style: String,
     box: AABB,

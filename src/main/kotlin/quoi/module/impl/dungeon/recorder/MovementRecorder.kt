@@ -47,6 +47,11 @@ import quoi.utils.skyblock.player.container.task.presets.equipLoadout
 import net.minecraft.world.InteractionHand
 
 
+private val NO_OFFSET = floatArrayOf(0f, 0f)
+
+/** Another take of a recording: `<name>-take<N>`, recorded by recording `<name>` again. */
+internal val TAKE_NAME = Regex("(.+)-take(\\d+)")
+
 /**
  * Records your own movement tick by tick (inputs, camera, position, hotbar, clicks) and replays it.
  * [rooms] picks the context: the F7/M7 boss, or dungeon rooms, whose recordings are saved relative to the room
@@ -74,6 +79,10 @@ abstract class MovementRecorder(
     private val leverHotbar by textInput("Lever hotbar", "", 32, "Auto Hotbar preset to equip right after the loadout swap (lever or loadout mark). Empty = off.", "preset name")
     private val debugLoadoutCommand by switch("Debug: run marked command", false, "At a loadout mark, send the command typed there while recording (e.g. /dsc speed 600) instead of equipping the loadout. For practice servers.")
     private val driftLimit by slider("Drift limit", 1.0, 0.25, 3.0, 0.25, "Stop playback when this far from the recorded position.", unit = "blocks")
+    private val varyAim by switch("Vary aim", false, "While a route plays, look a little off the recorded aim and back, smoothly and differently every play. " +
+        "It's the recorded aim again at every click, use, mining block, leap and terminal, and the yaw stays exact while you walk (it steers you), " +
+        "so the route still goes where it was recorded.")
+    private val aimVariation by slider("Aim variation", 1.0, 0.25, 3.0, 0.25, "How far the aim may go off the recording.", unit = "°").visibleIf { varyAim }
     private val resyncItem by switch("Resync held item", false, "Before recording or playing, swap to hotbar slot 9 and back so the server knows what you hold. Only needed on practice servers that lose track of it.").visibleIf { rooms }
     private val skipCleared by selector("Skip finished rooms", "All secrets found", listOf("All secrets found", "Checked off on map", "Off"),
         desc = "Don't play a room's route once its secrets are all found (the action bar count, or a green check), or once it's checked off at all.").visibleIf { rooms }
@@ -91,6 +100,8 @@ abstract class MovementRecorder(
     private var entryCamera: Pair<Float, Float>? = null
     private var recording: MutableList<BossFrame>? = null
     private var playback: BossRecording? = null
+    /** This play's look off the recorded aim (Vary aim), or null. */
+    private var aimVary: BossAimVariation? = null
     private var extendAfterPlayback = false
     /** For re-recording from a tick: the route up to there, which the new recording continues. */
     private var continuationBase: BossRecording? = null
@@ -197,8 +208,8 @@ abstract class MovementRecorder(
         cmd.sub("mineclear") { RecorderMineTargets.clear() }
         cmd.sub("minelist") { RecorderMineTargets.list() }
         cmd.sub("leap") { role: String -> recordLeap(role) }.description("Record a leap to healer, mage, berserk, archer, or tank, then continue.")
-        cmd.sub("record") { routeName: String -> beginRecord(routeName) }.description("Record a new boss or room route (in a dungeon room it plays in every copy of that room); existing names are protected.")
-        cmd.sub("play") { routeName: String -> beginPlay(routeName) }.description("Replay a saved boss route from its starting point.")
+        cmd.sub("record") { routeName: String -> beginRecord(routeName) }.description("Record a new boss or room route (in a dungeon room it plays in every copy of that room). A name recorded already gets another take; rings and play pick one at random.")
+        cmd.sub("play") { routeName: String -> beginPlay(pickTake(routeName)) }.description("Replay a saved boss route from its starting point (one of its takes at random; <name>-take<N> plays that one).")
         cmd.sub("extend") { routeName: String -> beginPlay(routeName, extend = true) }.description("Replay a saved route, pause at its end, then /$alias resume to record a new ending.")
         cmd.sub("stop") { finish("stopped") }.description("Stop playback or save the current recording.")
         cmd.sub("quick") { routeName: String -> quickToggle(routeName) }.description("Start a quick recording; run again to stop and discard it. Closing chat or /$alias save keeps it.")
@@ -219,7 +230,12 @@ abstract class MovementRecorder(
         }.description("Remove a playback ring without deleting the recording.")
         cmd.sub("edit") { routeName: String -> openEditor(routeName) }
         if (rooms) cmd.sub("seed") { routeName: String -> beginSeed(routeName) }.description("Record yourself while Legit Routes plays this room's route (e.g. imported RSA rings); walk between the rings, /$alias stop saves.").description("Open a saved recording in the timeline editor: scrub, trim, cut and remove standing-still time.")
-        cmd.sub("list") { modMessage("$name recordings: " + folder.listFiles().orEmpty().filter { it.extension == "json" }.joinToString { it.nameWithoutExtension }) }
+        cmd.sub("list") {
+            val names = folder.listFiles().orEmpty().filter { it.extension == "json" }.map { it.nameWithoutExtension }
+            // (a recording's takes as one: name (3 takes))
+            val grouped = names.groupBy { n -> TAKE_NAME.matchEntire(n)?.groupValues?.get(1)?.takeIf { it in names } ?: n }
+            modMessage("$name recordings: " + grouped.entries.sortedBy { it.key }.joinToString { (base, takes) -> if (takes.size > 1) "$base (${takes.size} takes)" else base })
+        }
         cmd.register()
 
         on<TickEvent.Server> { serverTick = ticks }
@@ -383,7 +399,7 @@ abstract class MovementRecorder(
                 BossReplayChecks.findSlot((0..8).map { itemId(player.inventory.getItem(it)) }, frame.slot, frame.item)
                     ?.let { SwapManager.swapToSlot(it) }
             }
-            player.rotate(frame.yaw, frame.pitch)
+            aimOffset(index.toDouble()).let { (dy, dp) -> player.rotate(frame.yaw + dy, (frame.pitch + dp).coerceIn(-90f, 90f)) }
             mc.hitResult = player.pick(player.blockInteractionRange(), 1f, false)
             if (frame.use && !useHeld && waitForLeverPhase()) return@on
             if (frame.use && !useHeld) aimAtRecordedLever(route.frames, index)
@@ -581,13 +597,32 @@ abstract class MovementRecorder(
         val sample = BossCameraTrack.sample(route.camera.orEmpty(), tick, smoothCamera)
             ?: route.frames.getOrNull((index-1).coerceAtLeast(0))?.let { BossCameraSample(tick,it.yaw,it.pitch) } ?: return null
         val entry = entryCamera
+        val (dy, dp) = aimOffset(tick)
         if (entry != null && tick < 3.0) {
             val u = (tick/3.0).toFloat().coerceIn(0f,1f)
             val blend = u*u*(3-2*u)
-            val delta = ((sample.yaw-entry.first+180f)%360f+360f)%360f-180f
-            return followCamera(entry.first+delta*blend, entry.second+(sample.pitch-entry.second)*blend)
+            val delta = ((sample.yaw+dy-entry.first+180f)%360f+360f)%360f-180f
+            return followCamera(entry.first+delta*blend, entry.second+((sample.pitch+dp).coerceIn(-90f, 90f)-entry.second)*blend)
         }
-        return followCamera(sample.yaw, sample.pitch)
+        return followCamera(sample.yaw + dy, (sample.pitch + dp).coerceIn(-90f, 90f))
+    }
+
+    /** This play's look off the recorded aim at [tick] (yaw, pitch): none without Vary aim. */
+    private fun aimOffset(tick: Double): FloatArray = aimVary?.takeIf { playback != null }?.at(tick) ?: NO_OFFSET
+
+    /** Ticks whose recorded look is on a listed mining block: mined through the crosshair, so the aim stays exact there. */
+    private fun mineLookTicks(route: BossRecording): Set<Int> {
+        if (!mineTargets) return emptySet()
+        val level = mc.level ?: return emptySet()
+        val p = mc.player ?: return emptySet()
+        val reach = p.blockInteractionRange()
+        return route.frames.indices.filterTo(HashSet()) { i ->
+            val f = route.frames[i]
+            val eye = Vec3(f.x, f.y + if (f.sneak) 1.27 else 1.62, f.z)
+            val hit = level.clip(net.minecraft.world.level.ClipContext(eye, eye.add(Vec3.directionFromRotation(f.pitch, f.yaw).scale(reach)),
+                net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, p))
+            hit.type == net.minecraft.world.phys.HitResult.Type.BLOCK && RecorderMineTargets.find(hit.blockPos) != null
+        }
     }
 
     // Keep the player's own rotation on the per-frame camera so the hand and crosshair don't step at 20 Hz.
@@ -932,7 +967,7 @@ abstract class MovementRecorder(
                 kotlin.math.hypot(player.x-ring.x,player.z-ring.z) <= (ring.radius ?: 1.0)
             if (entries.getOrPut(stored.name) { BossRingEntry() }.update(inside) && entered == null) entered = stored
         }
-        entered?.let { beginPlay(it.name, true) }
+        entered?.let { beginPlay(pickTake(it.name), true) }
     }
 
     private fun atPausePosition() = pausePosition?.let { mc.player?.position()?.distanceTo(it)?.let { d -> d <= 0.35 } } == true &&
@@ -1107,10 +1142,34 @@ abstract class MovementRecorder(
     }
 
     private fun beginRecord(routeName: String) {
-        if (!prepare(routeName)) return
-        if (File(folder, "$routeName.json").exists()) { modMessage("That recording already exists. Choose a new name."); return }
+        // (a name that's recorded already gets another take, nothing overwritten: its ring and /$alias play pick one of them)
+        val takeName = if (!TAKE_NAME.matches(routeName) && File(folder, "$routeName.json").exists()) nextTake(routeName) else routeName
+        if (!prepare(takeName)) return
+        if (File(folder, "$takeName.json").exists()) { modMessage("That recording already exists. Choose a new name."); return }
         recording = mutableListOf()
+        if (takeName != routeName) modMessage("$routeName is recorded already: this is another take of it, saved as $takeName. " +
+            "Its ring and /$alias play $routeName pick one of its ${takesOf(routeName).size + 1} takes at random; /$alias delete $takeName removes this one.")
         modMessage("Recording armed; close chat to begin.")
+    }
+
+    private fun nextTake(name: String): String =
+        generateSequence(2) { it + 1 }.map { "$name-take$it" }.first { !File(folder, "$it.json").exists() }
+
+    /** [name]'s takes on disk: the recording itself and its `-take<N>` ones. */
+    private fun takesOf(name: String): List<String> {
+        val own = Regex(Regex.escape(name) + "-take\\d+")
+        return folder.listFiles().orEmpty().filter { it.extension == "json" }.map { it.nameWithoutExtension }
+            .filter { it == name || own.matches(it) }
+    }
+
+    /** One of [name]'s takes at random; a take named outright (`<name>-take<N>`) plays as it is. */
+    private fun pickTake(name: String): String {
+        if (TAKE_NAME.matches(name)) return name
+        val takes = takesOf(name)
+        return when {
+            takes.size > 1 -> takes.random().also { logger.info("[${this.name}] take $it of ${takes.size} for $name") }
+            else -> takes.firstOrNull() ?: name
+        }
     }
 
     private fun quickToggle(routeName: String) {
@@ -1168,6 +1227,7 @@ abstract class MovementRecorder(
         }
         extendAfterPlayback = extend || rerecord
         playback = playRoute
+        aimVary = if (varyAim) BossAimVariation(playRoute, aimVariation.toFloat(), mineLookTicks(playRoute)) else null
         playbackEvents = RecordingEdits.actions(playRoute)
         teleportTicks = BossReplayChecks.teleportTicks(playRoute.frames)
         teleportWaiting = false
@@ -1344,7 +1404,7 @@ abstract class MovementRecorder(
             return route != null
         }
         val frame = route?.frames?.getOrNull(index)
-        if (frame != null) player.rotate(frame.yaw, frame.pitch)
+        if (frame != null) aimOffset(index.toDouble()).let { (dy, dp) -> player.rotate(frame.yaw + dy, (frame.pitch + dp).coerceIn(-90f, 90f)) }
         val hit = player.pick(player.blockInteractionRange(), 1f, false) as? net.minecraft.world.phys.BlockHitResult
         val selected = hit?.takeIf { it.type == net.minecraft.world.phys.HitResult.Type.BLOCK }?.let { if (mineTargets) RecorderMineTargets.find(it.blockPos) else null }
         val exact = frame?.mineTarget
@@ -1383,6 +1443,7 @@ abstract class MovementRecorder(
 
     private fun finish(reason: String) {
         restoreMovementCamera()
+        aimVary = null
         if (!busy) return
         val captured = recording
         if (!captured.isNullOrEmpty()) {
@@ -1403,7 +1464,9 @@ abstract class MovementRecorder(
                     modMessage("Save failed; recording retained. Retry /$alias stop. Check latest.log.")
                     return
                 }
-                if (rings.none { it.name == routeLabel }) addRing(routeLabel)
+                // (a take plays from its recording's ring, which picks among the takes: no ring of its own)
+                val ringOf = TAKE_NAME.matchEntire(routeLabel)?.groupValues?.get(1)?.takeIf { base -> rings.any { it.name == base } }
+                if (ringOf == null && rings.none { it.name == routeLabel }) addRing(routeLabel)
                 modMessage("Saved $routeLabel: ${captured.size} ticks (${if (floor == RoomFrames.ROOM) "room $phase" else "$floor $phase"}). $reason")
             } else modMessage("No new ending recorded; saved route unchanged.")
         }
