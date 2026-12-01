@@ -254,8 +254,9 @@ object P3Sim : Module(
                 .executes { ctx -> ctx.source.player?.let { p -> Sim.asPlayer(p) { Loadouts.open(p) } }; 1 })
         }
         ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
-            // /tpto <spot>: the sim's teleports by name (ss, ee2, core...); /tpto alone lists them.
-            dispatcher.register(ClientCommands.literal("tpto")
+            // /tpto <spot>: the sim's teleports by name (ss, ee2, core...); /tpto alone lists them. Only in the sim: anywhere
+            // else the command is the server's (the p3sim server has its own /tpto).
+            dispatcher.register(ClientCommands.literal("tpto").requires { inSim }
                 .then(ClientCommands.argument("spot", com.mojang.brigadier.arguments.StringArgumentType.word())
                     .suggests { _, b -> net.minecraft.commands.SharedSuggestionProvider.suggest(TpSpots.all().keys, b) }
                     .executes { ctx -> TpSpots.go(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "spot")); 1 })
