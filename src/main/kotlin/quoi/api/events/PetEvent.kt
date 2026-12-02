@@ -7,6 +7,6 @@ abstract class PetEvent {
     class Change(val pet: Pet?, val cause: Cause) : Event()
 
     enum class Cause {
-        SUMMON, DESPAWN, AUTOPET, MENU,
+        SUMMON, DESPAWN, AUTOPET, MENU, LOADOUT,
     }
 }
