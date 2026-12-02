@@ -155,7 +155,8 @@ abstract class MovementRecorder(
     private var lastServerTeleport = -100
     private var resyncBudget = 0
     private var phaseWaiting = false
-    // planned lever wait: hold from a tick that slides you to rest where the recording stood, then jump to the click
+    // lever wait: hold on the click tick (on flat ground from the tick that slides you to rest where the recording
+    // stood), then go on from the click
     private var leverHold: Int? = null
     private var leverHoldNeeded = 0
     private val plannedLevers = mutableSetOf<Int>()
@@ -164,6 +165,8 @@ abstract class MovementRecorder(
     private var leverAimTick = -1
     // after a lever hold you're already at rest: ignore movement keys until the recording's rest tick (no forward push)
     private var noMoveUntil = -1
+    // ...and no drift check until then either (the recording is still sliding there), nor on the click tick itself
+    private var leverSettleUntil = -1
     private var leverLoadoutDone = false
     private val loadoutMarkers = mutableListOf<Int>()
     private val loadoutCommands = mutableListOf<String?>()
@@ -384,7 +387,12 @@ abstract class MovementRecorder(
             }
             var frame = route.frames[index]
             var distance = BossReplayChecks.distance(frame, player.x, player.y, player.z)
-            if (distance > driftLimit && resyncBudget > 0) {
+            // (just after a lever wait you stand where the recording comes to rest: its slide there isn't drift, and the click goes)
+            val settling = index <= leverSettleUntil
+            // (once past, a resync back over the lever later doesn't hold still or skip the check again)
+            if (!settling) leverSettleUntil = -1
+            if (index >= noMoveUntil) noMoveUntil = -1
+            if (!settling && distance > driftLimit && resyncBudget > 0) {
                 // On a laggy server the same path can arrive a few ticks late (or early): continue from the recorded tick we are actually at.
                 BossReplayChecks.resync(route.frames, index, player.x, player.y, player.z, driftLimit)?.let { synced ->
                     logger.info("[$name] resync tick=$index -> $synced off=${"%.2f".format(distance)}")
@@ -397,7 +405,7 @@ abstract class MovementRecorder(
                     distance = BossReplayChecks.distance(frame, player.x, player.y, player.z)
                 }
             }
-            if (distance > driftLimit) {
+            if (!settling && distance > driftLimit) {
                 val cause = when {
                     playTicks - lastServerTeleport <= 3 -> " (server teleported you back ${playTicks - lastServerTeleport} ticks ago - lagback)"
                     playTicks - lastServerKnockback <= 10 -> " (server knockback ${playTicks - lastServerKnockback} ticks ago - late Bonzo/explosion push from ping)"
@@ -419,7 +427,7 @@ abstract class MovementRecorder(
             val recordedLever = if (useClick || frame.attack) leverClickAt(route.frames, index) else null
             val leverHit = frame.attack && recordedLever != null
             leverAimTick = if (leverHit) index else -1
-            if ((useClick || leverHit) && waitForLeverPhase(recordedLever)) return@on
+            if ((useClick || leverHit) && waitForLeverPhase(route, recordedLever)) return@on
             if (useClick || leverHit) aimAtRecordedLever(route.frames, index)
             if (needsTntClick(route, index) && mc.hitResult?.type == net.minecraft.world.phys.HitResult.Type.BLOCK) {
                 KeyMapping.click(mc.options.keyAttack.key)
@@ -616,9 +624,11 @@ abstract class MovementRecorder(
             return null
         }
         val route = playback ?: return null
-        val tick = (index - 1 + (if (phaseWaiting || loadoutWaiting || knockbackWaiting) 1.0 else partialTick.toDouble()) + cameraOffset()).coerceAtLeast(0.0)
+        // (held at a lever: the click's look, on the lever)
+        val base = leverHold ?: index
+        val tick = (base - 1 + (if (phaseWaiting || loadoutWaiting || knockbackWaiting) 1.0 else partialTick.toDouble()) + cameraOffset()).coerceAtLeast(0.0)
         val sample = BossCameraTrack.sample(route.camera.orEmpty(), tick, smoothCamera)
-            ?: route.frames.getOrNull((index-1).coerceAtLeast(0))?.let { BossCameraSample(tick,it.yaw,it.pitch) } ?: return null
+            ?: route.frames.getOrNull((base-1).coerceAtLeast(0))?.let { BossCameraSample(tick,it.yaw,it.pitch) } ?: return null
         val entry = entryCamera
         val (dy, dp) = aimOffset(tick)
         if (entry != null && tick < 3.0) {
@@ -778,7 +788,11 @@ abstract class MovementRecorder(
     }
 
     // Levers can't be flipped before their phase starts, so hold at the lever until it does.
-    /** Starts a planned lever hold if a lever click needing a wait is coming and this is the tick to let go; true if holding. */
+    /**
+     * Starts a lever hold if a lever click needing a wait is coming and this is the tick to stop; true if holding. The
+     * recording plays right up to the click and holds there, where it clicked; only on flat ground is movement let go a
+     * little earlier, so the slide ends where the recording stood.
+     */
     private fun planLeverStop(route: BossRecording): Boolean {
         val frames = route.frames
         val current = Floor7.getPhase().ordinal
@@ -799,16 +813,26 @@ abstract class MovementRecorder(
         }
         if (lever < 0) return false
         val rest = BossReplayChecks.restIndex(frames, lever)
-        val stopAt = BossReplayChecks.plannedStopTick(frames, index, lever, frames[rest])
+        val stopAt = BossReplayChecks.plannedStopTick(frames, index, lever, frames[rest]) ?: lever
         if (stopAt > index) return false
+        startLeverHold(route, lever, rest, needed)
+        return holdForLever(route, lever)
+    }
+
+    private fun startLeverHold(route: BossRecording, lever: Int, rest: Int, needed: Int) {
         plannedLevers.add(lever)
         leverHold = lever
         leverRest = rest
         leverHoldNeeded = needed
         phaseWaiting = true
-        logger.info("[$name] lever-hold tick=$index lever=$lever needed=P$needed")
+        // the camera eases onto the click's look (on the lever) for the wait
+        cameraLag = cameraOffset() + (index - lever)
+        cameraLagNanos = System.nanoTime()
+        val spot = route.frames[rest]
+        logger.info("[$name] lever-hold tick=$index lever=$lever rest=$rest needed=P$needed " +
+            "off=${"%.2f".format(BossReplayChecks.distance(route.frames[index], player.x, player.y, player.z))} " +
+            "spot=(${"%.2f".format(spot.x)}, ${"%.2f".format(spot.y)}, ${"%.2f".format(spot.z)})")
         modMessage("Waiting at the lever for P$needed to start. You can open menus or swap loadouts now; movement stays blocked.")
-        return holdForLever(route, lever)
     }
 
     /**
@@ -858,69 +882,60 @@ abstract class MovementRecorder(
             "hit=${(mc.hitResult as? BlockHitResult)?.takeIf { it.type == net.minecraft.world.phys.HitResult.Type.BLOCK }?.blockPos} aimed=${isLever && actual?.blockPos != intended.blockPos}")
     }
 
-    /** Keeps the planned lever hold going (and runs the loadout/hotbar swap); on release jumps to the lever click. */
+    /** Keeps the lever hold going (and runs the loadout/hotbar swap); once the phase starts, goes on from the lever click. */
     private fun holdForLever(route: BossRecording, lever: Int): Boolean {
         val current = Floor7.getPhase().ordinal
         val phasePending = current != 0 && current < leverHoldNeeded
-        if (phasePending && !ContainerManager.active && !AutoHotbar.busy) {
-            route.loadoutSwaps.orEmpty().firstOrNull { it >= index && it - lever <= 40 && it !in consumedLoadouts }?.let { mark ->
-                consumedLoadouts.add(mark)
-                runLoadoutMark(route, mark)
-            }
-        }
+        if (phasePending) swapAtLever(route, lever)
+        // (never move off while the loadout or hotbar swap is still running, even if the phase already started)
         if (phasePending || swapBusy()) {
             frameUsed = false
             setActions(false, false)
             mc.player?.input?.keyPresses = net.minecraft.world.entity.player.Input(false, false, false, false, false, false, false)
             return true
         }
-        // ease the camera over the skipped slide instead of snapping
-        cameraLag = cameraOffset() + (index - lever)
-        cameraLagNanos = System.nanoTime()
+        // (the camera is on the click's look already)
+        logger.info("[$name] lever-release tick=$index lever=$lever " +
+            "off=${"%.2f".format(BossReplayChecks.distance(route.frames[leverRest], player.x, player.y, player.z))}")
         index = lever
         noMoveUntil = leverRest
+        leverSettleUntil = maxOf(lever, leverRest - 1)
         leverHold = null
         phaseWaiting = false
         modMessage("P$leverHoldNeeded started; continuing $routeLabel.")
         return false
     }
 
-    /** Holds at a lever click until the lever's phase starts: the recorded lever if [recordedLever], else the one you're aiming at. */
-    private fun waitForLeverPhase(recordedLever: BlockHitResult? = null): Boolean {
+    /**
+     * While held at a lever for its phase (levers can't be hit before it, loadouts can be swapped): a loadout mark recorded
+     * up to 2 s after the lever (fine on a practice server, with no wait) is pulled forward into the wait, and a route
+     * without marks equips the Lever loadout.
+     */
+    private fun swapAtLever(route: BossRecording, lever: Int) {
+        if (ContainerManager.active || AutoHotbar.busy) return
+        val mark = route.loadoutSwaps.orEmpty().firstOrNull { it >= index && it - lever <= 40 && it !in consumedLoadouts }
+        if (mark != null) {
+            consumedLoadouts.add(mark)
+            runLoadoutMark(route, mark)
+        } else if (!leverLoadoutDone && leverLoadout > 0) {
+            leverLoadoutDone = true
+            if (equipLeverLoadout(leverLoadout)) hotbarPending = leverHotbar.isNotBlank()
+        }
+    }
+
+    /**
+     * A lever click the plan didn't see coming (the recorded lever if [recordedLever], else the one you're aiming at): held
+     * on this tick like a planned one until the lever's phase starts. True if holding.
+     */
+    private fun waitForLeverPhase(route: BossRecording, recordedLever: BlockHitResult?): Boolean {
         val hit = recordedLever ?: mc.hitResult as? net.minecraft.world.phys.BlockHitResult
         val lever = recordedLever != null || hit?.takeIf { it.type == net.minecraft.world.phys.HitResult.Type.BLOCK }
             ?.let { level.getBlockState(it.blockPos).block is net.minecraft.world.level.block.LeverBlock } == true
         val current = Floor7.getPhase().ordinal
         val needed = hit?.let { BossReplayChecks.phaseAtY(it.blockPos.y) } ?: 0
-        val phasePending = lever && current != 0 && current < needed
-        // Levers can't be hit before their phase but loadouts can be swapped, so a mark recorded just after
-        // the lever (fine on a practice server) is pulled forward into the wait.
-        val route = playback
-        if (phasePending && route != null && !ContainerManager.active && !AutoHotbar.busy) {
-            route.loadoutSwaps.orEmpty().firstOrNull { it >= index && it - index <= 40 && it !in consumedLoadouts }?.let { mark ->
-                consumedLoadouts.add(mark)
-                runLoadoutMark(route, mark)
-            }
-        }
-        if (phasePending && !leverLoadoutDone && leverLoadout > 0 && !ContainerManager.active) {
-            leverLoadoutDone = true
-            if (equipLeverLoadout(leverLoadout)) hotbarPending = leverHotbar.isNotBlank()
-        }
-        // Never move off while the loadout or hotbar swap is still running, even if the phase already started.
-        val busy = swapBusy()
-        val wait = phasePending || (phaseWaiting && busy)
-        if (wait) {
-            if (!phaseWaiting) modMessage("Waiting at the lever for P$needed to start. You can open menus or swap loadouts now; movement stays blocked.")
-            phaseWaiting = true
-            frameUsed = false
-            setActions(false, false)
-            mc.player?.input?.keyPresses = net.minecraft.world.entity.player.Input(false, false, false, false, false, false, false)
-        } else if (phaseWaiting) {
-            phaseWaiting = false
-            playback?.let { noMoveUntil = BossReplayChecks.restIndex(it.frames, index) }
-            modMessage("P$needed started; continuing $routeLabel.")
-        }
-        return wait
+        if (!lever || current == 0 || current >= needed) return false
+        startLeverHold(route, index, BossReplayChecks.restIndex(route.frames, index), needed)
+        return holdForLever(route, index)
     }
 
     private fun isTerminalScreen() = mc.gui.screen()?.title?.string?.let { title -> Dungeon.terminalTitles.any { title.contains(it) } } == true
@@ -1104,6 +1119,7 @@ abstract class MovementRecorder(
         plannedLevers.clear()
         leverAimTick = -1
         noMoveUntil = -1
+        leverSettleUntil = -1
         loadoutMarkers.clear()
         loadoutCommands.clear()
         consumedLoadouts.clear()

@@ -93,21 +93,37 @@ internal object BossReplayChecks {
     /** Hotbar slot holding [item]: the recorded slot if it still has it, else the first match, else null. */
     fun findSlot(hotbar: List<String?>, recordedSlot: Int, item: String?): Int? =
         recordedSlot.takeIf { sameItem(hotbar.getOrNull(it), item) } ?: hotbar.indexOfFirst { sameItem(it, item) }.takeIf { it >= 0 }
-    /** Tick where the recording comes to rest after a click at [lever]: the first standing frame within 10 ticks, else the click. */
-    fun restIndex(frames: List<BossFrame>, lever: Int): Int =
-        (lever + 1..minOf(lever + 10, frames.size - 2)).firstOrNull { distance(frames[it], frames[it + 1].x, frames[it + 1].y, frames[it + 1].z) < 0.001 } ?: lever
+    /**
+     * Tick where the recording comes to rest after a click at [lever]: the first standing frame within 10 ticks, else the
+     * click. Only a slide on the click's own height counts: a jump or a drop after the click has to be played, not skipped.
+     */
+    fun restIndex(frames: List<BossFrame>, lever: Int): Int {
+        for (i in lever + 1..minOf(lever + 10, frames.size - 2)) {
+            if (frames[i].y != frames[lever].y) return lever
+            if (distance(frames[i], frames[i + 1].x, frames[i + 1].y, frames[i + 1].z) < 0.001) return i
+        }
+        return lever
+    }
 
     /**
-     * Tick in [from]..[lever] at which letting go of movement makes you slide to rest closest to [rest], from the recorded
-     * speeds (ground friction 0.546, air 0.91 per tick), so a lever wait doesn't freeze you mid-slide into a block.
+     * Tick in [from]..[lever] at which letting go of movement makes you slide to rest closest to [rest] (ground friction
+     * 0.546 per tick), or null to follow the recording right up to the click and wait there. It's only planned on flat
+     * ground: letting go in the air, or before a jump, a step or a landing on the way, changes where you end up (an EE2
+     * lever hit while landing from a jump was let go 6 ticks early, mid-jump, and fell short of the lever's ledge).
      */
-    fun plannedStopTick(frames: List<BossFrame>, from: Int, lever: Int, rest: BossFrame): Int = (from..lever).minBy { j ->
-        val prev = frames.getOrNull(j - 1) ?: frames[j]
-        val f = if (frames[j].y == prev.y) 0.546 else 0.91
-        val k = f / (1 - f)
-        val sx = frames[j].x + (frames[j].x - prev.x) * k
-        val sz = frames[j].z + (frames[j].z - prev.z) * k
-        (sx - rest.x) * (sx - rest.x) + (sz - rest.z) * (sz - rest.z)
+    fun plannedStopTick(frames: List<BossFrame>, from: Int, lever: Int, rest: BossFrame): Int? {
+        val y = frames[lever].y
+        if (lever < 1 || rest.y != y || frames[lever - 1].y != y) return null
+        // the flat stretch leading up to the click
+        var first = lever
+        while (first - 1 >= maxOf(from, 1) && frames[first - 2].y == y) first--
+        val k = 0.546 / (1 - 0.546)
+        return (first..lever).minBy { j ->
+            val prev = frames[j - 1]
+            val sx = frames[j].x + (frames[j].x - prev.x) * k
+            val sz = frames[j].z + (frames[j].z - prev.z) * k
+            (sx - rest.x) * (sx - rest.x) + (sz - rest.z) * (sz - rest.z)
+        }
     }
 
     /** Ticks a recording lands from a teleport (etherwarp, AOTV): its position jumps more than 3 blocks in one tick. */
