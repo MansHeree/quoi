@@ -174,12 +174,39 @@ class BossReplayChecksTest {
         val xs = listOf(0.0, 0.3, 0.6, 0.9, 1.2, 1.5, 1.8, 2.1, 2.25, 2.25, 2.25)
         val path = xs.map { frame().copy(x = it) }
         assertEquals(8, BossReplayChecks.restIndex(path, 6))
-        val stop = BossReplayChecks.plannedStopTick(path, 2, 6, path[8])
+        val stop = assertNotNull(BossReplayChecks.plannedStopTick(path, 2, 6, path[8]))
         assertTrue(stop in 2..6)
         // letting go there leaves you closer to the rest spot than freezing at the click
         val k = 0.546 / (1 - 0.546)
         fun slideEnd(j: Int) = xs[j] + (xs[j] - xs[j - 1]) * k
         assertTrue(kotlin.math.abs(slideEnd(stop) - 2.25) <= kotlin.math.abs(slideEnd(6) - 2.25))
+    }
+
+    @Test fun leverHitLandingFromAJumpHoldsOnTheClickTickNotMidJump() {
+        // EE2's first lever as recorded: into the wall, a jump up to the lever's ledge, the hit on landing (tick 28 there,
+        // 12 here), running on. Letting go 6 ticks early, mid-jump, never got onto the ledge.
+        val xyz = listOf(
+            Triple(107.4493, 122.2492, 109.4494), Triple(107.4240, 122.2522, 110.2557), Triple(107.4008, 122.1768, 111.0150),
+            Triple(107.3793, 122.0244, 111.7000), Triple(107.3533, 122.0000, 111.7000), Triple(107.0707, 122.4200, 111.7000),
+            Triple(106.9095, 122.7532, 111.7000), Triple(106.7573, 123.0013, 111.7000), Triple(106.6145, 123.1661, 111.7191),
+            Triple(106.4801, 123.2492, 111.7616), Triple(106.3575, 123.2522, 111.8257), Triple(106.2461, 123.1768, 111.8841),
+            Triple(106.1446, 123.0625, 111.9372), Triple(106.0523, 123.0625, 111.9855), Triple(105.6722, 123.0625, 112.7000),
+        )
+        val path = xyz.map { (x, y, z) -> frame().copy(x = x, y = y, z = z) }
+        val lever = 12
+        assertEquals(lever, BossReplayChecks.restIndex(path, lever))
+        // no early let-go anywhere on the way up: the hold is on the click tick itself
+        for (from in 0..lever) assertNull(BossReplayChecks.plannedStopTick(path, from, lever, path[lever]))
+    }
+
+    @Test fun aStopAfterAJumpIsNotASlideToSkip() {
+        // a click on flat ground, then a jump onto a block and a stop there: the jump has to be played after the wait
+        val xs = listOf(0.0, 0.3, 0.6, 0.9, 1.1, 1.3, 1.4, 1.45, 1.45, 1.45)
+        val ys = listOf(0.0, 0.0, 0.0, 0.0, 0.42, 0.75, 1.0, 1.0, 1.0, 1.0)
+        val path = xs.indices.map { frame().copy(x = xs[it], y = ys[it]) }
+        assertEquals(3, BossReplayChecks.restIndex(path, 3))
+        // and a stop spot on another height is never slid to
+        assertNull(BossReplayChecks.plannedStopTick(path, 0, 3, path[7]))
     }
 
     @Test fun earlyLavaBounceGoesStraightToTheRecordedBounce() {
