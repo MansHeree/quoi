@@ -160,6 +160,8 @@ abstract class MovementRecorder(
     private var leverHoldNeeded = 0
     private val plannedLevers = mutableSetOf<Int>()
     private var leverRest = 0
+    // the tick whose left click lands on a lever: the mining hit aims at that lever too
+    private var leverAimTick = -1
     // after a lever hold you're already at rest: ignore movement keys until the recording's rest tick (no forward push)
     private var noMoveUntil = -1
     private var leverLoadoutDone = false
@@ -412,8 +414,13 @@ abstract class MovementRecorder(
             }
             aimOffset(index.toDouble()).let { (dy, dp) -> player.rotate(frame.yaw + dy, (frame.pitch + dp).coerceIn(-90f, 90f)) }
             mc.hitResult = player.pick(player.blockInteractionRange(), 1f, false)
-            if (frame.use && !useHeld && waitForLeverPhase()) return@on
-            if (frame.use && !useHeld) aimAtRecordedLever(route.frames, index)
+            // a lever flips on either click: a left click that lands on one waits for its phase as a right click does
+            val useClick = frame.use && !useHeld
+            val recordedLever = if (useClick || frame.attack) leverClickAt(route.frames, index) else null
+            val leverHit = frame.attack && recordedLever != null
+            leverAimTick = if (leverHit) index else -1
+            if ((useClick || leverHit) && waitForLeverPhase(recordedLever)) return@on
+            if (useClick || leverHit) aimAtRecordedLever(route.frames, index)
             if (needsTntClick(route, index) && mc.hitResult?.type == net.minecraft.world.phys.HitResult.Type.BLOCK) {
                 KeyMapping.click(mc.options.keyAttack.key)
                 logger.info("[$name] tnt-click tick=$index target=${(mc.hitResult as? net.minecraft.world.phys.BlockHitResult)?.blockPos}")
@@ -774,16 +781,23 @@ abstract class MovementRecorder(
     /** Starts a planned lever hold if a lever click needing a wait is coming and this is the tick to let go; true if holding. */
     private fun planLeverStop(route: BossRecording): Boolean {
         val frames = route.frames
-        val lever = (index..minOf(index + 12, frames.size - 1)).firstOrNull { it > 0 && frames[it].use && !frames[it - 1].use } ?: return false
-        if (lever in plannedLevers) return false
-        val hit = recordedHit(frames, lever)
-        val needed = BossReplayChecks.phaseAtY(hit.blockPos.y)
         val current = Floor7.getPhase().ordinal
-        if (hit.type != net.minecraft.world.phys.HitResult.Type.BLOCK || level.getBlockState(hit.blockPos).block !is net.minecraft.world.level.block.LeverBlock ||
-            current == 0 || current >= needed) {
-            plannedLevers.add(lever)
-            return false
+        // (with the phase unknown there's nothing to wait for)
+        if (current == 0) return false
+        var lever = -1
+        var needed = 0
+        for (i in maxOf(index, 1)..minOf(index + 12, frames.size - 1)) {
+            if (i in plannedLevers) continue
+            val hit = leverClickAt(frames, i) ?: continue
+            needed = BossReplayChecks.phaseAtY(hit.blockPos.y)
+            if (current >= needed) {
+                plannedLevers.add(i)
+                continue
+            }
+            lever = i
+            break
         }
+        if (lever < 0) return false
         val rest = BossReplayChecks.restIndex(frames, lever)
         val stopAt = BossReplayChecks.plannedStopTick(frames, index, lever, frames[rest])
         if (stopAt > index) return false
@@ -809,8 +823,25 @@ abstract class MovementRecorder(
         return level.clip(net.minecraft.world.level.ClipContext(eye, end, net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, player))
     }
 
+    /**
+     * The recorded lever click starting on tick [i], if there is one: a right click starting there, or a left click landing
+     * on a lever there (a lever flips on either; a held left click counts where it first lands on that lever).
+     */
+    private fun leverClickAt(frames: List<BossFrame>, i: Int): BlockHitResult? {
+        if (i <= 0 || i >= frames.size) return null
+        val f = frames[i]
+        val prev = frames[i - 1]
+        val useStart = f.use && !prev.use
+        if (!useStart && !f.attack) return null
+        val hit = recordedHit(frames, i)
+        if (hit.type != net.minecraft.world.phys.HitResult.Type.BLOCK ||
+            level.getBlockState(hit.blockPos).block !is net.minecraft.world.level.block.LeverBlock) return null
+        if (!useStart && prev.attack && recordedHit(frames, i - 1).blockPos == hit.blockPos) return null
+        return hit
+    }
+
     /** Small position differences can make the recorded aim miss a lever: aim at the recorded lever for the click. */
-    private fun aimAtRecordedLever(frames: List<BossFrame>, i: Int) {
+    private fun aimAtRecordedLever(frames: List<BossFrame>, i: Int, log: Boolean = true) {
         val intended = recordedHit(frames, i)
         val isLever = intended.type == net.minecraft.world.phys.HitResult.Type.BLOCK && level.getBlockState(intended.blockPos).block is net.minecraft.world.level.block.LeverBlock
         val actual = mc.hitResult as? BlockHitResult
@@ -822,7 +853,8 @@ abstract class MovementRecorder(
             player.rotate(yaw, pitch)
             mc.hitResult = player.pick(player.blockInteractionRange(), 1f, false)
         }
-        logger.info("[$name] use-click tick=$index recorded=${intended.blockPos}${if (isLever) " (lever)" else ""} " +
+        if (!log) return
+        logger.info("[$name] ${if (frames[i].use) "use" else "hit"}-click tick=$index recorded=${intended.blockPos}${if (isLever) " (lever)" else ""} " +
             "hit=${(mc.hitResult as? BlockHitResult)?.takeIf { it.type == net.minecraft.world.phys.HitResult.Type.BLOCK }?.blockPos} aimed=${isLever && actual?.blockPos != intended.blockPos}")
     }
 
@@ -853,9 +885,10 @@ abstract class MovementRecorder(
         return false
     }
 
-    private fun waitForLeverPhase(): Boolean {
-        val hit = mc.hitResult as? net.minecraft.world.phys.BlockHitResult
-        val lever = hit?.takeIf { it.type == net.minecraft.world.phys.HitResult.Type.BLOCK }
+    /** Holds at a lever click until the lever's phase starts: the recorded lever if [recordedLever], else the one you're aiming at. */
+    private fun waitForLeverPhase(recordedLever: BlockHitResult? = null): Boolean {
+        val hit = recordedLever ?: mc.hitResult as? net.minecraft.world.phys.BlockHitResult
+        val lever = recordedLever != null || hit?.takeIf { it.type == net.minecraft.world.phys.HitResult.Type.BLOCK }
             ?.let { level.getBlockState(it.blockPos).block is net.minecraft.world.level.block.LeverBlock } == true
         val current = Floor7.getPhase().ordinal
         val needed = hit?.let { BossReplayChecks.phaseAtY(it.blockPos.y) } ?: 0
@@ -1069,6 +1102,7 @@ abstract class MovementRecorder(
         leverLoadoutDone = false
         leverHold = null
         plannedLevers.clear()
+        leverAimTick = -1
         noMoveUntil = -1
         loadoutMarkers.clear()
         loadoutCommands.clear()
@@ -1414,14 +1448,21 @@ abstract class MovementRecorder(
     fun replayMining(): Boolean {
         val route = playback
         if (route == null && recording == null) return false
-        if (armed || sessionPaused || aligning || leapWaiting || mc.gui.screen() != null || mc.player == null) {
+        // (nothing is hit while held for a lever's phase: a lever hit before it does nothing)
+        if (armed || sessionPaused || aligning || leapWaiting || phaseWaiting || mc.gui.screen() != null || mc.player == null) {
             if (miningTarget != null) mc.gameMode?.stopDestroyBlock()
             miningTarget = null
             return route != null
         }
         val frame = route?.frames?.getOrNull(index)
         if (frame != null) aimOffset(index.toDouble()).let { (dy, dp) -> player.rotate(frame.yaw + dy, (frame.pitch + dp).coerceIn(-90f, 90f)) }
-        val hit = player.pick(player.blockInteractionRange(), 1f, false) as? net.minecraft.world.phys.BlockHitResult
+        var hit = player.pick(player.blockInteractionRange(), 1f, false) as? net.minecraft.world.phys.BlockHitResult
+        // a left click recorded on a lever aims at that lever, as a right click on one does
+        if (route != null && leverAimTick == index) {
+            mc.hitResult = hit
+            aimAtRecordedLever(route.frames, index, log = false)
+            hit = mc.hitResult as? net.minecraft.world.phys.BlockHitResult
+        }
         val selected = hit?.takeIf { it.type == net.minecraft.world.phys.HitResult.Type.BLOCK }?.let { if (mineTargets) RecorderMineTargets.find(it.blockPos) else null }
         val exact = frame?.mineTarget
         val requested = if (exact != null) mineTargets && hit != null && exact.matches(hit.blockPos)
