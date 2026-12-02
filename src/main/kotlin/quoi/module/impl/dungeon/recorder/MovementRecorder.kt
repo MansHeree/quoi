@@ -167,6 +167,13 @@ abstract class MovementRecorder(
     private var noMoveUntil = -1
     // ...and no drift check until then either (the recording is still sliding there), nor on the click tick itself
     private var leverSettleUntil = -1
+    // where the recorded lever click hit the lever: held there you look at it from where you stand (you slide a little
+    // after letting go), the click goes with that look (leverFix on leverFixTick), and the camera eases back after it
+    private var leverPoint: Vec3? = null
+    private var leverHoldNanos = 0L
+    private var leverFix = NO_OFFSET
+    private var leverFixTick = -1
+    private var cameraFloor = -1.0
     private var leverLoadoutDone = false
     private val loadoutMarkers = mutableListOf<Int>()
     private val loadoutCommands = mutableListOf<String?>()
@@ -392,6 +399,7 @@ abstract class MovementRecorder(
             // (once past, a resync back over the lever later doesn't hold still or skip the check again)
             if (!settling) leverSettleUntil = -1
             if (index >= noMoveUntil) noMoveUntil = -1
+            if (leverFixTick >= 0 && index > leverFixTick + 5) leverFixTick = -1
             if (!settling && distance > driftLimit && resyncBudget > 0) {
                 // On a laggy server the same path can arrive a few ticks late (or early): continue from the recorded tick we are actually at.
                 BossReplayChecks.resync(route.frames, index, player.x, player.y, player.z, driftLimit)?.let { synced ->
@@ -420,7 +428,7 @@ abstract class MovementRecorder(
                 BossReplayChecks.findSlot((0..8).map { itemId(player.inventory.getItem(it)) }, frame.slot, frame.item)
                     ?.let { SwapManager.swapToSlot(it) }
             }
-            aimOffset(index.toDouble()).let { (dy, dp) -> player.rotate(frame.yaw + dy, (frame.pitch + dp).coerceIn(-90f, 90f)) }
+            tickAim(index).let { (dy, dp) -> player.rotate(frame.yaw + dy, (frame.pitch + dp).coerceIn(-90f, 90f)) }
             mc.hitResult = player.pick(player.blockInteractionRange(), 1f, false)
             // a lever flips on either click: a left click that lands on one waits for its phase as a right click does
             val useClick = frame.use && !useHeld
@@ -626,11 +634,16 @@ abstract class MovementRecorder(
         val route = playback ?: return null
         // (held at a lever: the click's look, on the lever)
         val base = leverHold ?: index
-        val tick = (base - 1 + (if (phaseWaiting || loadoutWaiting || knockbackWaiting) 1.0 else partialTick.toDouble()) + cameraOffset()).coerceAtLeast(0.0)
+        var tick = (base - 1 + (if (phaseWaiting || loadoutWaiting || knockbackWaiting) 1.0 else partialTick.toDouble()) + cameraOffset()).coerceAtLeast(0.0)
+        // (the click right after a lever wait keeps the wait's look instead of stepping back a tick)
+        if (cameraFloor >= 0) { if (tick < cameraFloor) tick = cameraFloor else cameraFloor = -1.0 }
         val sample = BossCameraTrack.sample(route.camera.orEmpty(), tick, smoothCamera)
             ?: route.frames.getOrNull((base-1).coerceAtLeast(0))?.let { BossCameraSample(tick,it.yaw,it.pitch) } ?: return null
         val entry = entryCamera
-        val (dy, dp) = aimOffset(tick)
+        val (vy, vp) = aimOffset(tick)
+        val (ly, lp) = leverCameraTurn(route, tick, partialTick)
+        val dy = vy + ly
+        val dp = vp + lp
         if (entry != null && tick < 3.0) {
             val u = (tick/3.0).toFloat().coerceIn(0f,1f)
             val blend = u*u*(3-2*u)
@@ -642,6 +655,48 @@ abstract class MovementRecorder(
 
     /** This play's look off the recorded aim at [tick] (yaw, pitch): none without Vary aim. */
     private fun aimOffset(tick: Double): FloatArray = aimVary?.takeIf { playback != null }?.at(tick) ?: NO_OFFSET
+
+    /** The look to add on tick [i]: Vary aim's, and on a lever clicked after a wait the turn onto that lever. */
+    private fun tickAim(i: Int): FloatArray {
+        val vary = aimOffset(i.toDouble())
+        return if (i != leverFixTick) vary else floatArrayOf(vary[0] + leverFix[0], vary[1] + leverFix[1])
+    }
+
+    /**
+     * The turn from the lever click's recorded look onto the lever as seen from [eye]: nothing where the recording stood,
+     * a little once you've slid on after letting go (the recorded look can then miss the lever).
+     */
+    private fun leverTurn(frames: List<BossFrame>, lever: Int, eye: Vec3): FloatArray {
+        val point = leverPoint ?: return NO_OFFSET
+        val look = lookAt(eye, point)
+        val f = frames[lever]
+        return floatArrayOf(net.minecraft.util.Mth.wrapDegrees(look[0] - f.yaw), look[1] - f.pitch)
+    }
+
+    /** The camera's turn onto the lever: eased in while held there, kept for the click, eased out over 4 ticks after it. */
+    private fun leverCameraTurn(route: BossRecording, tick: Double, partialTick: Float): FloatArray {
+        val lever = leverHold
+        val turn: FloatArray
+        val weight: Float
+        if (lever != null) {
+            turn = leverTurn(route.frames, lever, player.getEyePosition(partialTick))
+            weight = smoothStep((System.nanoTime() - leverHoldNanos) / 250_000_000.0)
+        } else {
+            if (leverFixTick < 0) return NO_OFFSET
+            turn = leverFix
+            weight = 1f - smoothStep((tick - leverFixTick) / 4.0)
+        }
+        return floatArrayOf(turn[0] * weight, turn[1] * weight)
+    }
+
+    private fun smoothStep(x: Double): Float = x.coerceIn(0.0, 1.0).let { (it * it * (3 - 2 * it)).toFloat() }
+
+    /** The (yaw, pitch) looking from [eye] at [point]. */
+    private fun lookAt(eye: Vec3, point: Vec3): FloatArray {
+        val d = point.subtract(eye)
+        return floatArrayOf(Math.toDegrees(kotlin.math.atan2(-d.x, d.z)).toFloat(),
+            Math.toDegrees(-kotlin.math.atan2(d.y, kotlin.math.sqrt(d.x * d.x + d.z * d.z))).toFloat())
+    }
 
     /** Ticks whose recorded look is on a listed mining block: mined through the crosshair, so the aim stays exact there. */
     private fun mineLookTicks(route: BossRecording): Set<Int> {
@@ -800,6 +855,7 @@ abstract class MovementRecorder(
         if (current == 0) return false
         var lever = -1
         var needed = 0
+        var target: BlockHitResult? = null
         for (i in maxOf(index, 1)..minOf(index + 12, frames.size - 1)) {
             if (i in plannedLevers) continue
             val hit = leverClickAt(frames, i) ?: continue
@@ -809,21 +865,24 @@ abstract class MovementRecorder(
                 continue
             }
             lever = i
+            target = hit
             break
         }
-        if (lever < 0) return false
+        if (lever < 0 || target == null) return false
         val rest = BossReplayChecks.restIndex(frames, lever)
         val stopAt = BossReplayChecks.plannedStopTick(frames, index, lever, frames[rest]) ?: lever
         if (stopAt > index) return false
-        startLeverHold(route, lever, rest, needed)
+        startLeverHold(route, lever, rest, needed, target)
         return holdForLever(route, lever)
     }
 
-    private fun startLeverHold(route: BossRecording, lever: Int, rest: Int, needed: Int) {
+    private fun startLeverHold(route: BossRecording, lever: Int, rest: Int, needed: Int, hit: BlockHitResult) {
         plannedLevers.add(lever)
         leverHold = lever
         leverRest = rest
         leverHoldNeeded = needed
+        leverPoint = hit.location
+        leverHoldNanos = System.nanoTime()
         phaseWaiting = true
         // the camera eases onto the click's look (on the lever) for the wait
         cameraLag = cameraOffset() + (index - lever)
@@ -870,10 +929,7 @@ abstract class MovementRecorder(
         val isLever = intended.type == net.minecraft.world.phys.HitResult.Type.BLOCK && level.getBlockState(intended.blockPos).block is net.minecraft.world.level.block.LeverBlock
         val actual = mc.hitResult as? BlockHitResult
         if (isLever && actual?.blockPos != intended.blockPos) {
-            val eye = player.eyePosition
-            val d = intended.location.subtract(eye)
-            val yaw = Math.toDegrees(kotlin.math.atan2(-d.x, d.z)).toFloat()
-            val pitch = Math.toDegrees(-kotlin.math.atan2(d.y, kotlin.math.sqrt(d.x * d.x + d.z * d.z))).toFloat()
+            val (yaw, pitch) = lookAt(player.eyePosition, intended.location)
             player.rotate(yaw, pitch)
             mc.hitResult = player.pick(player.blockInteractionRange(), 1f, false)
         }
@@ -894,9 +950,13 @@ abstract class MovementRecorder(
             mc.player?.input?.keyPresses = net.minecraft.world.entity.player.Input(false, false, false, false, false, false, false)
             return true
         }
-        // (the camera is on the click's look already)
+        // the click goes with the look the camera has: onto the lever from where you stand (and eases back after it)
+        leverFix = leverTurn(route.frames, lever, player.eyePosition)
+        leverFixTick = lever
+        cameraFloor = lever.toDouble()
         logger.info("[$name] lever-release tick=$index lever=$lever " +
-            "off=${"%.2f".format(BossReplayChecks.distance(route.frames[leverRest], player.x, player.y, player.z))}")
+            "off=${"%.2f".format(BossReplayChecks.distance(route.frames[leverRest], player.x, player.y, player.z))} " +
+            "turn=(${"%.1f".format(leverFix[0])}, ${"%.1f".format(leverFix[1])})")
         index = lever
         noMoveUntil = leverRest
         leverSettleUntil = maxOf(lever, leverRest - 1)
@@ -933,8 +993,8 @@ abstract class MovementRecorder(
             ?.let { level.getBlockState(it.blockPos).block is net.minecraft.world.level.block.LeverBlock } == true
         val current = Floor7.getPhase().ordinal
         val needed = hit?.let { BossReplayChecks.phaseAtY(it.blockPos.y) } ?: 0
-        if (!lever || current == 0 || current >= needed) return false
-        startLeverHold(route, index, BossReplayChecks.restIndex(route.frames, index), needed)
+        if (!lever || hit == null || current == 0 || current >= needed) return false
+        startLeverHold(route, index, BossReplayChecks.restIndex(route.frames, index), needed, hit)
         return holdForLever(route, index)
     }
 
@@ -1120,6 +1180,10 @@ abstract class MovementRecorder(
         leverAimTick = -1
         noMoveUntil = -1
         leverSettleUntil = -1
+        leverPoint = null
+        leverFix = NO_OFFSET
+        leverFixTick = -1
+        cameraFloor = -1.0
         loadoutMarkers.clear()
         loadoutCommands.clear()
         consumedLoadouts.clear()
@@ -1471,7 +1535,7 @@ abstract class MovementRecorder(
             return route != null
         }
         val frame = route?.frames?.getOrNull(index)
-        if (frame != null) aimOffset(index.toDouble()).let { (dy, dp) -> player.rotate(frame.yaw + dy, (frame.pitch + dp).coerceIn(-90f, 90f)) }
+        if (frame != null) tickAim(index).let { (dy, dp) -> player.rotate(frame.yaw + dy, (frame.pitch + dp).coerceIn(-90f, 90f)) }
         var hit = player.pick(player.blockInteractionRange(), 1f, false) as? net.minecraft.world.phys.BlockHitResult
         // a left click recorded on a lever aims at that lever, as a right click on one does
         if (route != null && leverAimTick == index) {
