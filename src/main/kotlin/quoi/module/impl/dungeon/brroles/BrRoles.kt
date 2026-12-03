@@ -95,6 +95,14 @@ object BrRoles : Module(
     private val opacity by slider(
         "Fill opacity", 0.03f, 0f, 1f, 0.01f, desc = "How solid the boxes' faces are. The next of yours to kill is filled in more."
     )
+    private val nextOnly by switch(
+        "Next box only", desc = "Shows only the next box to kill: your lowest number still alive (without roles, the room's lowest " +
+            "box number). The next number shows once it's done; with roles your stack shows once yours are all dead."
+    )
+    private val colourNext by switch(
+        "Colour next box", desc = "Draws the next box to kill, the lowest number still alive, in its own colour so you can see where to start."
+    )
+    private val nextColour by colourPicker("Next colour", Colour.MINECRAFT_AQUA, true, desc = "Colour of the next box to kill.").childOf(::colourNext)
     private val spawnMarkers by switch("Starred mobs spawn", desc = "Marks where each starred mob was first seen, flat on the floor.")
     private val spawnColour by colourPicker("Spawn colour", Colour.WHITE, true, desc = "Colour of the spawn marks.").childOf(::spawnMarkers)
     private val allRooms by switch("All rooms", desc = "Shows boxes in every room. Off, only in rooms the blood rush went through.")
@@ -251,9 +259,13 @@ object BrRoles : Module(
                 }
                 // Seen through walls; the faces faint enough to walk through without noticing, the next of yours filled in more.
                 val fill = if (next) minOf(1f, maxOf(opacity * 3, opacity + 0.15f)) else opacity
-                ctx.drawFilledBox(bb, colour.withAlpha(fill), depth = false)
-                ctx.drawWireFrameBox(bb, colour, 3f, depth = false)
-                ctx.drawText(Component.literal(label), top, scale = 1.5f, depth = false)
+                // (Colour next box: the next to kill, box and number, in the next colour)
+                val nextColoured = next && colourNext
+                val boxColour = if (nextColoured) nextColour else colour
+                ctx.drawFilledBox(bb, boxColour.withAlpha(fill), depth = false)
+                ctx.drawWireFrameBox(bb, boxColour, 3f, depth = false)
+                val text = if (nextColoured) Component.literal(label.replace(CONTROL_CODES, "")).withColor(nextColour.rgb) else Component.literal(label)
+                ctx.drawText(text, top, scale = 1.5f, depth = false)
             }
             if (spawnMarkers) for (mob in mobs) {
                 // (flat on the floor, lifted a hair so it doesn't flicker into the block)
@@ -691,6 +703,8 @@ object BrRoles : Module(
      * The boxes to draw. With roles, in a room the site has a plan for: yours green, numbered in kill order (the next one
      * filled in), your stack gold, others' not drawn, and the door runner sees none; boxes the plan leaves to nobody show
      * plain. Without roles, or with no plan for the door the rush came in by, every box purple with its number.
+     * Next box only: of the numbered boxes still alive only the next shows (your stack once yours are all dead); without
+     * roles the box numbers are the order then, and for Colour next box.
      */
     private fun drawn(): List<Drawn> {
         val out = ArrayList<Drawn>()
@@ -702,7 +716,9 @@ object BrRoles : Module(
             // (dropped off the rush to clear: roles are off for you there)
             val plan = if (!roles.active || roles.youDropped(late)) null else planOf(room)
             if (plan == null) {
-                list.mapTo(out) { Drawn(it, PURPLE, "§d${it.number}", false, it !in liveSet) }
+                // (no roles here: the lowest box number still alive is the next)
+                val next = if (nextOnly || colourNext) list.filter { it in liveSet }.minByOrNull { it.number } else null
+                for (b in list) if (!hidden(b, next, liveSet)) out += Drawn(b, PURPLE, "§d${b.number}", b === next, b !in liveSet)
                 continue
             }
             val role = roles.playing(late) ?: continue
@@ -710,12 +726,15 @@ object BrRoles : Module(
             val mine = looks.mapNotNull { (b, l) -> (l as? BrLook.Mine)?.let { b to it.order } }.sortedBy { it.second }
             // (the next to kill: your first box still alive)
             val next = mine.firstOrNull { it.first in liveSet }?.first
-            for ((b, order) in mine) out += Drawn(b, GREEN, "§a$order", b === next, b !in liveSet)
-            for ((b, l) in looks) if (l is BrLook.Stack) out += Drawn(b, GOLD, "§6stack", false, b !in liveSet)
+            for ((b, order) in mine) if (!hidden(b, next, liveSet)) out += Drawn(b, GREEN, "§a$order", b === next, b !in liveSet)
+            if (!nextOnly || next == null) for ((b, l) in looks) if (l is BrLook.Stack) out += Drawn(b, GOLD, "§6stack", false, b !in liveSet)
             for ((b, l) in looks) if (l == null) out += Drawn(b, PURPLE, "§d${b.number}", false, b !in liveSet)
         }
         return out
     }
+
+    /** Next box only: a numbered box still alive that isn't [next] waits its turn (done ones still show if recoloured). */
+    private fun hidden(box: BrBox, next: BrBox?, live: Set<BrBox>) = nextOnly && box in live && box !== next
 
     /**
      * The site's plan for a room: the one for the door the rush came in through and the number killing. A miniboss room's
