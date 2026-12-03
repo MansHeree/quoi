@@ -1,16 +1,32 @@
 package quoi.config
 
 import com.google.gson.*
+import net.fabricmc.loader.api.FabricLoader
 import quoi.QuoiMod.logger
 import quoi.QuoiMod.mc
+import quoi.api.autoroutes.AutoRoutesCommand
+import quoi.api.customtriggers.TriggerManager
 import quoi.api.events.GameEvent
 import quoi.api.events.core.EventListener
 import quoi.api.events.core.once
+import quoi.api.skyblock.dungeon.Dungeon
 import quoi.module.ModuleManager
+import quoi.module.impl.dungeon.autoclear.executor.ClearExecutor
+import quoi.module.impl.dungeon.autoclear.impl.AutoRoutes
+import quoi.module.impl.render.clickgui.ClickGui
 import quoi.module.settings.Saving
+import quoi.utils.ui.hud.HudManager
+import quoi.utils.ui.screens.UIScreen
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+
+internal val configProfiles by lazy {
+    val gameConfigDirectory = FabricLoader.getInstance().configDir.resolve("quoi!").toFile()
+    ConfigProfiles(gameConfigDirectory, configPath) { message, error ->
+        logger.warn(message, error)
+    }
+}
 
 /**
  * This class handles loading and saving Modules and their settings.
@@ -21,106 +37,194 @@ object Config : EventListener {
 
     private val gson = GsonBuilder().setPrettyPrinting().create()
     private var loaded = false
-
-    private val configFile = File(mc.gameDirectory, "config/quoi!/quoi-config.json").apply {
-        try {
-            parentFile?.mkdirs()
-            createNewFile()
-        } catch (e: Exception) {
-            println("Error initializing module config\n${e.message}")
-            logger.error("Error initializing module config", e)
-        }
-    }
+    private lateinit var defaults: Map<String, ModuleValues>
 
     init {
         once<GameEvent.Unload> { save() }
     }
 
-    private val backupFile get() = File(configFile.parentFile, "${configFile.name}.bak")
-
-    /** The saved modules, or null if [file] is missing, empty or unreadable (e.g. cut off by a crash mid-save). */
-    private fun readModules(file: File): JsonArray? = runCatching {
-        if (!file.isFile) return null
-        val text = file.bufferedReader().use { it.readText() }
-        if (text.isBlank()) return null
-        JsonParser.parseString(text).takeIf { it.isJsonArray }?.asJsonArray?.takeIf { it.size() > 0 }
-    }.getOrNull()
-
     fun load() {
         loaded = false
+        // a malformed config shouldn't crash the game
+        @Suppress("TooGenericExceptionCaught")
         try {
-            val main = readModules(configFile)
-            val modulesArray = main ?: readModules(backupFile)?.also {
-                logger.warn("quoi-config.json was empty or broken; restored settings from ${backupFile.name}")
+            if (!::defaults.isInitialized) defaults = decode(snapshot())
+            val file = configProfiles.active.moduleFile
+            val modules = readSavedModules(file) ?: readSavedModules(backupOf(file))?.also {
+                logger.warn("${file.name} was empty or broken; restored settings from ${backupOf(file).name}")
             }
-            if (modulesArray == null) {
-                // first launch, or both files unreadable: keep a copy of the broken one, then start from defaults
-                if (configFile.length() > 0L) {
-                    val broken = File(configFile.parentFile, "${configFile.name}.broken-${System.currentTimeMillis()}")
-                    runCatching { Files.copy(configFile.toPath(), broken.toPath()) }
-                    logger.error("quoi-config.json and its backup are unreadable; kept a copy as ${broken.name}")
-                }
-                loaded = true
-                return
+            if (modules == null && file.isFile && file.length() > 0L) {
+                // both unreadable: keep a copy of the broken one, then start from defaults
+                val broken = File(file.parentFile, "${file.name}.broken-${System.currentTimeMillis()}")
+                runCatching { Files.copy(file.toPath(), broken.toPath()) }
+                logger.error("${file.name} and its backup are unreadable; kept a copy as ${broken.name}")
             }
-            run {
-                for (modules in modulesArray) {
-                    val moduleObj = modules?.asJsonObject ?: continue
-                    val module = ModuleManager.getModuleByName(moduleObj.get("name").asString) ?: continue
-                    if (moduleObj.get("enabled").asBoolean != module.enabled) module.toggle()
-                    val settingsElement = moduleObj.get("settings") ?: continue
-
-                    when {
-                        settingsElement.isJsonArray -> {
-                            for (j in settingsElement.asJsonArray) {
-                                val settingObj = j?.asJsonObject?.entrySet() ?: continue
-                                val setting = module.getSettingByName(settingObj.firstOrNull()?.key) ?: continue
-                                if (setting is Saving) setting.read(settingObj.first().value)
-                            }
-                        }
-
-                        settingsElement.isJsonObject -> {
-                            val settingObj = module.upgradeSettings(settingsElement.asJsonObject).entrySet()
-                            for ((key, value) in settingObj) {
-                                val setting = module.getSettingByName(key) ?: continue
-                                if (setting is Saving) setting.read(value)
-                            }
-                        }
-                    }
-                }
-                loaded = true
-            }
+            applyModules(modules.orEmpty())
+            loaded = true
         } catch (e: Exception) {
-            println("Error loading config.\n${e.message}")
-            logger.error("Error initializing module config", e)
+            logger.error("Error loading module config", e)
         }
     }
 
     fun save() {
         if (!loaded) return
+        // report any save failure instead of crashing the game
+        @Suppress("TooGenericExceptionCaught")
         try {
-            // reason doing this is better is that
-            // using like a custom serializer leaves 'null' in settings that don't save
-            // code looks hideous tho, but it fully works
-            val jsonArray = JsonArray().apply {
-                for (module in ModuleManager.modules) {
-                    add(JsonObject().apply {
-                        add("name", JsonPrimitive(module.name))
-                        add("enabled", JsonPrimitive(module.enabled))
-                        add("settings", JsonObject().apply {
-                            for (setting in module.settings) {
-                                if (setting is Saving) add(setting.jsonName, setting.write())
-                            }
-                        })
-                    })
-                }
-            }
+            val file = configProfiles.active.moduleFile
             // the previous good config is kept as a backup
-            if (readModules(configFile) != null) Files.copy(configFile.toPath(), backupFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            writeConfigAtomically(configFile) { gson.toJson(jsonArray, it) }
+            if (readSavedModules(file) != null) {
+                Files.copy(file.toPath(), backupOf(file).toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+            writeTo(file, snapshot())
         } catch (e: Exception) {
             println("Error saving config.\n${e.message}")
             logger.error("Error saving config.", e)
         }
+    }
+
+    internal fun createProfile(name: String): String {
+        check(loaded) { "Module settings could not be loaded. Fix the config before creating a copy." }
+        val created = configProfiles.create(name.removeSuffix(".json")) { writeTo(it, snapshot()) }
+        // remove an unused copy if activation fails
+        @Suppress("TooGenericExceptionCaught")
+        try {
+            return switchTo(created)
+        } catch (error: Exception) {
+            if (configProfiles.active.name != created) {
+                runCatching { configProfiles.delete(configProfiles.get(created)) }
+                    .onFailure { error.addSuppressed(it) }
+            }
+            throw error
+        }
+    }
+
+    internal fun deleteProfile(name: String): String {
+        val config = configProfiles.get(name.removeSuffix(".json"))
+        if (config == configProfiles.active && config.name != ConfigProfiles.DEFAULT) switchTo(ConfigProfiles.DEFAULT)
+        configProfiles.delete(config)
+        return config.name
+    }
+
+    internal fun switchTo(name: String): String {
+        val target = configProfiles.get(name)
+        if (target == configProfiles.active) return target.name
+
+        val next = readModules(target.moduleFile)
+        if (mc.gui.screen() is UIScreen) mc.gui.setScreen(null)
+        val changes = configProfiles.prepareReloads(target)
+        val previous = snapshot()
+        val previouslyLoaded = loaded
+        if (previouslyLoaded) writeTo(configProfiles.active.moduleFile, previous)
+
+        val applied = mutableListOf<ConfigChange>()
+        loaded = false
+        // restore the previous config if applying or saving the selection fails
+        @Suppress("TooGenericExceptionCaught")
+        try {
+            for (change in changes) {
+                applied += change
+                change.apply()
+            }
+            applyModules(next, defaults)
+            refreshRoutes()
+            configProfiles.select(target)
+            loaded = true
+        } catch (error: Exception) {
+            runCatching {
+                applied.asReversed().forEach { it.rollback() }
+                applyModules(decode(previous))
+                refreshRoutes()
+                loaded = previouslyLoaded
+            }.onFailure { error.addSuppressed(it) }
+            throw error
+        }
+        TriggerManager.reset()
+        ClickGui.resetLayout()
+        HudManager.reloadLayout()
+        return target.name
+    }
+
+    private fun refreshRoutes() {
+        if (ClearExecutor.routing) ClearExecutor.cancel()
+        AutoRoutesCommand.stopEditing()
+        AutoRoutes.editMode = false
+        AutoRoutes.currentChain = null
+        AutoRoutes.updateCache(Dungeon.currentRoom.takeIf { AutoRoutes.enabled })
+    }
+
+    private fun backupOf(file: File) = File(file.parentFile, "${file.name}.bak")
+
+    /** [file]'s saved modules, or null if it is missing, empty or unreadable (e.g. cut off by a crash mid-save). */
+    private fun readSavedModules(file: File): Map<String, ModuleValues>? =
+        runCatching { readModules(file) }.getOrNull()?.takeIf { it.isNotEmpty() }
+
+    private fun readModules(file: File): Map<String, ModuleValues> {
+        if (!file.exists() || (file.length() == 0L && file.isFile)) return emptyMap()
+        val json = file.bufferedReader().use { JsonParser.parseReader(it) }
+        require(json is JsonArray) { "Invalid module config in ${file.name}." }
+        return decode(json)
+    }
+
+    private fun decode(json: JsonArray): Map<String, ModuleValues> = buildMap {
+        for (entry in json) {
+            val module = entry as? JsonObject ?: continue
+            val name = (module.get("name") as? JsonPrimitive)?.takeIf { it.isString }?.asString ?: continue
+            val enabled = (module.get("enabled") as? JsonPrimitive)?.asString?.lowercase()?.toBooleanStrictOrNull()
+            val settings = when (val values = module["settings"]) {
+                is JsonObject -> values.asMap()
+                is JsonArray -> values.mapNotNull { (it as? JsonObject)?.entrySet()?.firstOrNull() }
+                    .associate { it.key to it.value }
+                else -> emptyMap()
+            }
+            // settings saved under older names are turned into today's before they're read
+            val upgraded = ModuleManager.getModuleByName(name)?.let { owner ->
+                owner.upgradeSettings(JsonObject().apply { settings.forEach { (key, value) -> add(key, value) } }).asMap()
+            } ?: settings
+            put(name.lowercase(), ModuleValues(enabled, upgraded.mapKeys { (key, _) -> key.lowercase() }))
+        }
+    }
+
+    private fun applyModules(values: Map<String, ModuleValues>, fallback: Map<String, ModuleValues> = emptyMap()) {
+        for (module in ModuleManager.modules) {
+            val name = module.name.lowercase()
+            // apply defaults first so partial settings don't carry over from the previous config
+            for (settings in listOfNotNull(fallback[name]?.settings, values[name]?.settings)) {
+                for ((key, value) in settings) {
+                    (module.getSettingByName(key) as? Saving)?.read(value)
+                }
+            }
+        }
+        for (module in ModuleManager.modules) {
+            val name = module.name.lowercase()
+            val enabled = values[name]?.enabled ?: fallback[name]?.enabled ?: continue
+            if (enabled != module.enabled) module.toggle()
+        }
+    }
+
+    private data class ModuleValues(val enabled: Boolean?, val settings: Map<String, JsonElement>)
+
+    private fun snapshot() = JsonArray().apply {
+        for (module in ModuleManager.modules) {
+            add(
+                JsonObject().apply {
+                    addProperty("name", module.name)
+                    addProperty("enabled", module.enabled)
+                    add(
+                        "settings",
+                        JsonObject().apply {
+                            for (setting in module.settings) {
+                                if (setting is Saving) add(setting.jsonName, setting.write())
+                            }
+                        }
+                    )
+                }
+            )
+        }
+    }
+
+    private fun writeTo(file: File, data: JsonArray) {
+        file.parentFile?.mkdirs()
+        writeConfigAtomically(file) { gson.toJson(data, it) }
     }
 }

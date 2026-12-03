@@ -15,7 +15,12 @@ import java.nio.file.Files
  * Loads and saves grouped [TriggerRule]s.
  * Unsupported entries are preserved as JSON when saving valid rules.
  */
-class TriggerStore(private val file: File, private val gson: Gson, private val warn: (String, Exception?) -> Unit) {
+class TriggerStore(
+    private val file: File,
+    private val gson: Gson,
+    private val strict: Boolean = false,
+    private val warn: (String, Exception?) -> Unit
+) {
     private val groups = linkedMapOf<String, MutableList<TriggerRule>>()
     private val unsupported = linkedMapOf<String, MutableList<JsonElement>>()
     var saveError: String? = null
@@ -39,6 +44,8 @@ class TriggerStore(private val file: File, private val gson: Gson, private val w
         groups.clear()
         unsupported.clear()
         if (!file.exists()) return
+        // a malformed trigger file gets backed up instead of crashing the game
+        @Suppress("TooGenericExceptionCaught")
         try {
             val root = file.reader().use { JsonParser.parseReader(it).asJsonObject }
             val ids = mutableSetOf<String>()
@@ -46,6 +53,8 @@ class TriggerStore(private val file: File, private val gson: Gson, private val w
                 require(entries.isJsonArray) { "Group '$group' is not a list." }
                 val loaded = groups.getOrPut(group) { mutableListOf() }
                 entries.asJsonArray.forEach { entry ->
+                    // any invalid trigger is preserved and skipped
+                    @Suppress("TooGenericExceptionCaught")
                     try {
                         val json = entry.asJsonObject
                         require(json["name"]?.isJsonPrimitive == true && json["id"]?.isJsonPrimitive == true)
@@ -70,6 +79,7 @@ class TriggerStore(private val file: File, private val gson: Gson, private val w
                 }
             }
         } catch (error: Exception) {
+            if (strict) throw error
             // Preserve the original before any future save can replace malformed JSON.
             val backup = File(file.parentFile, "${file.name}.invalid-${System.currentTimeMillis()}")
             Files.copy(file.toPath(), backup.toPath())
@@ -80,6 +90,8 @@ class TriggerStore(private val file: File, private val gson: Gson, private val w
     }
 
     private fun save() {
+        // report any save failure instead of crashing the game
+        @Suppress("TooGenericExceptionCaught")
         try {
             unsupported.keys.retainAll(groups.keys)
             val root = JsonObject()

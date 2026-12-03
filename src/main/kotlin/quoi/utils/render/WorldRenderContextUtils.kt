@@ -5,6 +5,10 @@ import kotlin.math.max
 import kotlin.math.pow
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.gui.Font
+//? if <26.3 {
+import net.minecraft.client.renderer.feature.TextFeatureRenderer
+import org.joml.Matrix4f
+//?}
 import net.minecraft.network.chat.Component
 import net.minecraft.util.LightCoordsUtil
 import net.minecraft.world.phys.AABB
@@ -43,50 +47,20 @@ private fun lineGeometry(cameraPos: Vec3): LineGeometry {
     )
 }
 
-private fun boxEdges(box: AABB): List<Pair<Vec3, Vec3>> {
-    val minX = box.minX
-    val minY = box.minY
-    val minZ = box.minZ
-    val maxX = box.maxX
-    val maxY = box.maxY
-    val maxZ = box.maxZ
-
-    val x0y0z0 = Vec3(minX, minY, minZ)
-    val x0y0z1 = Vec3(minX, minY, maxZ)
-    val x0y1z0 = Vec3(minX, maxY, minZ)
-    val x0y1z1 = Vec3(minX, maxY, maxZ)
-    val x1y0z0 = Vec3(maxX, minY, minZ)
-    val x1y0z1 = Vec3(maxX, minY, maxZ)
-    val x1y1z0 = Vec3(maxX, maxY, minZ)
-    val x1y1z1 = Vec3(maxX, maxY, maxZ)
-
-    return listOf(
-        x0y0z0 to x1y0z0,
-        x0y0z1 to x1y0z1,
-        x0y1z0 to x1y1z0,
-        x0y1z1 to x1y1z1,
-        x0y0z0 to x0y1z0,
-        x1y0z0 to x1y1z0,
-        x0y0z1 to x0y1z1,
-        x1y0z1 to x1y1z1,
-        x0y0z0 to x0y0z1,
-        x1y0z0 to x1y0z1,
-        x0y1z0 to x0y1z1,
-        x1y1z0 to x1y1z1
-    )
-}
-
 private fun legacyDistanceScaledThickness(cameraPos: Vec3, reference: Vec3, thickness: Float): Float {
     val distanceSqr = max(cameraPos.distanceToSqr(reference), 1.0)
     return (thickness / distanceSqr.pow(0.15)).toFloat()
 }
 
-private fun addFilledBox(
+private fun addBox(
     buffer: VertexConsumer,
     pose: com.mojang.blaze3d.vertex.PoseStack.Pose,
     box: AABB,
     cameraPos: Vec3,
-    colour: Colour
+    fill: Colour?,
+    outline: Colour?,
+    lines: LineGeometry?,
+    thickness: Float
 ) {
     val minX = box.minX - cameraPos.x
     val minY = box.minY - cameraPos.y
@@ -104,12 +78,34 @@ private fun addFilledBox(
     val x1y1z0 = Vec3(maxX, maxY, minZ)
     val x1y1z1 = Vec3(maxX, maxY, maxZ)
 
-    buffer.addQuad(pose, x0y0z0, x0y1z0, x1y1z0, x1y0z0, colour)
-    buffer.addQuad(pose, x1y0z1, x1y1z1, x0y1z1, x0y0z1, colour)
-    buffer.addQuad(pose, x0y0z1, x0y1z1, x0y1z0, x0y0z0, colour)
-    buffer.addQuad(pose, x1y0z0, x1y1z0, x1y1z1, x1y0z1, colour)
-    buffer.addQuad(pose, x0y1z0, x0y1z1, x1y1z1, x1y1z0, colour)
-    buffer.addQuad(pose, x0y0z1, x0y0z0, x1y0z0, x1y0z1, colour)
+    if (fill != null) {
+        buffer.addQuad(pose, x0y0z0, x0y1z0, x1y1z0, x1y0z0, fill)
+        buffer.addQuad(pose, x1y0z1, x1y1z1, x0y1z1, x0y0z1, fill)
+        buffer.addQuad(pose, x0y0z1, x0y1z1, x0y1z0, x0y0z0, fill)
+        buffer.addQuad(pose, x1y0z0, x1y1z0, x1y1z1, x1y0z1, fill)
+        buffer.addQuad(pose, x0y1z0, x0y1z1, x1y1z1, x1y1z0, fill)
+        buffer.addQuad(pose, x0y0z1, x0y0z0, x1y0z0, x1y0z1, fill)
+    }
+
+    if (outline != null && lines != null) {
+        val width = legacyDistanceScaledThickness(cameraPos, box.center, thickness)
+        fun edge(start: Vec3, end: Vec3) {
+            lines.addSegment(buffer, pose, start, end, outline, width, cameraRelative = true)
+        }
+
+        edge(x0y0z0, x1y0z0)
+        edge(x0y0z1, x1y0z1)
+        edge(x0y1z0, x1y1z0)
+        edge(x0y1z1, x1y1z1)
+        edge(x0y0z0, x0y1z0)
+        edge(x1y0z0, x1y1z0)
+        edge(x0y0z1, x0y1z1)
+        edge(x1y0z1, x1y1z1)
+        edge(x0y0z0, x0y0z1)
+        edge(x1y0z0, x1y0z1)
+        edge(x0y1z0, x0y1z1)
+        edge(x1y1z0, x1y1z1)
+    }
 }
 
 fun LevelRenderContext.drawLine(
@@ -138,26 +134,11 @@ fun LevelRenderContext.drawTracer(to: Vec3, colour: Colour, thickness: Float = 6
 }
 
 fun LevelRenderContext.drawWireFrameBox(aabb: AABB, colour: Colour, thickness: Float = 6f, depth: Boolean = false) {
-    val matrix = poseStack()
-    val cameraPos = camera().position()
-    val legacyThickness = legacyDistanceScaledThickness(cameraPos, aabb.center, thickness)
-
-    val lines = lineGeometry(cameraPos)
-    val renderColour = Colour.RGB(colour.rgb)
-    submitNodeCollector().submitOverlayGeometry(matrix, depth) { pose, buffer ->
-        boxEdges(aabb).forEach { (start, end) ->
-            lines.addSegment(buffer, pose, start, end, renderColour, legacyThickness)
-        }
-    }
+    drawStyledBox("Box", aabb, colour, thickness = thickness, depth = depth)
 }
 
 fun LevelRenderContext.drawFilledBox(box: AABB, colour: Colour, depth: Boolean = false) {
-    val matrix = poseStack()
-    val cameraPos = camera().position()
-    val renderColour = Colour.RGB(colour.rgb)
-    submitNodeCollector().submitOverlayGeometry(matrix, depth) { pose, buffer ->
-        addFilledBox(buffer, pose, box, cameraPos, renderColour)
-    }
+    drawStyledBox("Filled", box, colour, depth = depth)
 }
 
 private const val SPHERE_RINGS = 24
@@ -191,14 +172,46 @@ fun LevelRenderContext.drawStyledBox(
     thickness: Float = 2.0f,
     depth: Boolean = false
 ) {
-    when (style) {
-        "Box" -> drawWireFrameBox(box, colour, thickness, depth)
-        "Filled box" -> {
-            drawFilledBox(box, fillColour, depth)
-            drawWireFrameBox(box, colour, thickness, depth)
-        }
+    submitBoxes(style, colour, fillColour, thickness, depth, 1) { box }
+}
 
-        "Filled" -> drawFilledBox(box, fillColour, depth)
+internal fun <T> LevelRenderContext.drawStyledBoxes(
+    style: String,
+    boxes: Collection<T>,
+    colour: Colour,
+    fillColour: Colour,
+    thickness: Float,
+    depth: Boolean,
+    boxFor: (T) -> AABB
+) {
+    if (boxes.isEmpty()) return
+    val snapshot = boxes.map(boxFor)
+    submitBoxes(style, colour, fillColour, thickness, depth, snapshot.size) { snapshot[it] }
+}
+
+private inline fun LevelRenderContext.submitBoxes(
+    style: String,
+    colour: Colour,
+    fillColour: Colour,
+    thickness: Float,
+    depth: Boolean,
+    count: Int,
+    crossinline boxAt: (Int) -> AABB
+) {
+    val outlined = when (style) {
+        "Box", "Filled box" -> true
+        "Filled" -> false
+        else -> return
+    }
+    val matrix = poseStack()
+    val cameraPos = camera().position()
+    val fill = if (style != "Box") Colour.RGB(fillColour.rgb) else null
+    val lines = if (outlined) lineGeometry(cameraPos) else null
+    val outline = if (outlined) Colour.RGB(colour.rgb) else null
+    submitNodeCollector().submitOverlayGeometry(matrix, depth) { pose, buffer ->
+        for (i in 0 until count) {
+            addBox(buffer, pose, boxAt(i), cameraPos, fill, outline, lines, thickness)
+        }
     }
 }
 
@@ -208,7 +221,8 @@ fun LevelRenderContext.drawText(
     colour: Colour = Colour.TRANSPARENT,
     shadow: Boolean = true,
     scale: Float = 0.5f,
-    depth: Boolean = false
+    depth: Boolean = false,
+    centerOn: Component = text
 ) {
     val stack = poseStack()
 
@@ -219,13 +233,28 @@ fun LevelRenderContext.drawText(
         matrix.translate(pos.add(cameraPos).toVector3f()).rotate(camera().rotation()).scale(this, -this, this)
     }
 
+    val x = -mc.font.width(centerOn) / 2f
+    val displayMode = if (depth) Font.DisplayMode.NORMAL else Font.DisplayMode.SEE_THROUGH
+    //? if <26.3 {
+    if (!depth) {
+        // Translucent terrain would otherwise blend over see-through text
+        submitNodeCollector().submitAlwaysOnTop(
+            TextFeatureRenderer.Submit(
+                Matrix4f(matrix), x, 0f, text.visualOrderText, shadow, displayMode,
+                LightCoordsUtil.FULL_BRIGHT, -1, colour.rgb, 0
+            )
+        )
+        stack.popPose()
+        return
+    }
+    //?}
     submitNodeCollector().submitText(
         stack,
-        -mc.font.width(text) / 2f,
+        x,
         0f,
         text.visualOrderText,
         shadow,
-        if (depth) Font.DisplayMode.NORMAL else Font.DisplayMode.SEE_THROUGH,
+        displayMode,
         LightCoordsUtil.FULL_BRIGHT,
         -1,
         colour.rgb,

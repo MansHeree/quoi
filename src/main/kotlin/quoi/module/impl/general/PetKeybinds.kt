@@ -107,6 +107,7 @@ object PetKeybinds : Module(
 
         petCommand.sub("addfromuuidname") { source: String, uuid: String, name: GreedyString ->
             if (uuid in petMap) return@sub modMessage("§cThis pet is already in the list!")
+            if (petMap.size >= petKeys.size) return@sub modMessage("§cThe pet list is full. Remove a pet before adding another.")
 
             petMap[uuid] = name.string
             Config.save()
@@ -128,9 +129,8 @@ object PetKeybinds : Module(
         }
 
         petCommand.sub("remove") { uuidName: GreedyString ->
-            val (uuid, name) = uuidName.string.split(" ", limit = 2)
-            if (uuid !in petMap) return@sub modMessage("This pet is not in the list!")
-            petMap.remove(uuid)
+            val uuid = uuidName.string.substringBefore(' ')
+            val name = petMap.remove(uuid) ?: return@sub modMessage("This pet is not in the list!")
             modMessage("&aRemoved &r$name&a from the pet list!")
             Config.save()
         }.description("Removes the pet from the pet list.")

@@ -1,7 +1,6 @@
 package quoi.utils.ui.hud
 
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
-import quoi.QuoiMod.logger
 import quoi.QuoiMod.mc
 import quoi.api.abobaui.constraints.Constraint
 import quoi.api.abobaui.constraints.Positions
@@ -34,6 +33,7 @@ import quoi.module.settings.impl.ColourPickerComponent
 import quoi.utils.Scheduler.scheduleTask
 import quoi.utils.StringUtils.toFixed
 import quoi.utils.ThemeManager.theme
+import quoi.utils.inGame
 import quoi.utils.ui.popupX
 import quoi.utils.ui.popupY
 import quoi.utils.ui.rendering.UIRenderer
@@ -69,7 +69,7 @@ object HudManager : EventListener {
                         element.add()
                         val scope = Hud.Scope(element, preview = false)
                         hud.scope = scope
-                        hud.builder(scope)
+                        hud.build(scope)
                     }
                 }, cancelling = false).apply { open() }
             }
@@ -95,22 +95,19 @@ object HudManager : EventListener {
         }
 
         overlay?.close()
+        overlay = null
+        // huds can access the player while building, WorldEvent.Load.Start reinits once in game
+        if (!inGame) return
+
         overlay = UIOverlay(aloba {
             huds.forEach { hud ->
                 if (hud.inContainer) return@forEach
-                // (one HUD failing to build must not stop the ones after it)
-                runCatching {
-                    val element = hud.Element()
-                    hud.element = element
-                    element.add()
-                    val scope = Hud.Scope(element, preview = false)
-                    hud.scope = scope
-                    hud.builder(scope)
-                }.onFailure {
-                    // (at game start there's no player yet and HUDs that read it can't build; joining a world builds them all again)
-                    if (mc.player == null) logger.debug("[HudManager] the {} HUD waits for a world: {}", hud.name, it.message)
-                    else logger.error("[HudManager] couldn't build the {} HUD", hud.name, it)
-                }
+                val element = hud.Element()
+                hud.element = element
+                element.add()
+                val scope = Hud.Scope(element, preview = false)
+                hud.scope = scope
+                hud.build(scope)
             }
         }).apply { open() }
     }
@@ -127,6 +124,12 @@ object HudManager : EventListener {
                 if (generation == reinitGeneration) init()
             }
         }
+    }
+
+    internal fun reloadLayout() {
+        container?.close()
+        container = null
+        reinit()
     }
 
     var hudSettings: Popup? = null
@@ -164,7 +167,7 @@ object HudManager : EventListener {
             element.add()
 
             Hud.Scope(element, preview = true).apply {
-                hud.builder(this)
+                hud.build(this)
 
                 var dragging = false
                 var clickedX = 0f

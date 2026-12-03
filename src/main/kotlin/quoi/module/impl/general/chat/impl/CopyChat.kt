@@ -15,6 +15,7 @@ import quoi.utils.ChatUtils
 import quoi.utils.ChatUtils.getMessageLineIdx
 import quoi.utils.ChatUtils.toChatLineMX
 import quoi.utils.ChatUtils.toChatLineMY
+import quoi.utils.StringUtils.formattedString
 import quoi.utils.StringUtils.noControlCodes
 
 object CopyChat : ToggleableGroup(
@@ -41,7 +42,6 @@ object CopyChat : ToggleableGroup(
             val isCopyBtn = button == copyKey.key + 100 && copyKey.isModifierDown()
             val isCodeBtn = button == copyCodesKey.key + 100 && copyCodesKey.isModifierDown()
             if (!isCopyBtn && !isCodeBtn) return@on
-            cancel()
 
             val dx = mc.gui.hud.chat.toChatLineMX(mx)
             val dy = mc.gui.hud.chat.toChatLineMY(my)
@@ -51,8 +51,9 @@ object CopyChat : ToggleableGroup(
                     .plus(10)
             ) return@on
 
-            val fullText = mc.gui.hud.chat.getFullText(idx)?.string ?: return@on
-            val finalText = if (isCodeBtn) fullText else fullText.noControlCodes
+            val fullText = mc.gui.hud.chat.getFullText(idx) ?: return@on
+            val finalText = if (isCodeBtn) fullText.formattedString else fullText.string.noControlCodes
+            cancel()
             mc.keyboardHandler.clipboard = finalText
             ChatUtils.modMessage(
                 "&aCopied message to clipboard",

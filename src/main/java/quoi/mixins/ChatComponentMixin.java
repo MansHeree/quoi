@@ -15,8 +15,10 @@ import net.minecraft.client.multiplayer.chat.GuiMessageSource;
 import net.minecraft.client.multiplayer.chat.GuiMessageTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MessageSignature;
+import net.minecraft.util.ArrayListDeque;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -26,6 +28,7 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import quoi.api.events.ChatEvent;
 import quoi.mixininterfaces.IChatComponent;
 import quoi.mixininterfaces.IGuiMessage;
@@ -40,9 +43,11 @@ import quoi.module.impl.general.chat.impl.KeepChatHistory;
 public abstract class ChatComponentMixin implements IChatComponent {
     @Shadow
     @Final
+    @Mutable
     private List<GuiMessage.Line> trimmedMessages;
     @Shadow
     @Final
+    @Mutable
     private List<GuiMessage> allMessages;
 
     @Shadow
@@ -50,6 +55,18 @@ public abstract class ChatComponentMixin implements IChatComponent {
 
     @Unique
     private int nextId;
+
+    // ArrayList shifts the whole history on every addFirst, which gets slow with an unlimited history.
+    @Inject(method = "<init>", at = @At("TAIL"))
+    private void useDequeHistory(CallbackInfo ci) {
+        ArrayListDeque<GuiMessage> messages = new ArrayListDeque<>();
+        messages.addAll(allMessages);
+        allMessages = messages;
+
+        ArrayListDeque<GuiMessage.Line> lines = new ArrayListDeque<>();
+        lines.addAll(trimmedMessages);
+        trimmedMessages = lines;
+    }
 
     @Override
     public void quoi$add(Component message, int id) {
@@ -195,6 +212,20 @@ public abstract class ChatComponentMixin implements IChatComponent {
     private void keepChatHistory(boolean clearRecentChat, CallbackInfo ci) {
         if (clearRecentChat && KeepChatHistory.keepChat()) {
             ci.cancel();
+        } else {
+            stopChatSearch();
+        }
+    }
+
+    @Inject(method = "storeState", at = @At("HEAD"))
+    private void onStoreState(CallbackInfoReturnable<?> cir) {
+        stopChatSearch();
+    }
+
+    @Unique
+    private void stopChatSearch() {
+        if (Minecraft.getInstance().gui.screen() instanceof ISearchMode searchScreen) {
+            searchScreen.quoi$stopSearch();
         }
     }
 }

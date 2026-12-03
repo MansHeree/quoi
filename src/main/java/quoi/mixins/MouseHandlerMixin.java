@@ -40,6 +40,7 @@ public class MouseHandlerMixin {
         if (ChatPeek.scrollsChat()) {
             ChatPeek.scroll((int) vertical);
             ci.cancel();
+            return;
         }
 
         if (new MouseEvent.Scroll(horizontal, vertical).post()) ci.cancel();

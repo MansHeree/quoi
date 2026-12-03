@@ -24,13 +24,19 @@ object QuoiMod : ClientModInitializer, EventListener {
     val logger: Logger = LogManager.getLogger("quoi")
 
     override fun onInitializeClient() {
-        ModuleManager.initialise()
-        AnnotationLoader.load()
+        ModuleManager.initialise(discoveryEntries("modules"))
+        AnnotationLoader.load(discoveryEntries("initializers"))
 
         once<GameEvent.Load> {
             HudManager.init()
         }
         QuoiCommand.init()
         Config.load()
+    }
+
+    private fun discoveryEntries(name: String): List<String> {
+        val path = "/META-INF/quoi/$name"
+        return checkNotNull(javaClass.getResourceAsStream(path)) { "Missing discovery index: $path" }
+            .bufferedReader().use { it.readLines() }
     }
 }

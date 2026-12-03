@@ -31,6 +31,22 @@
       "datasourceTemplate": "npm",
       "depNameTemplate": "renovate",
       "versioningTemplate": "npm"
+    },
+    {
+      "description": "Lint tools pinned to a GitHub release tag and the SHA-256 of a release file",
+      "customType": "regex",
+      "managerFilePatterns": ["/^scripts/lint-tools\\.sh$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>github-release-attachments) depName=(?<depName>\\S+)\\r?\\n[a-z_]+_version=\"(?<currentValue>[^\"]+)\"\\r?\\n[a-z_]+_sha256=\"(?<currentDigest>[a-f0-9]{64})\""
+      ]
+    },
+    {
+      "description": "editorconfig-checker refuses to run when this version differs from the installed one",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.editorconfig-checker\\.json$/"],
+      "matchStrings": ["\"Version\": \"(?<currentValue>v[^\"]+)\""],
+      "datasourceTemplate": "github-release-attachments",
+      "depNameTemplate": "editorconfig-checker/editorconfig-checker"
     }
   ],
   "packageRules": [
@@ -47,7 +63,7 @@
       "enabled": false
     },
     {
-      "description": "Group routine workflow updates across GitHub and Forgejo",
+      "description": "Group routine GitHub Actions updates",
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["minor", "patch", "pin", "pinDigest", "digest"],
       "groupName": "CI actions"
@@ -120,20 +136,6 @@
       "matchPackageNames": ["com.terraformersmc:modmenu"],
       "matchFileNames": ["versions/26.4/gradle.properties"],
       "allowedVersions": "/^22\\./"
-    },
-    {
-      "description": "Preserve Forgejo runner compatibility",
-      "matchManagers": ["github-actions"],
-      "matchFileNames": [".forgejo/workflows/**"],
-      "matchPackageNames": ["actions/setup-java"],
-      "allowedVersions": "/^v?5\\./"
-    },
-    {
-      "description": "Forgejo artifact uploads require the v4 protocol",
-      "matchManagers": ["github-actions"],
-      "matchFileNames": [".forgejo/workflows/**"],
-      "matchPackageNames": ["forgejo/upload-artifact"],
-      "allowedVersions": "/^v?4(?:\\.|$)/"
     },
     {
       "description": "The Renovate validator currently requires Node 24",
