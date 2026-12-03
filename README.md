@@ -13,6 +13,7 @@ Download the JAR for your Minecraft version from [Releases](https://github.com/j
 - `/quoi` - Opens the Click GUI.
 - `/quoi help` - Lists the available `/quoi` subcommands.
 - `/quoi hud` - Opens the HUD editor.
+- `/quoi config <list|create|load|delete> [name]` - Manages global configs in game. `create` copies and activates the current config. Deleting the active config loads `default`.
 - `/quoi fps` - Prints current FPS.
 - `/quoi ping` - Prints current and average ping.
 - `/quoi tps` - Prints current and average TPS.
@@ -57,7 +58,7 @@ Download the JAR for your Minecraft version from [Releases](https://github.com/j
 - **Dungeon Abilities**
   - Uses class ultimate abilities at specific boss dialogue and enrage messages.
 - **Dungeon Breaker**
-  - Tracks charges and mines saved blocks automatically or with a triggerbot, with optional zero ping.
+  - Tracks charges and mines saved blocks automatically or with a triggerbot, with immediate client-side block prediction.
 - **Dungeon ESP**
   - Highlights teammates, starred mobs, and Wither bosses.
 - **Dungeon Map** (Beta)
@@ -279,6 +280,8 @@ Download the JAR for your Minecraft version from [Releases](https://github.com/j
 
 - **Ability Alert**
   - Alerts when your mining ability is ready.
+- **Auto Excavator**
+  - Loads Suspicious Scrap and a chisel, then digs automatically in the Fossil Excavator.
 - **Commission Display**
   - Shows commissions in a HUD with completion titles and highlights.
 - **Crystal Hollows Map**

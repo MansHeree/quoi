@@ -95,7 +95,7 @@ object ClickGui : Module(
         }
 
         for (category in Category.entries) {
-            val data = Data.categoryData[category] ?: throw Exception("no good")
+            val data = Data.categoryData[category] ?: error("no good")
 
             column(at(x = data.x.px, y = data.y.px)) panel@{
                 dropShadow(
@@ -344,7 +344,11 @@ object ClickGui : Module(
 
     fun reopen() {
         mc.gui.setScreen(null)
-        clickGui = clickGui()
+        resetLayout()
         open(clickGui)
+    }
+
+    internal fun resetLayout() {
+        clickGui = clickGui()
     }
 }

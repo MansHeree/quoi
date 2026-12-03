@@ -65,6 +65,8 @@ object ScanUtils : EventListener, Shortcuts {
     var mimicRoom: OdonRoom? = null
         private set
 
+    // missing or invalid room data disables scanning instead of crashing the game
+    @Suppress("TooGenericExceptionCaught")
     private fun loadRoomData(): Set<RoomData> {
         return try {
             GsonBuilder()
