@@ -19,6 +19,46 @@ internal object TwoAnglePlan {
     }
 }
 
+/**
+ * Lining up at a route's start around the server moving you (a teleport, a leap, a pull-back): no step until you've been
+ * left alone for [settleTicks], and a move while lining up starts it over (the steps were undone; that isn't a miss).
+ */
+internal class ServerMoveGuard(private val settleTicks: Int = 10, private val maxRestarts: Int = 3) {
+    enum class Verdict { CARRY_ON, RESTART, GIVE_UP }
+
+    private var ticksSinceMove = settleTicks
+    private var movedWhileAligning = false
+    var restarts = 0
+        private set
+
+    /** Still settling after the server moved you: hold still, no step and no start. */
+    val settling get() = ticksSinceMove < settleTicks
+
+    /** The server set your position. */
+    fun moved(aligning: Boolean) {
+        ticksSinceMove = 0
+        if (aligning) movedWhileAligning = true
+    }
+
+    /** End of a client tick. */
+    fun tick() {
+        if (ticksSinceMove < settleTicks) ticksSinceMove++
+    }
+
+    /** A new line-up: a move just before it still has to settle, but nothing is owed from the last one. */
+    fun startAligning() {
+        movedWhileAligning = false
+        restarts = 0
+    }
+
+    /** Once per tick while lining up: whether the server moved you since the last check. */
+    fun check(): Verdict {
+        if (!movedWhileAligning) return Verdict.CARRY_ON
+        movedWhileAligning = false
+        return if (++restarts > maxRestarts) Verdict.GIVE_UP else Verdict.RESTART
+    }
+}
+
 /** [flip]: the two legs of the final pair taken in the other order (the path bows out to the other side). */
 internal class TwoAngleAligner(private val flip: Boolean = false) {
     data class Step(val input: MutableInput, val yaw: Float? = null)

@@ -131,6 +131,8 @@ abstract class MovementRecorder(
     private var alignTicks = 0
     private var alignmentSettled = 0
     private var startController = TwoAngleAligner()
+    // (a leap's teleport into a start ring is often followed by another position from the server a few ticks later)
+    private val serverMoves = ServerMoveGuard()
     private var movementCamera: FloatArray? = null
     private var alignmentStepPosition: Vec3? = null
     private var bestAlignDistance = Double.MAX_VALUE
@@ -463,6 +465,7 @@ abstract class MovementRecorder(
                     val first = route.frames.first()
                     input = MutableInput()
                     input.shift = true
+                    if (serverMoves.settling) return@on
                     if (BossReplayChecks.yawError(player.yRot,first.yaw) < 1f && kotlin.math.abs(player.xRot-first.pitch) < 1f) {
                         val step = startController.next(player, Vec3(first.x,first.y,first.z))
                         input = step.input
@@ -501,6 +504,7 @@ abstract class MovementRecorder(
             }
         }
         on<TickEvent.End> {
+            serverMoves.tick()
             alignmentStepPosition?.let { start ->
                 mc.player?.let { logger.info("[$name] align-step displacement=${it.position().subtract(start)} sprint=${it.isSprinting} speed=${it.speed}") }
                 alignmentStepPosition = null
@@ -552,6 +556,7 @@ abstract class MovementRecorder(
         on<PacketEvent.ReceivedPost, ClientboundPlayerPositionPacket> {
             if (leapWaiting && leapSent) leapPositionReceived = true
             if (playback != null) lastServerTeleport = playTicks
+            serverMoves.moved(aligning)
         }
         on<PacketEvent.ReceivedPost, net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket> {
             if (packet.id != mc.player?.id) return@on
@@ -824,8 +829,23 @@ abstract class MovementRecorder(
     private fun tickAlignment(f: BossFrame): Boolean {
         alignTicks++
         val distance = BossReplayChecks.distance(f,player.x,player.y,player.z)
+        when (serverMoves.check()) {
+            ServerMoveGuard.Verdict.GIVE_UP -> {
+                finish("the server kept moving you while lining up at the start")
+                return false
+            }
+            ServerMoveGuard.Verdict.RESTART -> {
+                // (the server put you back, undoing the steps: line up again from here once it's settled)
+                logger.info("[$name] align-restart the server moved you: restart=${serverMoves.restarts} error=$distance pos=${player.position()}")
+                startController = TwoAngleAligner()
+                alignmentSettled = 0
+                bestAlignDistance = Double.MAX_VALUE
+                lastAlignProgress = alignTicks
+            }
+            ServerMoveGuard.Verdict.CARRY_ON -> Unit
+        }
         if (distance < bestAlignDistance-0.001) { bestAlignDistance=distance; lastAlignProgress=alignTicks }
-        val ready = !startController.hasPendingSteps && player.onGround() && BossReplayChecks.alignedStart(f,player.x,player.y,player.z,player.yRot,player.xRot,player.deltaMovement.horizontalDistanceSqr())
+        val ready = !serverMoves.settling && !startController.hasPendingSteps && player.onGround() && BossReplayChecks.alignedStart(f,player.x,player.y,player.z,player.yRot,player.xRot,player.deltaMovement.horizontalDistanceSqr())
         alignmentSettled = if (ready) alignmentSettled + 1 else 0
         if (alignTicks % 10 == 0) logger.info("[$name] align tick=$alignTicks error=$distance velocity=${player.deltaMovement} grounded=${player.onGround()} settled=$alignmentSettled")
         if (alignmentSettled >= 2) {
@@ -1217,6 +1237,7 @@ abstract class MovementRecorder(
         alignTicks = 0
         alignmentSettled = 0
         startController = TwoAngleAligner()
+        serverMoves.startAligning()
         bestAlignDistance = Double.MAX_VALUE
         lastAlignProgress = 0
         resumeArmed = false
