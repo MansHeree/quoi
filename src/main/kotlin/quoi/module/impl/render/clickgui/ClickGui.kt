@@ -1,6 +1,7 @@
 //~ desktop_platform
 package quoi.module.impl.render.clickgui
 
+import com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT
 import net.minecraft.util.Util
 import quoi.annotations.AlwaysActive
 import quoi.annotations.Internal
@@ -56,6 +57,7 @@ import java.net.URI
 @OptIn(Internal::class)
 object ClickGui : Module(
     "Click GUI",
+    area = null,
     key = Keybinds.KEY_RIGHT_SHIFT
 ) {
     val forceSkyblock by switch("Force skyblock")
@@ -120,7 +122,7 @@ object ClickGui : Module(
                         colour = theme.onSurface
                     )
 
-                    onClick(button = 1) {
+                    onClick(MOUSE_BUTTON_RIGHT) {
                         height.animate(0.25.seconds, style = Animation.Style.EaseInOutQuint)
                         redraw()
                         data.extended = !data.extended
@@ -161,7 +163,7 @@ object ClickGui : Module(
             ),
             gap = 10.px
         ) {
-            draggable(button = 1)
+            draggable(button = MOUSE_BUTTON_RIGHT)
 
             row(at(x = Centre), gap = 10.px) {
                 mapOf(
@@ -259,14 +261,14 @@ object ClickGui : Module(
                 }
             }
 
-            onClick(button = 0) {
+            onClick {
                 col.animate(0.15.seconds, Animation.Style.Linear)
                 module.toggle()
                 lastEnabled = module.enabled
                 true
             }
 
-            onClick(button = 1) {
+            onClick(MOUSE_BUTTON_RIGHT) {
                 if (!loaded) {
                     settings.apply {
                         module.settings.forEach { setting ->

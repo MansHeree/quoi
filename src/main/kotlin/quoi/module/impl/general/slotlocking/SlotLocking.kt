@@ -1,6 +1,7 @@
 package quoi.module.impl.general.slotlocking
 
 import java.io.File
+import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
@@ -25,6 +26,7 @@ import quoi.api.events.core.Priority
 import quoi.api.events.core.on
 import quoi.api.input.Keybinds
 import quoi.api.input.Keyboard
+import quoi.api.input.Mouse
 import quoi.api.skyblock.dungeon.Dungeon
 import quoi.api.skyblock.location.Island
 import quoi.api.skyblock.location.Location
@@ -54,6 +56,7 @@ import quoi.utils.skyblock.player.container.ContainerUtils.hoveredSlot
  */
 object SlotLocking : Module(
     "Slot Locking",
+    area = null,
     desc = "Locks inventory slots and items so they can't be moved, dropped or sold by accident, and binds hotbar " +
         "slots to inventory slots for quick swaps. Ported from Firmament."
 ) {
@@ -63,7 +66,7 @@ object SlotLocking : Module(
             "from a locked slot. On a bound slot it removes the binding instead."
     )
     private val lockItemKey by KeybindComponent(
-        "Lock item", Keybinding(Keybinds.KEY_L, mutableSetOf(Keybinds.KEY_LEFT_SHIFT)),
+        "Lock item", Keybinding(Keyboard.key(Keybinds.KEY_L), mutableSetOf(Keyboard.key(Keybinds.KEY_LEFT_SHIFT))),
         desc = "Over an item, locks it by its SkyBlock UUID: it can still be moved around, but not dropped, sold, " +
             "traded or salvaged. Press again to unlock it."
     )
@@ -151,10 +154,9 @@ object SlotLocking : Module(
         on<ServerEvent.Disconnect> { profileId = null }
 
         // (lowest priority: a text box in the menu, the inventory search bar, takes its keys first)
-        on<GuiEvent.Key.Press>(Priority.LOWEST) { if (onKey(screen, key, down = true)) cancel() }
-        on<GuiEvent.Key.Release>(Priority.LOWEST) { if (onKey(screen, key, down = false)) cancel() }
-        // (mouse buttons are bound as button - 100)
-        on<GuiEvent.Click>(Priority.LOWEST) { if (onKey(screen, button - 100, down = state)) cancel() }
+        on<GuiEvent.Key.Press>(Priority.LOWEST) { if (onKey(screen, Keyboard.key(key), down = true)) cancel() }
+        on<GuiEvent.Key.Release>(Priority.LOWEST) { if (onKey(screen, Keyboard.key(key), down = false)) cancel() }
+        on<GuiEvent.Click>(Priority.LOWEST) { if (onKey(screen, Mouse.key(button), down = state)) cancel() }
 
         on<GuiEvent.Slot.Click>(Priority.HIGHEST) {
             if (shouldBlock(slot, actionType, Origin.InventoryMove)) {
@@ -213,7 +215,7 @@ object SlotLocking : Module(
 
     // Firmament's keys: the bind key goes down over one slot and up over its partner; the lock key (the same key by
     // default) is a tap on one slot; the lock-item key works right away. Returns whether the key was used up.
-    private fun onKey(screen: Screen, key: Int, down: Boolean): Boolean {
+    private fun onKey(screen: Screen, key: InputConstants.Key, down: Boolean): Boolean {
         if (screen !is AbstractContainerScreen<*>) return false
         val slot = screen.hoveredSlot
         if (down) {
@@ -246,10 +248,10 @@ object SlotLocking : Module(
     }
 
     /** [key] is this bind's key, and its modifiers are held (either Shift, Ctrl or Alt counts). */
-    private fun Keybinding.pressedBy(key: Int): Boolean =
-        this.key != Keybinds.KEY_NONE && this.key == key && modifiers.all(::modifierDown)
+    private fun Keybinding.pressedBy(key: InputConstants.Key): Boolean =
+        this.key != InputConstants.UNKNOWN && this.key == key && modifiers.all(::modifierDown)
 
-    private fun modifierDown(key: Int) = when (key) {
+    private fun modifierDown(key: InputConstants.Key) = when (key.takeIf { it.type == InputConstants.Type.KEYSYM }?.value) {
         Keybinds.KEY_LEFT_SHIFT, Keybinds.KEY_RIGHT_SHIFT -> Keyboard.Modifier.isShiftDown
         Keybinds.KEY_LEFT_CONTROL, Keybinds.KEY_RIGHT_CONTROL -> Keyboard.Modifier.isCtrlDown
         Keybinds.KEY_LEFT_ALT, Keybinds.KEY_RIGHT_ALT -> Keyboard.Modifier.isAltDown
@@ -387,8 +389,14 @@ object SlotLocking : Module(
 
     private fun failure() = uiSound(anvilSound)
 
-    private fun uiSound(id: Identifier) =
-        mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvent.createVariableRangeEvent(id), 1f))
+    private fun uiSound(id: Identifier) {
+        val sound = SoundEvent.createVariableRangeEvent(id)
+        //? if >=26.4 {
+        /*mc.soundManager.play(SimpleSoundInstance.forUI(net.minecraft.core.Holder.direct(sound)))
+        *///?} else {
+        mc.soundManager.play(SimpleSoundInstance.forUI(sound, 1f))
+        //?}
+    }
 
     private fun isSalvageScreen(screen: AbstractContainerScreen<*>?) =
         screen?.title?.string?.noControlCodes?.contains("Salvage Item") == true

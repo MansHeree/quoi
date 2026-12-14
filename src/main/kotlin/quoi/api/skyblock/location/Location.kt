@@ -34,6 +34,11 @@ object Location : EventListener {
      */
     val inLocalP3Sim: Boolean
         get() = mc.singleplayerServer?.worldData?.levelName == "p3sim"
+    /**
+     * In a P3 Sim world, your own or a party's: island checks take it as SkyBlock's F7 boss, though it's singleplayer.
+     * Set by the P3 Sim, which only 26.3's build has.
+     */
+    var inP3SimWorld: () -> Boolean = { false }
     var onAlpha: Boolean = false
         private set
     var inSkyblock: Boolean = false

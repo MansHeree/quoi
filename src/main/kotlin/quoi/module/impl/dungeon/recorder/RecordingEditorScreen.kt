@@ -368,11 +368,7 @@ internal class RecordingEditorScreen(
 
     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
         val mx = event.x(); val my = event.y()
-        //? if >=26.3 {
-        /*if (quoi.api.input.Mouse.normalizeButton(event.button()) != 0) return super.mouseClicked(event, doubleClick)
-        *///?} else {
-        if (event.button() != 0) return super.mouseClicked(event, doubleClick)
-        //?}
+        if (event.button() != com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT) return super.mouseClicked(event, doubleClick)
         allButtons().firstOrNull { it.hit(mx, my) }?.let { b ->
             if (b.enabled) b.action() else say(b.tip, MUTED)
             return true

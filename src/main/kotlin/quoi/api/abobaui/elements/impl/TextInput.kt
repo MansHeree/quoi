@@ -1,5 +1,6 @@
 package quoi.api.abobaui.elements.impl
 
+import com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT
 import quoi.QuoiMod.mc
 import quoi.api.abobaui.constraints.Constraint
 import quoi.api.abobaui.constraints.Positions
@@ -17,6 +18,7 @@ import quoi.utils.StringUtils.removeRangeSafe
 import quoi.utils.StringUtils.substringSafe
 import quoi.utils.ui.rendering.Font
 import quoi.utils.ui.rendering.UIRenderer
+import kotlin.math.abs
 
 class TextInput(
     string: String,
@@ -80,12 +82,12 @@ class TextInput(
 
             val x = x + caretX - offset
             if (selectionWidth != 0f) UIRenderer.rect(
-                x,
+                x + minOf(selectionWidth, 0f),
                 y,
-                selectionWidth,
+                abs(selectionWidth),
                 height,
                 caretColour.withAlpha(0.3f).rgb
-            ) // ctx.rect(x, y, selectionWidth.roundToInt(), height, SELECTION_COLOR)
+            )
 
             if (time - caretBlinkTime < 500) {
 //                ctx.drawLine(x, y.toFloat(), x, y.toFloat() + height, Colour.WHITE.rgb, 1f)
@@ -132,7 +134,7 @@ class TextInput(
             // it will cut off the visible part of the text with ".." to indicate it continues
             updateVisibleText()
         }
-        registerEventUnit(Mouse.Clicked(0)) {
+        registerEventUnit(Mouse.Clicked(MOUSE_BUTTON_LEFT)) {
             if (ui.eventManager.focused != this) {
                 ui.focus(this)
             }
@@ -161,7 +163,7 @@ class TextInput(
                 4 -> clickCount = 0
             }
         }
-        registerEventUnit(Mouse.Released(0)) {
+        registerEventUnit(Mouse.Released(MOUSE_BUTTON_LEFT)) {
             dragging = false
         }
         registerEventUnit(Mouse.Moved) {
@@ -328,6 +330,15 @@ class TextInput(
             newCaret = index + 1
         }
         caret = newCaret.coerceIn(0, text.length)
+        updateCaretPosition()
+    }
+
+    /**
+     * Selects the whole text, so typing replaces it.
+     */
+    fun selectAll() {
+        selection = 0
+        caret = text.length
         updateCaretPosition()
     }
 

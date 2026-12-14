@@ -15,6 +15,7 @@ import quoi.utils.ChatUtils
  */
 object CommandShortcuts : Module(
     "Command Shortcuts",
+    area = null,
     desc = "Your own command shortcuts (/dn runs /warp dungeon_hub) and keys that run a command."
 ) {
     private val shortcuts by stringList(

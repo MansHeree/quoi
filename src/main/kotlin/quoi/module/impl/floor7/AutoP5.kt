@@ -38,7 +38,7 @@ import kotlin.math.hypot
 import java.util.Random
 import net.minecraft.world.entity.EntityTypes
 
-object AutoP5 : Module("Auto P5", desc = "Moves to dragon debuff positions and uses Last Breath, Ice Spray and Soul Whip or Terminator in M7.") {
+object AutoP5 : Module("Auto P5", area = null, desc = "Moves to dragon debuff positions and uses Last Breath, Ice Spray and Soul Whip or Terminator in M7.") {
     private val adgParty by switch("ADG party", false, "Skips the first opening dragon and starts with the second. Later spawns follow normal spawn order. Set before P5 starts.")
     private val rotationSpeed by slider("Rotation speed", 40, 20, 60, 1)
     private val movementVariation by slider("Movement variation", 10, 5, 15, 1)

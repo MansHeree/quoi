@@ -1,5 +1,5 @@
 [![discord badge](https://img.shields.io/discord/1371490329508839455?label=discord&color=9089DA&logo=discord&style=for-the-badge)](https://discord.gg/QCWgrQ57pN)
-![minecraft-version](https://img.shields.io/badge/Minecraft-26.2%20%7C%2026.3%20%7C%2026.4%20snapshot-6BAA57?style=for-the-badge&logoColor=white)
+![minecraft-version](https://img.shields.io/badge/Minecraft-26.2%20%7C%2026.3%20%7C%2026.4%20RC-6BAA57?style=for-the-badge&logoColor=white)
 [![GitHub downloads](https://img.shields.io/github/downloads/jcnlk/quoi/total?label=downloads&color=6BAA57&logo=github&logoColor=white&style=for-the-badge)](https://github.com/jcnlk/quoi/releases)
 
 Download the JAR for your Minecraft version from [Releases](https://github.com/jcnlk/quoi/releases/latest).
@@ -196,6 +196,8 @@ Download the JAR for your Minecraft version from [Releases](https://github.com/j
 
 - **Auto Carnival**
   - Shoots the Dart Tube automatically in Carnival's Zombie Shootout.
+- **Auto Lasso**
+  - Automatically reels in Hunting Lassos on the REEL prompt.
 - **Cat Mode**
   - Adds meows and cat visuals.
   - **Meow sound and text** - Replaces sounds with meows and words with "meow".

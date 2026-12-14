@@ -43,6 +43,7 @@ import kotlin.coroutines.cancellation.CancellationException
 @AlwaysActive
 object AutoP3 : Module(
     "Auto P3",
+    area = null,
     desc = "/p3"
 ) {
     internal val normalMining by switch("Mine route blocks", true, "Naturally aim and normally mine visible blocks from the imported block list. Uses a charged breaker or hotbar pickaxe.")
@@ -54,7 +55,7 @@ object AutoP3 : Module(
     private val fillColour by colourPicker("Fill colour", Colour.CYAN.withAlpha(0.5f), allowAlpha = true).visibleIf { (renderMode.selected == "Filled" || renderMode.selected == "Flat" || renderMode.selected == "Nodes") && !multicolour }
     private val activeCol by colourPicker("Active colour", Colour.WHITE).visibleIf { renderMode.selected != "Silent" }
     val strafe45 by switch("45", true)
-    private val triggerKey by keybind("Trigger", 0).onPress {
+    private val triggerKey by keybind("Trigger").onPress {
         trigger()
     }
 
