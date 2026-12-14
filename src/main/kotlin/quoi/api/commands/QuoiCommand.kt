@@ -209,6 +209,13 @@ object QuoiCommand : EventListener {
 
             val config = "config" { showConfigs() }.description("Manages global Quoi configs.")
             config.sub("list") { showConfigs() }.description("Lists global configs.")
+            config.sub("save") {
+                updateConfig {
+                    val name = configProfiles.active.name
+                    check(Config.save()) { "Couldn't save config '$name'. The game log says why." }
+                    "Saved config '$name'."
+                }
+            }.description("Saves your settings now. They also save when you close the ClickGUI or HUD editor, and when the game closes.")
             config.sub("create") { name: String ->
                 updateConfig { "Created and loaded config '${Config.createProfile(name)}'." }
             }.description("Copies the current config and makes the copy active.")

@@ -66,8 +66,9 @@ object Config : EventListener {
         }
     }
 
-    fun save() {
-        if (!loaded) return
+    /** Writes the active config's settings; false if they couldn't be written (or were never loaded). */
+    fun save(): Boolean {
+        if (!loaded) return false
         // report any save failure instead of crashing the game
         @Suppress("TooGenericExceptionCaught")
         try {
@@ -80,7 +81,9 @@ object Config : EventListener {
         } catch (e: Exception) {
             println("Error saving config.\n${e.message}")
             logger.error("Error saving config.", e)
+            return false
         }
+        return true
     }
 
     internal fun createProfile(name: String): String {
