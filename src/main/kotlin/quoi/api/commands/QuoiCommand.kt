@@ -31,6 +31,7 @@ import quoi.config.Config
 import quoi.config.ConfigProfiles
 import quoi.config.configProfiles
 import quoi.module.impl.general.chat.impl.CompactChat
+import quoi.module.impl.misc.UserCounter
 import quoi.module.impl.render.clickgui.ClickGui.clickGui
 import quoi.utils.ChatUtils.command
 import quoi.utils.ChatUtils.literal
@@ -292,6 +293,9 @@ object QuoiCommand : EventListener {
             .requires("&cYou are not in skyblock!") { inSkyblock }
             .suggests("area") { Island.entries.filter { it.command != null }.map { it.displayName.replace(" ", "_") } }
             .suggests("criteria", "day", "server", "player")
+
+        command.sub("users") { UserCounter.show() }
+            .description("Shows how many people are online with this build, and how many have ever used it.")
 
         command.sub("antiafk") { delay: Int ->
             if (delay < 20) return@sub modMessage("&cThe delay is too low!")
