@@ -15,6 +15,7 @@ Download the JAR for your Minecraft version from the latest successful [Custom b
 - `/quoi fps` - Prints current FPS.
 - `/quoi ping` - Prints current and average ping.
 - `/quoi tps` - Prints current and average TPS.
+- `/quoi users` - Shows how many people are online with this build, and how many have ever used it.
 - `/quoi pet <name>` - Equips a pet by name.
 - `/quoi loadout <1-12>` - Equips a SkyBlock loadout slot.
 - `/quoi wardrobe <1-9>` - Equips a wardrobe slot.
@@ -239,6 +240,8 @@ Download the JAR for your Minecraft version from the latest successful [Custom b
   - **Blaze** - Adds dagger attunement, damage dodging, and a Gummy Polar Bear timer.
 - **Test**
   - Provides developer debugging tools.
+- **User Counter**
+  - Counts you among this build's online and total users, and sends your username to its owner, who alone can see it. On by default; a chat message tells you before anything is sent.
 
 </details>
 
