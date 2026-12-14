@@ -2,6 +2,8 @@ package quoi.module.settings.impl
 
 import com.google.gson.JsonElement
 import com.google.gson.JsonPrimitive
+import com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT
+import com.mojang.blaze3d.platform.cursor.CursorTypes
 import quoi.api.abobaui.constraints.impl.positions.Centre
 import quoi.api.abobaui.constraints.impl.size.Bounding
 import quoi.api.abobaui.constraints.impl.size.Copying
@@ -12,7 +14,6 @@ import quoi.api.abobaui.elements.impl.Popup
 import quoi.api.abobaui.elements.impl.Text.Companion.string
 import quoi.api.animations.Animation
 import quoi.api.colour.Colour
-import quoi.api.input.CursorShape
 import quoi.module.settings.Saving
 import quoi.module.settings.UIComponent
 import quoi.utils.ThemeManager.theme
@@ -103,7 +104,7 @@ class SelectorComponent<T>(
                 if (asSub) 4.radius() else 5.radius()
             ) {
                 outline(outlineCol, thickness = 2.px)
-                cursor(CursorShape.HAND)
+                cursor(CursorTypes.POINTING_HAND)
 
                 text(
                     string = selectedName,
@@ -133,7 +134,7 @@ class SelectorComponent<T>(
                     true
                 }
 
-                onClick(button = 1) {
+                onClick(MOUSE_BUTTON_RIGHT) {
                     index++
                     true
                 }

@@ -59,7 +59,7 @@ import quoi.utils.skyblock.player.RotationUtils.rotate
 import java.io.File
 import kotlin.math.*
 
-object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movement recordings. /lr help") {
+object LegitRoutes : Module("Legit Routes", area = null, desc = "Action rings or your movement recordings. /lr help") {
     val editorActions = listOf("mine","etherwarp","etherwarp-down","aotv","use","boom","boom-term","kill","look","walk","walk-edge","jump","terminal","stop")
     private val editorChoice by selector("Editor action", "mine", editorActions)
     var editorAction: String
@@ -1068,7 +1068,7 @@ object LegitRoutes : Module("Legit Routes", desc = "Action rings or your movemen
     fun editorBindLabel(index: Int): String = (getSettingByName(editorBindNames[index]) as? quoi.module.settings.impl.KeybindComponent)?.getKeyName() ?: "None"
     fun editorSetBind(index: Int, key: Int) {
         val setting = getSettingByName(editorBindNames[index]) as? quoi.module.settings.impl.KeybindComponent ?: return
-        setting.value.modifiers.clear(); setting.value.key = key
+        setting.value.modifiers.clear(); setting.value.key = quoi.api.input.Keyboard.key(key)
         quoi.config.Config.save()
     }
     fun editorDelete() {

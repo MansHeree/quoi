@@ -69,7 +69,7 @@ abstract class MovementRecorder(
     private val alias: String,
     folderName: String,
     ringsName: String,
-) : Module(name, desc = desc) {
+) : Module(name, area = null, desc = desc) {
     private val mineTargets by switch("Mine selected blocks", true, "Mine listed blocks under your crosshair while recording or replaying, using your held tool.")
     // (saved under its old name, so a key bound to it before stays bound)
     private val copyBlockKey by keybind("Toggle mining block", desc = "Marks the looked-at block as one of this boss phase's mining targets (copying its coordinates), or unmarks it if it's marked already.")
@@ -518,7 +518,7 @@ abstract class MovementRecorder(
                 if (key == mc.options.keySprint.key.value) return@on // route controls sprint itself
                 if (key == mc.options.keyChat.key.value || key == mc.options.keyCommand.key.value || key == mc.options.keyInventory.key.value) pauseSession("screen opened")
                 // Locked: swallow the key (keybinds included) so a stray press can't throw the route off; Esc still opens the menu and pauses.
-                else if (lockInput) { if (key == stopRouteKey.key) finish("stopped") else if (key != quoi.api.input.Keybinds.KEY_ESCAPE) cancel() }
+                else if (lockInput) { if (quoi.api.input.Keyboard.key(key) == stopRouteKey.key) finish("stopped") else if (key != quoi.api.input.Keybinds.KEY_ESCAPE) cancel() }
                 else finish("manual keyboard input: ${com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM.getOrCreate(key).displayName.string} (key $key)")
             }
         }
@@ -535,7 +535,7 @@ abstract class MovementRecorder(
             if (resumeOnInput && state) resumeFromMark()
             if (watchingInput) {
                 if (!lockInput) { if (state) finish("manual mouse click") }
-                else if (state && button - 100 == stopRouteKey.key) finish("stopped")
+                else if (state && quoi.api.input.Mouse.key(button) == stopRouteKey.key) finish("stopped")
                 else cancel()
             }
         }

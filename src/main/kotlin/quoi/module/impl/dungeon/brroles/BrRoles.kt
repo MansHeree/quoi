@@ -61,6 +61,7 @@ import kotlin.math.hypot
  */
 object BrRoles : Module(
     "BR Roles",
+    area = null,
     desc = "Boxes that group a room's starred mobs, shown while any of them is alive. Made on undonecoffee.com/brroles.",
 ) {
     private val myRole by selector(

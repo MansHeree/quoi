@@ -36,6 +36,7 @@ import com.mojang.blaze3d.platform.InputConstants
  */
 object P3Sim : Module(
     "P3 Sim",
+    area = null,
     desc = "F7's boss in a singleplayer world of its own, to practice it alone with four bots. /p3sim (or the title screen button) opens it; it's only ever active in that world.",
 ) {
     /** The short name, on buttons and in chat. */
@@ -235,6 +236,7 @@ object P3Sim : Module(
         get() = localSim || (P3Party.joined && mc.level != null)
 
     fun init() {
+        quoi.api.skyblock.location.Location.inP3SimWorld = { inSim }
         SimNet.register()
         PartyServer.register()
         PartyClient.register()

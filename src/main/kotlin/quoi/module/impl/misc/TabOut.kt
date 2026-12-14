@@ -10,6 +10,7 @@ import quoi.utils.ChatUtils.modMessage
 
 object TabOut : Module(
     "Tab Out",
+    area = null,
     desc = "Tab out without the pause menu, and free the cursor so the mouse can't turn the camera."
 ) {
     private val noPauseMenu by switch("No pause menu", true, "Tabbing out of the game no longer opens the pause menu.")

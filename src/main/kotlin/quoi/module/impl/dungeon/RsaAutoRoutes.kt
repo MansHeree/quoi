@@ -50,7 +50,7 @@ import kotlin.math.abs
  * turns your camera onto RSA's exact angle and uses the item once the server has that rotation, and break rings
  * mine their blocks one by one within reach instead of breaker aura.
  */
-object RsaAutoRoutes : Module("RSA Routes", desc = "RSA's auto routes, done legit: real camera turns and real mining. /rsa help") {
+object RsaAutoRoutes : Module("RSA Routes", area = null, desc = "RSA's auto routes, done legit: real camera turns and real mining. /rsa help") {
     private val rotationTime by slider("Rotation time", 120, 40, 400, 10, unit = "ms")
     private val turnSpeed by slider("Max turn speed", 360, 90, 1800, 10, unit = "deg/s")
     private val editMode by switch("Edit mode", false, "Show rings without running them.")
