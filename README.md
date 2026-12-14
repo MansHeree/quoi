@@ -1,6 +1,8 @@
 [![discord badge](https://img.shields.io/discord/1371490329508839455?label=discord&color=9089DA&logo=discord&style=for-the-badge)](https://discord.gg/QCWgrQ57pN)
 ![minecraft-version](https://img.shields.io/badge/Minecraft-26.2%20%7C%2026.3%20%7C%2026.4-6BAA57?style=for-the-badge&logoColor=white)
 [![GitHub downloads](https://img.shields.io/github/downloads/Mansheree/quoi/total?label=downloads&color=6BAA57&logo=github&logoColor=white&style=for-the-badge)](https://github.com/Mansheree/quoi/releases)
+![online now](https://img.shields.io/endpoint?url=https%3A%2F%2Fmod-users.mansheree.workers.dev%2Fbadge%2Fquoi%2Fonline&style=for-the-badge)
+![total users](https://img.shields.io/endpoint?url=https%3A%2F%2Fmod-users.mansheree.workers.dev%2Fbadge%2Fquoi%2Ftotal&style=for-the-badge)
 
 Download the JAR for your Minecraft version from the latest successful [Custom build](https://github.com/MansHeree/quoi/actions/workflows/custom-build.yml?query=branch%3Acustom+is%3Asuccess) (needs a GitHub login).
 
