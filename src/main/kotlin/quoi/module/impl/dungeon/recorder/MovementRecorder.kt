@@ -49,6 +49,7 @@ import quoi.utils.skyblock.player.container.task.ContainerTaskResult
 import quoi.utils.skyblock.player.container.task.containerTask
 import quoi.utils.skyblock.player.container.task.presets.equipLoadout
 import net.minecraft.world.InteractionHand
+import quoi.utils.skyblock.player.PlayerUtils.swingHand
 
 
 private val NO_OFFSET = floatArrayOf(0f, 0f)
@@ -1583,7 +1584,7 @@ abstract class MovementRecorder(
             miningTarget = hit.blockPos.immutable()
             logger.info("[$name] mine-start tick=$index target=$miningTarget slot=${player.inventory.selectedSlot}")
         } else mode.continueDestroyBlock(hit.blockPos, hit.direction)
-        player.swing(InteractionHand.MAIN_HAND)
+        player.swingHand(attack = true)
         return true
     }
 

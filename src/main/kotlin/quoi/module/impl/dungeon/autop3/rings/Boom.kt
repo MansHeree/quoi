@@ -18,6 +18,7 @@ import quoi.utils.skyblock.player.SwapManager
 import quoi.utils.WorldUtils.startPrediction
 import quoi.utils.getDirection
 import quoi.utils.center
+import quoi.utils.skyblock.player.PlayerUtils.swingHand
 
 @TypeName("boom")
 class BoomAction(val yaw: Float = 0f, val pitch: Float = 0f, val target: BlockPos? = null) : P3Action {
@@ -48,7 +49,7 @@ class BoomAction(val yaw: Float = 0f, val pitch: Float = 0f, val target: BlockPo
                 sequence
             )
         }
-        player.swing(InteractionHand.MAIN_HAND)
+        player.swingHand(attack = true)
     }
 
     override fun feedbackMessage() = "Boom ${yaw.toInt()} ${pitch.toInt()}!"

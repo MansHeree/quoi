@@ -28,6 +28,7 @@ object RsaEther {
         b is AirBlock || b is TorchBlock || b is FlowerPotBlock || b is TallFlowerBlock || b is BushBlock ||
         b is SeagrassBlock || b is TallSeagrassBlock || b is SugarCaneBlock || b is LiquidBlock || b is VineBlock ||
         b is MushroomBlock || b is TallGrassBlock || b is net.minecraft.world.level.block.piston.PistonHeadBlock || b is WebBlock || b is SmallDripleafBlock ||
+        //~ if >=26.3 'RedStoneWireBlock' -> 'RedstoneWireBlock'
         b is LeverBlock || b is NetherWartBlock || b is NetherPortalBlock || b is RedStoneWireBlock ||
         b is ComparatorBlock || b is RedstoneTorchBlock || b is RepeaterBlock
 

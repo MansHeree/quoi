@@ -33,6 +33,7 @@ import quoi.utils.WorldUtils.state
 import quoi.utils.getDirection
 import quoi.utils.render.drawFilledBox
 import quoi.utils.skyblock.player.PlayerUtils.rightClick
+import quoi.utils.skyblock.player.PlayerUtils.swingHand
 import quoi.utils.skyblock.player.RotationAnimation
 import quoi.utils.skyblock.player.RotationUtils.rotate
 import quoi.utils.skyblock.player.RotationUtils.rotationTask
@@ -478,7 +479,7 @@ object SimonSays : Module(
         lastClickTick = serverTick
         trace("aura-click-request") { "pos=$pos distanceSq=${player.distanceToSqr(pos.center)}" }
         AuraManager.interactBlock(pos)
-        player.swing(InteractionHand.MAIN_HAND)
+        player.swingHand()
     }
 
     // Why the click on the next button has to wait, or null if it may go (the crosshair is checked after this).
