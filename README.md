@@ -2,9 +2,7 @@
 ![minecraft-version](https://img.shields.io/badge/Minecraft-26.2%20%7C%2026.3%20%7C%2026.4-6BAA57?style=for-the-badge&logoColor=white)
 [![GitHub downloads](https://img.shields.io/github/downloads/Mansheree/quoi/total?label=downloads&color=6BAA57&logo=github&logoColor=white&style=for-the-badge)](https://github.com/Mansheree/quoi/releases)
 
-Download the JAR for your Minecraft version from [Releases](https://github.com/jcnlk/quoi/releases/latest).
-
-[Development builds from multiversion](https://github.com/jcnlk/quoi/actions/workflows/build.yml?query=branch%3Amultiversion+event%3Apush) are available as Actions artifacts and require a GitHub login.
+Download the JAR for your Minecraft version from the latest successful [Custom build](https://github.com/MansHeree/quoi/actions/workflows/custom-build.yml?query=branch%3Acustom+is%3Asuccess) (needs a GitHub login).
 
 # quoi!
 
@@ -13,7 +11,7 @@ Download the JAR for your Minecraft version from [Releases](https://github.com/j
 - `/quoi` - Opens the Click GUI.
 - `/quoi help` - Lists the available `/quoi` subcommands.
 - `/quoi hud` - Opens the HUD editor.
-- `/quoi config <list|create|load|delete> [name]` - Manages global configs in game. `create` copies and activates the current config. Deleting the active config loads `default`.
+- `/quoi config <list|save|create|load|delete> [name]` - Manages global configs in game. `save` writes your settings right away. `create` copies and activates the current config. Deleting the active config loads `default`.
 - `/quoi fps` - Prints current FPS.
 - `/quoi ping` - Prints current and average ping.
 - `/quoi tps` - Prints current and average TPS.

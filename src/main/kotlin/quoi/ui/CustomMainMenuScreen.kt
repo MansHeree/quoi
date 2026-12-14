@@ -92,7 +92,7 @@ class CustomMainMenuScreen(
             ) { minecraft.stop() }
         )
 
-        listOf("GitHub" to "https://github.com/jcnlk/quoi", "Discord" to "https://discord.com/invite/QCWgrQ57pN")
+        listOf("GitHub" to "https://github.com/MansHeree/quoi", "Discord" to "https://discord.com/invite/QCWgrQ57pN")
             .forEachIndexed { index, (label, url) ->
                 addRenderableWidget(
                     CustomMenuButton(
