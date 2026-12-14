@@ -12,7 +12,7 @@ import quoi.module.settings.group.SettingGroup
 import quoi.utils.ChatUtils.modMessage
 
 abstract class LeapSettings(parent: Module, name: String, val automatic: Boolean) : SettingGroup(parent, name) {
-    private val doorOpenerLeap by switch(
+    protected val doorOpenerLeap by switch(
         "Door opener leap",
         desc = if (automatic) "Leap when a teammate opens a Wither or Blood door." else "Leap to the last Wither or Blood door opener during clear."
     )

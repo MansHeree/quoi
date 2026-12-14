@@ -46,6 +46,7 @@ import quoi.utils.skyblock.item.BreakerUtils.getBreakerCharges
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.player.PlayerUtils
 import quoi.utils.skyblock.player.PlayerUtils.eyePosition
+import quoi.utils.skyblock.player.PlayerUtils.swingHand
 import quoi.utils.skyblock.player.SwapManager
 import quoi.utils.skyblock.player.interact.AuraManager
 import quoi.utils.ui.textPair
@@ -348,7 +349,7 @@ object DungeonBreaker : Module(
             if (clickBusy) return releaseAuraHold(abort = false)
             // still standing and still where a held click reaches it: the click stays on it, a swing a tick
             if (!pos.state.isAir && auraHoldTicks++ < AURA_HOLD_TICKS && holdHit(pos) != null) {
-                player.swing(InteractionHand.MAIN_HAND)
+                player.swingHand(attack = true)
                 return
             }
             // broken (or it won't go): let go, as a held click moving on does, and on to the next at once

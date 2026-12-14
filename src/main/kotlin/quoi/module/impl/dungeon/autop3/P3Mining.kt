@@ -19,6 +19,7 @@ import quoi.utils.skyblock.player.PlayerUtils
 import quoi.utils.skyblock.player.SwapManager
 import java.io.File
 import quoi.utils.center
+import quoi.utils.skyblock.player.PlayerUtils.swingHand
 
 internal object P3Mining {
     private var blocks = emptyList<BlockPos>()
@@ -74,7 +75,7 @@ internal object P3Mining {
                             gameMode.startDestroyBlock(target, hit.direction)
                             started = true
                         } else gameMode.continueDestroyBlock(target, hit.direction)
-                        player.swing(InteractionHand.MAIN_HAND)
+                        player.swingHand(attack = true)
                         quoi.module.impl.dungeon.autop3.AutoP3.wait(1)
                     }
                     AutoP3.trace("mine-end target=$target air=${level.getBlockState(target).isAir}")

@@ -43,6 +43,7 @@ import quoi.utils.skyblock.player.RotationUtils.rotate
 import quoi.utils.skyblock.player.SwapManager
 import java.io.File
 import kotlin.math.abs
+import quoi.utils.skyblock.player.PlayerUtils.swingHand
 
 /**
  * RSA's auto routes (ricedotwho/rsa AutoRoutes + nodes), ported whole: the same route file, rings, node types,
@@ -1694,7 +1695,7 @@ object RsaAutoRoutes : Module("RSA Routes", area = null, desc = "RSA's auto rout
         if (mc.level!!.getBlockState(target).block == net.minecraft.world.level.block.Blocks.REDSTONE_BLOCK) trace("secret: the redstone key onto ${target.toShortString()}")
         Recorders.noteUse()
         mc.gameMode?.useItemOn(p, InteractionHand.MAIN_HAND, hit)
-        player.swing(InteractionHand.MAIN_HAND)
+        player.swingHand()
         clickedSecrets += target; clickedAt = tick; runSecrets++; runLastAction = tick
         trace("secret: clicked ${target.toShortString()}")
         secretTarget = null; jumpClick = null; turned = false; motion = null; limiter = null

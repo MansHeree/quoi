@@ -1,5 +1,5 @@
 [![discord badge](https://img.shields.io/discord/1371490329508839455?label=discord&color=9089DA&logo=discord&style=for-the-badge)](https://discord.gg/QCWgrQ57pN)
-![minecraft-version](https://img.shields.io/badge/Minecraft-26.2%20%7C%2026.3%20%7C%2026.4%20RC-6BAA57?style=for-the-badge&logoColor=white)
+![minecraft-version](https://img.shields.io/badge/Minecraft-26.2%20%7C%2026.3%20%7C%2026.4-6BAA57?style=for-the-badge&logoColor=white)
 [![GitHub downloads](https://img.shields.io/github/downloads/jcnlk/quoi/total?label=downloads&color=6BAA57&logo=github&logoColor=white&style=for-the-badge)](https://github.com/jcnlk/quoi/releases)
 
 Download the JAR for your Minecraft version from [Releases](https://github.com/jcnlk/quoi/releases/latest).
@@ -168,6 +168,9 @@ Download the JAR for your Minecraft version from [Releases](https://github.com/j
   - **Disable auto scroll** - Keeps your scroll position when messages arrive.
   - **Auto dialogue** - Continues NPC dialogues automatically.
   - **Chat replacements** - Cleans up dungeon and Party Finder messages and hides unwanted messages.
+- **Edge Jump**
+  - Automatically jumps at the edge of selected blocks, with optional block highlights.
+  - **Dungeons only** - Restricts jumps and highlights to the selected dungeon floors. Normal and Master Mode floors can be selected separately.
 - **Escrow Fix**
   - Reopens the Auction House or Bazaar after escrow errors.
 - **Inventory**
@@ -196,6 +199,8 @@ Download the JAR for your Minecraft version from [Releases](https://github.com/j
 
 - **Auto Carnival**
   - Shoots the Dart Tube automatically in Carnival's Zombie Shootout.
+- **Auto Fish**
+  - Automatically reels in your fishing rod on bites, with optional recasting.
 - **Auto Lasso**
   - Automatically reels in Hunting Lassos on the REEL prompt.
 - **Cat Mode**
