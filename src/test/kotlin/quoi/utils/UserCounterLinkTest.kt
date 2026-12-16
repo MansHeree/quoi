@@ -8,7 +8,7 @@ import kotlin.test.assertNull
 
 class UserCounterLinkTest {
     private val dir = createTempDirectory("user-counter").toFile()
-    private fun link(file: String) = UserCounterLink("quoi", dir.resolve(file), { "Tester" }, { null }) { true }
+    private fun link(file: String) = UserCounterLink("quoi", dir.resolve(file), { "Tester" }, { null })
 
     @Test fun findsTheAddressAndSkipsComments() {
         assertEquals("https://mod-users.example.dev", UserCounterLink.addressIn("# where the mods connect\n\n  https://mod-users.example.dev/  \n"))

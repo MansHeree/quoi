@@ -31,13 +31,13 @@ import quoi.config.Config
 import quoi.config.ConfigProfiles
 import quoi.config.configProfiles
 import quoi.module.impl.general.chat.impl.CompactChat
-import quoi.module.impl.misc.UserCounter
 import quoi.module.impl.render.clickgui.ClickGui.clickGui
 import quoi.utils.ChatUtils.command
 import quoi.utils.ChatUtils.literal
 import quoi.utils.ChatUtils.modMessage
 import quoi.utils.LegacyIdMapper
 import quoi.utils.Scheduler.scheduleLoop
+import quoi.utils.UserCounter
 import quoi.utils.WorldUtils
 import quoi.utils.WorldUtils.day
 import quoi.utils.addVec
