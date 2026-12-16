@@ -15,9 +15,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Lets this build's user counter (https://github.com/MansHeree/mod-users) know a game is open: a websocket that stays
- * open while the game and [wanted] are. It sends [mod], the [player]'s username and a random ID, made up once and kept in
- * [idFile], and nothing else.
+ * Lets this build's user counter know a game is open: a websocket that stays open as long as the game does. It sends
+ * [mod], the [player]'s username and a random ID, made up once and kept in [idFile], and nothing else.
  */
 class UserCounterLink(
     private val mod: String,
@@ -25,14 +24,13 @@ class UserCounterLink(
     private val player: () -> String?,
     private val address: () -> String? = ::addressOnGitHub,
     private val startDelay: Long = 15_000L,
-    private val wanted: () -> Boolean,
 ) {
     /** Who's connected right now, and everyone who ever was. */
     data class Counts(val online: Int, val total: Int)
 
     @Volatile private var running = false
 
-    /** Connects (while [wanted]) on a thread of its own, and again whenever the connection drops. */
+    /** Connects on a thread of its own, and again whenever the connection drops. */
     fun start() {
         if (running) return
         running = true
@@ -51,13 +49,9 @@ class UserCounterLink(
     }
 
     private fun run() {
-        pause(startDelay) { true }
+        pause(startDelay)
         var retry = RETRY
         while (running) {
-            if (!wanted()) {
-                Thread.sleep(1_000L)
-                continue
-            }
             // (no address, no network or a server that's down are all the same here: try again later)
             @Suppress("TooGenericExceptionCaught", "SwallowedException")
             val wasConnected = try {
@@ -66,17 +60,17 @@ class UserCounterLink(
                 false
             }
             retry = if (wasConnected) RETRY else minOf(retry * 2, RETRY_MAX)
-            pause(retry) { wanted() }
+            pause(retry)
         }
     }
 
-    /** Waits [ms], but not past [stop] or [goOn] turning false. */
-    private fun pause(ms: Long, goOn: () -> Boolean) {
+    /** Waits [ms], but not past [stop]. */
+    private fun pause(ms: Long) {
         val until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ms)
-        while (running && goOn() && System.nanoTime() < until) Thread.sleep(minOf(500L, ms))
+        while (running && System.nanoTime() < until) Thread.sleep(minOf(500L, ms))
     }
 
-    /** Connects and stays connected until the connection drops or it's no longer [wanted]. */
+    /** Connects and stays connected until the connection drops or [stop]. */
     private fun hold(base: String): Boolean {
         val closed = CountDownLatch(1)
         val heard = AtomicLong(System.nanoTime())
@@ -100,7 +94,7 @@ class UserCounterLink(
         val ws = builder.buildAsync(uri, listener).get(20, TimeUnit.SECONDS)
         try {
             var pinged = System.nanoTime()
-            while (running && wanted()) {
+            while (running) {
                 if (closed.await(1, TimeUnit.SECONDS)) return true
                 val now = System.nanoTime()
                 if (now - pinged > PING) {

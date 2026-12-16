@@ -242,8 +242,6 @@ Download the JAR for your Minecraft version from the latest successful [Custom b
   - **Blaze** - Adds dagger attunement, damage dodging, and a Gummy Polar Bear timer.
 - **Test**
   - Provides developer debugging tools.
-- **User Counter**
-  - Counts you among this build's online and total users, and sends your username to its owner, who alone can see it. On by default; a chat message tells you before anything is sent.
 
 </details>
 
@@ -308,6 +306,10 @@ Download the JAR for your Minecraft version from the latest successful [Custom b
   - Refreshes adjacent gemstone blocks after mining.
 
 </details>
+
+## User counter
+
+This build counts who's using it: `/quoi users` shows how many people are online and how many have ever used it. While your game is open, your username, a random ID and that you're online are sent to its owner, who alone can see names. The counter keeps your username and when it first and last saw you, and no IP address. The counter is part of this build and can't be turned off.
 
 ## Discord
 Join the [quoi! Discord](https://discord.gg/QCWgrQ57pN) or dm me (@jcnlk).
