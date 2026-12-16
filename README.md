@@ -242,6 +242,9 @@ Download the JAR for your Minecraft version from the latest successful [Custom b
   - **Blaze** - Adds dagger attunement, damage dodging, and a Gummy Polar Bear timer.
 - **Test**
   - Provides developer debugging tools.
+- **Update Checker**
+  - Tells you when this fork has a newer release or Action build. Checks when the game starts and every hour. On by default.
+  - **Auto update** - Downloads new releases and installs them when you close the game. Off by default.
 
 </details>
 

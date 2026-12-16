@@ -52,6 +52,15 @@ val modVersion = providers.gradleProperty("mod_version").get()
 val archivesBaseName = providers.gradleProperty("archives_base_name").get()
 val usesSharedSources = sc.current.isActive
 
+// When the commit this build is made from was made (ms): the in-game update checker only offers releases and builds of newer ones.
+val commitTime: Provider<String> =
+    if (rootDir.resolve(".git").exists()) providers.exec {
+        workingDir(rootDir)
+        commandLine("git", "-c", "log.showSignature=false", "show", "-s", "--format=%ct", "HEAD")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.map { ((it.trim().toLongOrNull() ?: 0L) * 1000).toString() }
+    else providers.provider { "0" }
+
 sourceSets.named("main") {
     val classes = output.classesDirs
     val generateDiscoveryIndex = tasks.register<GenerateDiscoveryIndex>("generateDiscoveryIndex") {
@@ -178,6 +187,13 @@ tasks {
             expand(properties)
         }
 
+        // (in quoi's own folder, where no other mod's file has the same name)
+        val builtVersion = "$modVersion+$mcVersion"
+        val buildInfo = commitTime.map { "version=$builtVersion\ncommit_time=$it\n" }
+        inputs.property("build_info", buildInfo)
+        doLast {
+            destinationDir.resolve("META-INF/quoi/build-info.properties").apply { parentFile.mkdirs() }.writeText(buildInfo.get())
+        }
     }
 
     withType<KotlinCompile>().configureEach {
