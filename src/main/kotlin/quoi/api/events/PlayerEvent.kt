@@ -21,11 +21,8 @@ abstract class PlayerEvent {
     }
 
     abstract class UseBlock {
-        class Post(
-            val hand: InteractionHand,
-            val hitResult: BlockHitResult,
-            val interactionResult: InteractionResult
-        ) : Event()
+        class Post(val hand: InteractionHand, val hitResult: BlockHitResult, val interactionResult: InteractionResult) :
+            Event()
     }
 
     /** Dropping the selected hotbar item with the drop key ([all]: the whole stack). Cancel to keep it. */

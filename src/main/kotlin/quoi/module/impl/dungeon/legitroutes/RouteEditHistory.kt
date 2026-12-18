@@ -1,8 +1,8 @@
 package quoi.module.impl.dungeon.legitroutes
 
 internal class RouteEditHistory(private val limit: Int = 100) {
-    private val undo = mutableMapOf<String,MutableList<List<RouteRing>>>()
-    private val redo = mutableMapOf<String,MutableList<List<RouteRing>>>()
+    private val undo = mutableMapOf<String, MutableList<List<RouteRing>>>()
+    private val redo = mutableMapOf<String, MutableList<List<RouteRing>>>()
     fun record(room: String, before: List<RouteRing>, after: List<RouteRing>) {
         if (before == after) return
         val past = undo.getOrPut(room) { mutableListOf() }

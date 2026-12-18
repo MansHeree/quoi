@@ -1,9 +1,9 @@
 package quoi.module.impl.floor7.p3sim
 
-import quoi.module.impl.floor7.p3sim.SimCore
 import com.google.gson.GsonBuilder
-import quoi.module.impl.floor7.p3sim.compat.DungeonClass
 import net.minecraft.client.Minecraft
+import quoi.module.impl.floor7.p3sim.SimCore
+import quoi.module.impl.floor7.p3sim.compat.DungeonClass
 import java.io.File
 import java.util.Locale
 
@@ -26,21 +26,28 @@ import java.util.Locale
  */
 object Practice {
     /** One thing to do: a station id, "gate N", an early enter ("ee" + its key) or a checkpoint ("cp" + its index). [at]: ticks from the start, -1 till done. */
-    class Task(val id: String, val label: String) { @Volatile var at = -1 }
+    class Task(val id: String, val label: String) {
+        @Volatile var at = -1
+    }
 
     /** The practice you're in ("S2", "Custom"), null: not in practice mode. */
     @Volatile var mode: String? = null
         private set
+
     /** The section practised (1-4). */
     @Volatile var section = 0
         private set
+
     @Volatile var tasks: List<Task> = emptyList()
         private set
+
     /** Ticks since the start, and the final time (-1 until every task is done). */
     @Volatile var ticks = 0
         private set
+
     @Volatile var endTicks = -1
         private set
+
     /** When it was done (System ms): a left click with anything restarts it 0.25 s after. */
     @Volatile var endMs = 0L
         private set
@@ -54,8 +61,17 @@ object Practice {
      * at the start; [restartMs]: once it's done, how long before a left click with anything starts it again (the
      * Infinileap's always does).
      */
-    class Setup(val name: String, val section: Int, val start: Spots.Spot, val jobs: List<String>, val checkpoints: List<Spots.Spot> = emptyList(), val delay: Double? = null,
-                val item: String? = null, val mines: List<net.minecraft.core.BlockPos> = emptyList(), val restartMs: Long = 250)
+    class Setup(
+        val name: String,
+        val section: Int,
+        val start: Spots.Spot,
+        val jobs: List<String>,
+        val checkpoints: List<Spots.Spot> = emptyList(),
+        val delay: Double? = null,
+        val item: String? = null,
+        val mines: List<net.minecraft.core.BlockPos> = emptyList(),
+        val restartMs: Long = 250
+    )
 
     /** [Setup.item]: the first bow on your hotbar. */
     const val FIRST_BOW = "first bow"
@@ -63,16 +79,37 @@ object Practice {
     private const val BONZO = "STARRED_BONZO_STAFF"
 
     /** The high EE3's 2x2 quartz platform (x 15-16, y 122, z 93-94), as Theoretical's bers mines it there. */
-    private val HEE3_MINES get() = listOf(15, 16).flatMap { x -> listOf(93, 94).map { net.minecraft.core.BlockPos(x, 122, it) } }
+    private val HEE3_MINES get() = listOf(15, 16).flatMap { x ->
+        listOf(93, 94).map { net.minecraft.core.BlockPos(x, 122, it) }
+    }
 
     /**
      * Preset [name] in section [section] from a custom practice's [code] ([PracticeCode]: its start, jobs (unless [jobs]),
      * checkpoints and start timer), holding [item]; [start] in place of the code's.
      */
-    private fun coded(section: Int, name: String, code: String, item: String?, jobs: List<String>? = null, restartMs: Long = 250, start: Spots.Spot? = null): Setup? {
-        val c = PracticeCode.decode(code) ?: return null.also { SimCore.logger.warn("[p3sim] practice preset {}: bad code {}", name, code) }
+    private fun coded(
+        section: Int,
+        name: String,
+        code: String,
+        item: String?,
+        jobs: List<String>? = null,
+        restartMs: Long = 250,
+        start: Spots.Spot? = null
+    ): Setup? {
+        val c =
+            PracticeCode.decode(code)
+                ?: return null.also { SimCore.logger.warn("[p3sim] practice preset {}: bad code {}", name, code) }
         val picked = jobs ?: P3Plan.allJobs().filter { it in c.jobs }
-        return Setup(name, section, start ?: c.start ?: return null, picked, c.checkpoints, c.delay, item, restartMs = restartMs)
+        return Setup(
+            name,
+            section,
+            start ?: c.start ?: return null,
+            picked,
+            c.checkpoints,
+            c.delay,
+            item,
+            restartMs = restartMs
+        )
     }
 
     /** The presets made from codes, decoded once. */
@@ -124,25 +161,121 @@ object Practice {
     fun presets(): List<Setup> = codedPresets().filter { it.section == 1 } + listOf(
         Setup("4 3", 1, p(108.20, 120.00, 94.00, -90.41f, 2.79f), listOf("S1 T4", "S1 T3"), delay = 3.0),
         Setup("2 1", 1, p(108.20, 120.00, 94.00, -90.41f, 2.79f), listOf("S1 T2", "S1 T1"), delay = 3.0),
-        Setup("ee2", 1, p(108.20, 120.00, 94.00, -90.41f, 2.79f), listOf("S1 west lever", "S1 east lever", "gate 1", "S2 Lights"),
-            listOf(Spots.Spot("EE2", 60.53, 132.00, 138.98, 0f)), delay = 3.0),
+        Setup(
+            "ee2",
+            1,
+            p(108.20, 120.00, 94.00, -90.41f, 2.79f),
+            listOf("S1 west lever", "S1 east lever", "gate 1", "S2 Lights"),
+            listOf(Spots.Spot("EE2", 60.53, 132.00, 138.98, 0f)),
+            delay = 3.0
+        ),
     ) + codedPresets().filter { it.section == 2 } + listOf(
-        Setup("2 -> 1", 2, p(59.47, 120.00, 125.98, -179.50f, 23.01f), listOf("S2 T1"), listOf(Spots.Spot("Checkpoint", 69.70, 109.00, 122.43, 0f)), delay = 0.0),
+        Setup(
+            "2 -> 1",
+            2,
+            p(59.47, 120.00, 125.98, -179.50f, 23.01f),
+            listOf("S2 T1"),
+            listOf(Spots.Spot("Checkpoint", 69.70, 109.00, 122.43, 0f)),
+            delay = 0.0
+        ),
         Setup("2 -> 3", 2, p(59.47, 120.00, 125.98, -179.50f, 23.01f), listOf("S2 T3"), delay = 0.0),
     ) + listOf(
         // S3 (BL: both levers; no start timer). c ->: from the high EE3 (CEE3), its 2x2 platform
         // already mined as Theoretical's bers does.
-        Setup("1 bl", 3, p(2.00, 109.00, 102.00, -175.24f, 5.83f), listOf("S3 T1", "S3 west lever", "S3 east lever"), delay = 0.0, item = BREAKER),
-        Setup("4 bl", 3, p(2.00, 109.00, 102.00, -175.24f, 5.83f), listOf("S3 T4", "S3 west lever", "S3 east lever", "gate 3"), delay = 0.0, item = BREAKER),
-        Setup("2 dev", 3, p(2.00, 109.00, 102.00, -175.24f, 5.83f), listOf("S3 T2", "S3 Arrows"), delay = 0.0, item = BREAKER),
-        Setup("3 dev", 3, p(2.00, 109.00, 102.00, -175.24f, 5.83f), listOf("S3 T3", "S3 Arrows"), listOf(Spots.Spot("CEE3", 18.70, 121.50, 91.30, 0f)), delay = 0.0, item = BONZO),
-        Setup("c -> 1", 3, p(18.70, 121.50, 91.30, 1.15f, -7.73f), listOf("S3 T1"), delay = 0.0, item = BREAKER, mines = HEE3_MINES),
-        Setup("c -> 2", 3, p(18.70, 121.50, 91.30, 1.15f, -7.73f), listOf("S3 T2"), delay = 0.0, item = BONZO, mines = HEE3_MINES),
-        Setup("c -> i3 4", 3, p(18.70, 121.50, 91.30, 1.15f, -7.73f), listOf("S3 Arrows", "S3 T4"), delay = 0.0, item = BONZO, mines = HEE3_MINES),
-        Setup("c -> 3 bl", 3, p(18.70, 121.50, 91.30, 1.15f, -7.73f), listOf("S3 T3", "S3 west lever", "S3 east lever"), delay = 0.0, item = BREAKER, mines = HEE3_MINES),
-        Setup("c -> i3 4 bl", 3, p(18.70, 121.50, 91.30, 1.15f, -7.73f), listOf("S3 Arrows", "S3 T4", "S3 west lever", "S3 east lever"), delay = 0.0, item = BONZO, mines = HEE3_MINES),
-        Setup("4 -> 4 BL", 3, p(0.97, 109.00, 77.89, 96.99f, 19.23f), listOf("S3 T4", "S3 west lever", "S3 east lever"), delay = 0.0, item = BREAKER),
-        Setup("4 -> BL", 3, p(0.97, 109.00, 77.89, 96.99f, 19.23f), listOf("S3 west lever", "S3 east lever"), delay = 0.0, item = BONZO),
+        Setup(
+            "1 bl",
+            3,
+            p(2.00, 109.00, 102.00, -175.24f, 5.83f),
+            listOf("S3 T1", "S3 west lever", "S3 east lever"),
+            delay = 0.0,
+            item = BREAKER
+        ),
+        Setup(
+            "4 bl",
+            3,
+            p(2.00, 109.00, 102.00, -175.24f, 5.83f),
+            listOf("S3 T4", "S3 west lever", "S3 east lever", "gate 3"),
+            delay = 0.0,
+            item = BREAKER
+        ),
+        Setup(
+            "2 dev",
+            3,
+            p(2.00, 109.00, 102.00, -175.24f, 5.83f),
+            listOf("S3 T2", "S3 Arrows"),
+            delay = 0.0,
+            item = BREAKER
+        ),
+        Setup(
+            "3 dev",
+            3,
+            p(2.00, 109.00, 102.00, -175.24f, 5.83f),
+            listOf("S3 T3", "S3 Arrows"),
+            listOf(Spots.Spot("CEE3", 18.70, 121.50, 91.30, 0f)),
+            delay = 0.0,
+            item = BONZO
+        ),
+        Setup(
+            "c -> 1",
+            3,
+            p(18.70, 121.50, 91.30, 1.15f, -7.73f),
+            listOf("S3 T1"),
+            delay = 0.0,
+            item = BREAKER,
+            mines = HEE3_MINES
+        ),
+        Setup(
+            "c -> 2",
+            3,
+            p(18.70, 121.50, 91.30, 1.15f, -7.73f),
+            listOf("S3 T2"),
+            delay = 0.0,
+            item = BONZO,
+            mines = HEE3_MINES
+        ),
+        Setup(
+            "c -> i3 4",
+            3,
+            p(18.70, 121.50, 91.30, 1.15f, -7.73f),
+            listOf("S3 Arrows", "S3 T4"),
+            delay = 0.0,
+            item = BONZO,
+            mines = HEE3_MINES
+        ),
+        Setup(
+            "c -> 3 bl",
+            3,
+            p(18.70, 121.50, 91.30, 1.15f, -7.73f),
+            listOf("S3 T3", "S3 west lever", "S3 east lever"),
+            delay = 0.0,
+            item = BREAKER,
+            mines = HEE3_MINES
+        ),
+        Setup(
+            "c -> i3 4 bl",
+            3,
+            p(18.70, 121.50, 91.30, 1.15f, -7.73f),
+            listOf("S3 Arrows", "S3 T4", "S3 west lever", "S3 east lever"),
+            delay = 0.0,
+            item = BONZO,
+            mines = HEE3_MINES
+        ),
+        Setup(
+            "4 -> 4 BL",
+            3,
+            p(0.97, 109.00, 77.89, 96.99f, 19.23f),
+            listOf("S3 T4", "S3 west lever", "S3 east lever"),
+            delay = 0.0,
+            item = BREAKER
+        ),
+        Setup(
+            "4 -> BL",
+            3,
+            p(0.97, 109.00, 77.89, 96.99f, 19.23f),
+            listOf("S3 west lever", "S3 east lever"),
+            delay = 0.0,
+            item = BONZO
+        ),
     ) + codedPresets().filter { it.section > 3 }
 
     /** The menu's columns per section: each a heading and its presets by name, in order (any not listed last, under Other). */
@@ -170,35 +303,53 @@ object Practice {
     fun presetGroups(s: Int): List<Pair<String, List<Setup>>> {
         val all = presets().filter { it.section == s }
         val byName = all.associateBy { it.name }
-        val groups = GROUPS[s].orEmpty().map { (h, names) -> h to names.mapNotNull { byName[it] } }.filter { it.second.isNotEmpty() }
+        val groups = GROUPS[s].orEmpty().map { (h, names) ->
+            h to names.mapNotNull { byName[it] }
+        }.filter { it.second.isNotEmpty() }
         val listed = groups.flatMap { it.second }.toSet()
         val rest = all.filter { it !in listed }
         return if (rest.isEmpty()) groups else groups + ("Other" to rest)
     }
 
     /** Starts preset [name] (again). */
-    fun startPreset(name: String) { presets().firstOrNull { it.name == name }?.let { launch(it) } }
+    fun startPreset(name: String) {
+        presets().firstOrNull { it.name == name }?.let { launch(it) }
+    }
 
     private var ee: P3Plan.EarlyEnter? = null
 
     /** Starts section [s]'s practice (again): your role's part of it. */
-    fun start(s: Int) { setup = null; launch("S$s", s) }
+    fun start(s: Int) {
+        setup = null
+        launch("S$s", s)
+    }
 
     /** Starts the custom practice (again). */
     fun startCustom() {
         val at = customStart
-        if (at == null || customSection !in 1..4) { Sim.note("Set the custom practice's §fStart Position§7 first (Practice tab)."); return }
+        if (at == null ||
+            customSection !in 1..4
+        ) {
+            Sim.note("Set the custom practice's §fStart Position§7 first (Practice tab).")
+            return
+        }
         // The jobs in plan order, section by section; the fight starts at the earliest section (the start's or a job's).
         val jobs = (1..4).flatMap { s -> P3Plan.jobsIn(s).filter { it in customJobs } }
         val s = (jobs.map { sectionOf(it) }.filter { it in 1..4 } + customSection).min()
         launch(Setup("Custom", s, at, jobs, checkpoints.toList()))
     }
 
-    private fun launch(set: Setup) { setup = set; launch(set.name, set.section) }
+    private fun launch(set: Setup) {
+        setup = set
+        launch(set.name, set.section)
+    }
 
     private fun launch(m: String, s: Int) {
-        mode = m; section = s
-        tasks = emptyList(); ticks = 0; endTicks = -1
+        mode = m
+        section = s
+        tasks = emptyList()
+        ticks = 0
+        endTicks = -1
         // The last try's times come down at once (the Section Time too, not only once the start timer ends).
         quoi.module.impl.floor7.p3sim.practice.TermInfo.simClearTime()
         startedMs = System.currentTimeMillis()
@@ -231,7 +382,13 @@ object Practice {
     fun clickRestarts() = active && endTicks >= 0 && System.currentTimeMillis() - endMs >= (setup?.restartMs ?: 250)
 
     /** Out of practice mode (any other start, Stop). */
-    fun exit() { mode = null; section = 0; setup = null; tasks = emptyList(); endTicks = -1 }
+    fun exit() {
+        mode = null
+        section = 0
+        setup = null
+        tasks = emptyList()
+        endTicks = -1
+    }
 
     /** Your jobs that are section [s]'s in practice: done in it, as the plan times them, in that order. */
     fun jobs(s: Int): List<String> {
@@ -246,38 +403,54 @@ object Practice {
     /** The last section with a job of this practice (a custom one can run across several): the ones before it end as usual. */
     fun lastSection(): Int = (practiceJobs().map { sectionOf(it) }.filter { it in 1..4 } + section).max()
 
-    fun sectionOf(job: String) = job.removePrefix("gate ").toIntOrNull() ?: job.removePrefix("S").substringBefore(' ').toIntOrNull() ?: 0
+    fun sectionOf(job: String) =
+        job.removePrefix("gate ").toIntOrNull() ?: job.removePrefix("S").substringBefore(' ').toIntOrNull() ?: 0
 
     /** Where the practice puts you: the custom start; your spawn (S1), the early enter into it, else its start. */
     fun startSpot(): Spots.Spot = setup?.start ?: when (val s = section) {
         1 -> P3Plan.customSpot("spawn") ?: Spots.p3Start(1)
-        else -> P3Plan.earlyEnters.firstOrNull { it.into == s && (s != 4 || it.on) }?.let { P3Plan.eeSpot(it) } ?: Spots.p3Start(s)
+        else -> P3Plan.earlyEnters.firstOrNull { it.into == s && (s != 4 || it.on) }?.let { P3Plan.eeSpot(it) }
+            ?: Spots.p3Start(s)
     }
 
     /** The start timer (the menu's slider): seconds you stand placed before anything is up and the clock runs. */
     @Volatile var startDelay = 0.0
         private set
     val holdTicks get() = Math.round((setup?.delay ?: startDelay) * 20).toInt()
-    fun setStartDelay(v: Double) { startDelay = v.coerceIn(0.0, 5.0); save() }
+    fun setStartDelay(v: Double) {
+        startDelay = v.coerceIn(0.0, 5.0)
+        save()
+    }
 
     /** The phase's tick its practice really started (after the start timer). */
     private var startT = 0
 
     /** A start timer of [n] ticks begins. */
-    fun hold(n: Int) { tasks = emptyList(); ticks = -n; endTicks = -1 }
-    fun holdTick(t: Int, n: Int) { ticks = t - n }
+    fun hold(n: Int) {
+        tasks = emptyList()
+        ticks = -n
+        endTicks = -1
+    }
+    fun holdTick(t: Int, n: Int) {
+        ticks = t - n
+    }
 
     /** GoldorPhase's start, in practice (at phase tick [t]): the tasks. */
     fun begin(s: Int, t: Int) {
         startT = t
         val list = practiceJobs().map { Task(it, label(it)) }.toMutableList()
         ee = null
-        if (custom) checkpointsNow.forEachIndexed { i, c -> list += Task("cp $i", if (c.name.startsWith("Checkpoint") || c.name == "set") "Checkpoint ${i + 1}" else c.name) }
+        if (custom) checkpointsNow.forEachIndexed { i, c ->
+            list +=
+                Task("cp $i", if (c.name.startsWith("Checkpoint") || c.name == "set") "Checkpoint ${i + 1}" else c.name)
+        }
         else {
             ee = P3Plan.ee(if (s == 4) 5 else s + 1)?.takeIf { it.byYou }
             ee?.let { list += Task("ee ${it.key}", it.label) }
         }
-        tasks = list; ticks = 0; endTicks = -1
+        tasks = list
+        ticks = 0
+        endTicks = -1
         if (list.isEmpty()) Sim.note("Practice §f$mode§7: nothing to do in it.")
         else Sim.note("Practice §f$mode§7: ${list.joinToString("§8, §7") { it.label }}.")
     }
@@ -300,8 +473,13 @@ object Practice {
                 task.id.startsWith("ee ") -> p != null && tasks.all { it === task || it.at >= 0 } &&
                     ee?.let { onSpot(P3Plan.eeSpot(it), 1.5, p.x, p.y, p.z) } == true
                 // Checkpoints: in order.
-                task.id.startsWith("cp ") -> p != null && tasks.subList(0, i).none { it.id.startsWith("cp ") && it.at < 0 } &&
-                    checkpointsNow.getOrNull(task.id.removePrefix("cp ").toInt())?.let { onSpot(it, 1.0, p.x, p.y, p.z) } == true
+                task.id.startsWith("cp ") ->
+                    p != null &&
+                        tasks.subList(0, i).none { it.id.startsWith("cp ") && it.at < 0 } &&
+                        checkpointsNow.getOrNull(task.id.removePrefix("cp ").toInt())?.let {
+                            onSpot(it, 1.0, p.x, p.y, p.z)
+                        } ==
+                        true
                 else -> phase.stations.firstOrNull { it.id == task.id }?.done == true
             }
             if (done) task.at = now
@@ -314,15 +492,21 @@ object Practice {
      * same way: an imported spot is to 1/32 block ([PracticeCode]), so rounding its 109.9375 would want 109.94.
      */
     private fun onSpot(s: Spots.Spot, r: Double, x: Double, y: Double, z: Double): Boolean {
-        val dx = x - s.x; val dz = z - s.z
-        return dx * dx + dz * dz <= r * r && Math.floor(y * 100 + 1e-6).toLong() == Math.floor(s.y * 100 + 1e-6).toLong()
+        val dx = x - s.x
+        val dz = z - s.z
+        return dx * dx + dz * dz <= r * r &&
+            Math.floor(y * 100 + 1e-6).toLong() == Math.floor(s.y * 100 + 1e-6).toLong()
     }
 
     private fun finish() {
         val end = tasks.maxOf { it.at }
-        ticks = end; endTicks = end; endMs = System.currentTimeMillis()
-        Sim.note("Practice §f${mode}§7 ${secs(end)}s${Stats.best("Practice $mode", end)}§7: " +
-            tasks.joinToString("§8, §7") { "${it.label} §f${secs(it.at)}" })
+        ticks = end
+        endTicks = end
+        endMs = System.currentTimeMillis()
+        Sim.note(
+            "Practice §f$mode§7 ${secs(end)}s${Stats.best("Practice $mode", end)}§7: " +
+                tasks.joinToString("§8, §7") { "${it.label} §f${secs(it.at)}" }
+        )
     }
 
     fun secs(ticks: Int) = String.format(Locale.ROOT, "%.2f", ticks / 20.0)
@@ -373,9 +557,11 @@ object Practice {
 
     /** Where it starts (null: not set), its section, the jobs left to you there, and the checkpoints. */
     @Volatile var customStart: Spots.Spot? = null
+
     /** What you held when you set the start ([itemKey]): held again whenever the custom practice places you. */
     @Volatile var customItem: String? = null
         private set
+
     @Volatile var customSection = 0
         private set
     val customJobs = LinkedHashSet<String>()
@@ -409,7 +595,17 @@ object Practice {
     }
 
     /** No custom practice: start, jobs, checkpoints and leap waypoints gone, the start timer back to 0. */
-    fun clearCustom() { customStart = null; customItem = null; customSection = 0; customJobs.clear(); checkpoints.clear(); leapWaypoints.clear(); startDelay = 0.0; save() }
+    fun clearCustom() {
+        customStart = null
+        customItem = null
+        customSection = 0
+        customJobs.clear()
+        checkpoints.clear()
+        leapWaypoints.clear()
+        startDelay =
+            0.0
+        save()
+    }
 
     /** An item as the start remembers it: its SkyBlock id, else its name. */
     fun itemKey(s: net.minecraft.world.item.ItemStack): String? =
@@ -420,13 +616,28 @@ object Practice {
         val set = setup ?: return
         val key = (if (set.name == "Custom") customItem else set.item) ?: return
         val inv = player.inventory
-        val slot = (0..8).firstOrNull { val s = inv.getItem(it); if (key == FIRST_BOW) s.item is net.minecraft.world.item.BowItem else itemKey(s) == key } ?: return
+        val slot =
+            (0..8).firstOrNull {
+                val s = inv.getItem(it)
+                if (key ==
+                    FIRST_BOW
+                ) s.item is net.minecraft.world.item.BowItem else itemKey(s) == key
+            }
+                ?: return
         inv.selectedSlot = slot
         player.connection.send(net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket(slot))
     }
 
     /** The custom practice as a code to share ([PracticeCode]). */
-    fun exportCode(): String = PracticeCode.encode(PracticeCode.Custom(customStart, customJobs.toSet(), checkpoints.toList(), leapWaypoints.toList(), startDelay))
+    fun exportCode(): String = PracticeCode.encode(
+        PracticeCode.Custom(
+            customStart,
+            customJobs.toSet(),
+            checkpoints.toList(),
+            leapWaypoints.toList(),
+            startDelay
+        )
+    )
 
     /** Replaces the custom practice with the one in [code]; false: not a code. */
     fun importCode(code: String): Boolean {
@@ -434,9 +645,12 @@ object Practice {
         customStart = c.start
         customItem = null
         customSection = c.start?.let { sectionAt(it.x, it.y, it.z) } ?: 0
-        customJobs.clear(); customJobs += c.jobs
-        checkpoints.clear(); checkpoints += c.checkpoints
-        leapWaypoints.clear(); leapWaypoints += c.leaps
+        customJobs.clear()
+        customJobs += c.jobs
+        checkpoints.clear()
+        checkpoints += c.checkpoints
+        leapWaypoints.clear()
+        leapWaypoints += c.leaps
         startDelay = c.delay
         save()
         return true
@@ -448,30 +662,52 @@ object Practice {
     /** The next leap slot (1-4) gets [spot]; 0: all four are set already. */
     fun addLeapWaypoint(spot: Spots.Spot): Int {
         if (leapWaypoints.size >= 4) return 0
-        leapWaypoints += spot; save()
+        leapWaypoints += spot
+        save()
         return leapWaypoints.size
     }
 
-    fun removeLeapWaypoint() { if (leapWaypoints.isNotEmpty()) leapWaypoints.removeAt(leapWaypoints.size - 1); save() }
+    fun removeLeapWaypoint() {
+        if (leapWaypoints.isNotEmpty()) leapWaypoints.removeAt(leapWaypoints.size - 1)
+        save()
+    }
 
     /** Where leap menu slot [i] (0-3) lands in the custom practice running, null: as usual. */
     fun leapWaypoint(i: Int): Spots.Spot? = if (setup?.name == "Custom") leapWaypoints.getOrNull(i) else null
 
-    fun addCheckpoint(spot: Spots.Spot) { checkpoints += spot; save() }
-    fun removeCheckpoint() { if (checkpoints.isNotEmpty()) checkpoints.removeAt(checkpoints.size - 1); save() }
+    fun addCheckpoint(spot: Spots.Spot) {
+        checkpoints += spot
+        save()
+    }
+    fun removeCheckpoint() {
+        if (checkpoints.isNotEmpty()) checkpoints.removeAt(checkpoints.size - 1)
+        save()
+    }
 
-    private class Saved(val start: List<Double>? = null, val section: Int? = null, val jobs: List<String>? = null, val checkpoints: List<List<Double>>? = null, val startDelay: Double? = null, val leaps: List<List<Double>>? = null, val item: String? = null,
-                        val menuTab: String? = null, val menuSection: Int? = null)
+    private class Saved(
+        val start: List<Double>? = null,
+        val section: Int? = null,
+        val jobs: List<String>? = null,
+        val checkpoints: List<List<Double>>? = null,
+        val startDelay: Double? = null,
+        val leaps: List<List<Double>>? = null,
+        val item: String? = null,
+        val menuTab: String? = null,
+        val menuSection: Int? = null
+    )
 
     /** The sim menu's tab and Practice section when it last closed (SimRestartScreen opens on them). */
     @Volatile var menuTab: String? = null
         private set
+
     @Volatile var menuSection = 1
         private set
 
     fun saveMenu(tab: String?, section: Int) {
         if (tab == menuTab && section == menuSection) return
-        menuTab = tab; menuSection = section; save()
+        menuTab = tab
+        menuSection = section
+        save()
     }
 
     private val gson = GsonBuilder().setPrettyPrinting().create()
@@ -487,10 +723,21 @@ object Practice {
             customStart = s.start?.takeIf { it.size >= 5 }?.let { spot("Start", it) }
             customSection = s.section ?: 0
             customItem = s.item
-            customJobs.clear(); s.jobs?.let { customJobs += it }
+            customJobs.clear()
+            s.jobs?.let { customJobs += it }
             startDelay = s.startDelay ?: 0.0
-            checkpoints.clear(); s.checkpoints?.forEachIndexed { i, v -> if (v.size >= 5) checkpoints += spot("Checkpoint ${i + 1}", v) }
-            leapWaypoints.clear(); s.leaps?.forEachIndexed { i, v -> if (v.size >= 5 && i < 4) leapWaypoints += spot("Leap ${i + 1}", v) }
+            checkpoints.clear()
+            s.checkpoints?.forEachIndexed { i, v ->
+                if (v.size >=
+                    5
+                ) checkpoints += spot("Checkpoint ${i + 1}", v)
+            }
+            leapWaypoints.clear()
+            s.leaps?.forEachIndexed { i, v ->
+                if (v.size >= 5 &&
+                    i < 4
+                ) leapWaypoints += spot("Leap ${i + 1}", v)
+            }
             menuTab = s.menuTab
             menuSection = s.menuSection?.takeIf { it in 1..4 } ?: 1
         }
@@ -499,8 +746,21 @@ object Practice {
     private fun save() {
         SimCore.safely("p3sim practice save") {
             file.parentFile.mkdirs()
-            file.writeText(gson.toJson(Saved(customStart?.let { list(it) }, customSection, customJobs.toList(), checkpoints.map { list(it) }, startDelay, leapWaypoints.map { list(it) }, customItem,
-                menuTab, menuSection)))
+            file.writeText(
+                gson.toJson(
+                    Saved(
+                        customStart?.let {
+                            list(it)
+                        },
+                        customSection, customJobs.toList(),
+                        checkpoints.map {
+                            list(it)
+                        },
+                        startDelay, leapWaypoints.map { list(it) }, customItem,
+                        menuTab, menuSection
+                    )
+                )
+            )
         }
     }
 }

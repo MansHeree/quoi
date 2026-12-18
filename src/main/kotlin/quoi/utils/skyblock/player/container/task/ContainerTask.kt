@@ -50,6 +50,7 @@ class ContainerTask(
         internal set
     internal var skippedLast = false
     internal var ticksSinceLastClick = Int.MAX_VALUE
+
     /** When the task last clicked (System.nanoTime), 0 for never: its close waits a whole tick after it. */
     internal var lastClickAt = 0L
     internal var containerRevision = 0L
@@ -57,13 +58,16 @@ class ContainerTask(
     internal var cleanupAllowed = true
     internal var cancellationRequested = false
     internal var silentInventoryOpen = false
+
     /** On success its menu is left for the server to close (a leap menu closes as you leap); otherwise it's closed at the end. */
     internal var leaveOpen = false
 
     private val blocksForMenu: Boolean
         get() = !completed && settings.silent && mc.gui.screen() == null &&
-            (silentInventoryOpen ||
-                mc.player?.let { it.containerMenu !== it.inventoryMenu } == true)
+            (
+                silentInventoryOpen ||
+                    mc.player?.let { it.containerMenu !== it.inventoryMenu } == true
+                )
 
     val stopsMovement: Boolean
         get() = !settings.invWalk && blocksForMenu
@@ -193,7 +197,13 @@ class ContainerTaskBuilder(val force: Boolean) {
         timeout: Int = 20,
         failureMessage: String? = null,
         ignoreOthers: Boolean = false,
-    ) = awaitContainer(Regex(Regex.escape(name), RegexOption.IGNORE_CASE), waitForItems, timeout, failureMessage, ignoreOthers)
+    ) = awaitContainer(
+        Regex(Regex.escape(name), RegexOption.IGNORE_CASE),
+        waitForItems,
+        timeout,
+        failureMessage,
+        ignoreOthers
+    )
 
     /**
      * Applies [awaitContainer] before each action.
@@ -241,8 +251,7 @@ class ContainerTaskBuilder(val force: Boolean) {
      * @param name container name to catch
      * @param timeout time to keep the catch active (server ticks). 0 disables the catch, must not be negative
      */
-    fun catchContainer(name: Regex, timeout: Int = 20) =
-        actions.add(ContainerAction.CatchContainer(name, timeout))
+    fun catchContainer(name: Regex, timeout: Int = 20) = actions.add(ContainerAction.CatchContainer(name, timeout))
 
     fun catchContainer(name: String, timeout: Int = 20) =
         catchContainer(Regex(Regex.escape(name), RegexOption.IGNORE_CASE), timeout)
@@ -312,5 +321,8 @@ fun containerTask(
     reportErrors: Boolean = true,
     builder: ContainerTaskBuilder.() -> Unit
 ): ContainerTask = ContainerTaskBuilder(force).apply(builder).run {
-    ContainerTask(name, actions.toList(), force, settings, onComplete, onFinished, reportErrors).also { it.leaveOpen = leaveOpen }
+    ContainerTask(name, actions.toList(), force, settings, onComplete, onFinished, reportErrors).also {
+        it.leaveOpen =
+            leaveOpen
+    }
 }

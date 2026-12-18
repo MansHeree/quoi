@@ -15,9 +15,9 @@ class RsaFrame(val cx: Int, val cz: Int, val turn: Int) {
         fun of(room: OdonRoom): RsaFrame? {
             val turn = when (room.rotation) {
                 Rotations.SOUTH -> 0 // top left
-                Rotations.WEST -> 1  // top right
+                Rotations.WEST -> 1 // top right
                 Rotations.NORTH -> 2 // bottom right
-                Rotations.EAST -> 3  // bottom left
+                Rotations.EAST -> 3 // bottom left
                 Rotations.NONE -> return null
             }
             return RsaFrame(room.clayPos.x - room.rotation.x, room.clayPos.z - room.rotation.z, turn)
@@ -34,6 +34,7 @@ class RsaFrame(val cx: Int, val cz: Int, val turn: Int) {
     // RoomUtils.rotateReal: about the block centre
     private fun rotateReal(p: Vec3): Vec3 =
         if (turn == 0) p else turn(p.x - 0.5, p.y, p.z - 0.5, turn).add(0.5, 0.0, 0.5)
+
     // RoomUtils.rotateRealFixed: about the origin (blocks and directions)
     fun rotateRealFixed(p: Vec3): Vec3 = turn(p.x, p.y, p.z, turn)
     private fun rotateRelative(p: Vec3): Vec3 =
@@ -42,6 +43,7 @@ class RsaFrame(val cx: Int, val cz: Int, val turn: Int) {
 
     /** RoomUtils.getRealPosition: ring positions and warp/boom targets. */
     fun real(local: Vec3): Vec3 = rotateReal(local).add(cx.toDouble(), 0.0, cz.toDouble())
+
     /** RoomUtils.getRealPositionFixed: break blocks. */
     fun realFixed(local: Vec3): Vec3 = rotateRealFixed(local).add(cx.toDouble(), 0.0, cz.toDouble())
     fun relative(world: Vec3): Vec3 = rotateRelative(world.subtract(cx.toDouble(), 0.0, cz.toDouble()))

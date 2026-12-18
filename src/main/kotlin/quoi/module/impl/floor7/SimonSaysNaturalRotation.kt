@@ -29,7 +29,16 @@ internal class SimonSaysNaturalRotation(
         val previous = previousFrameNanos
         previousFrameNanos = nowNanos
         if (previous == null) {
-            segmentEnd = step(segmentStart.yaw, segmentStart.pitch, targetYaw, targetPitch, mouseSensitivity, simulationMillis, fps)
+            segmentEnd =
+                step(
+                    segmentStart.yaw,
+                    segmentStart.pitch,
+                    targetYaw,
+                    targetPitch,
+                    mouseSensitivity,
+                    simulationMillis,
+                    fps
+                )
             return segmentStart
         }
         if (segmentStart.finished) return segmentStart
@@ -40,7 +49,16 @@ internal class SimonSaysNaturalRotation(
             segmentNanos -= 50_000_000L
             simulationMillis += 50L
             if (segmentStart.finished) return segmentStart
-            segmentEnd = step(segmentStart.yaw, segmentStart.pitch, targetYaw, targetPitch, mouseSensitivity, simulationMillis, fps)
+            segmentEnd =
+                step(
+                    segmentStart.yaw,
+                    segmentStart.pitch,
+                    targetYaw,
+                    targetPitch,
+                    mouseSensitivity,
+                    simulationMillis,
+                    fps
+                )
         }
 
         val end = requireNotNull(segmentEnd)
@@ -52,7 +70,15 @@ internal class SimonSaysNaturalRotation(
         )
     }
 
-    private fun step(yaw: Double, pitch: Double, targetYaw: Double, targetPitch: Double, mouseSensitivity: Double, nowMillis: Long, fps: Int): Step {
+    private fun step(
+        yaw: Double,
+        pitch: Double,
+        targetYaw: Double,
+        targetPitch: Double,
+        mouseSensitivity: Double,
+        nowMillis: Long,
+        fps: Int
+    ): Step {
         val deltaYaw = wrap(targetYaw - yaw)
         val deltaPitch = targetPitch - pitch
         if (abs(deltaYaw) <= 1.0 && abs(deltaPitch) <= 1.0) {
@@ -78,7 +104,13 @@ internal class SimonSaysNaturalRotation(
         return Step(newYaw, newPitch.coerceIn(-90.0, 90.0), false)
     }
 
-    private fun quantize(yaw: Double, pitch: Double, targetYaw: Double, targetPitch: Double, mouseSensitivity: Double): Step {
+    private fun quantize(
+        yaw: Double,
+        pitch: Double,
+        targetYaw: Double,
+        targetPitch: Double,
+        mouseSensitivity: Double
+    ): Step {
         val multiplier = sensitivity(mouseSensitivity).pow(3) * 8 * 0.15
         return Step(
             yaw + (((targetYaw - yaw) / multiplier).roundToInt() * multiplier),

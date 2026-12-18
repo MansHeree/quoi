@@ -182,7 +182,11 @@ object Config : EventListener {
             }
             // settings saved under older names are turned into today's before they're read
             val upgraded = ModuleManager.getModuleByName(name)?.let { owner ->
-                owner.upgradeSettings(JsonObject().apply { settings.forEach { (key, value) -> add(key, value) } }).asMap()
+                owner.upgradeSettings(
+                    JsonObject().apply {
+                        settings.forEach { (key, value) -> add(key, value) }
+                    }
+                ).asMap()
             } ?: settings
             put(name.lowercase(), ModuleValues(enabled, upgraded.mapKeys { (key, _) -> key.lowercase() }))
         }

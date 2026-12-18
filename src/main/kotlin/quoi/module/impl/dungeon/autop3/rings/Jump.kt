@@ -7,6 +7,7 @@ import quoi.config.TypeName
 @TypeName("jump")
 class JumpAction : P3Action {
     override val colour get() = Colour.GREEN
+
     @Transient
     override val priority = 60
     override suspend fun execute(player: LocalPlayer) {

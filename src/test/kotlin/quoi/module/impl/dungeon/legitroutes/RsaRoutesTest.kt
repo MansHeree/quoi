@@ -19,7 +19,8 @@ class RsaRoutesTest {
     @Test fun parsesIntoQuoiRoomCoordinates() {
         val nodes = RsaRoutes.parse(json).getValue("Test")
         assertEquals(listOf("etherwarp", "break", "use"), nodes.map { it.type })
-        assertEquals(15.5, nodes[0].pos.x); assertEquals(6.5, nodes[0].pos.z)
+        assertEquals(15.5, nodes[0].pos.x)
+        assertEquals(6.5, nodes[0].pos.z)
         // RSA's target point is kept exactly
         assertEquals(59.0, nodes[0].target!!.y)
         assertEquals(BlockPos(17, 69, 17), nodes[1].blocks.first())

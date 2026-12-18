@@ -3,9 +3,9 @@ package quoi.module.impl.floor7.p3sim
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Holder
 import net.minecraft.network.chat.Component
+import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket
 import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket
 import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket
-import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.sounds.SoundEvent
@@ -40,6 +40,7 @@ object Sim {
 
     /** Inside [everyone]: what's said goes to the whole party, even from one player's action. */
     private var all = false
+
     /** Whether [everyone] is in force (what's queued from it keeps it). */
     val toAll: Boolean get() = all && SimServer.server?.isSameThread == true
 
@@ -50,13 +51,21 @@ object Sim {
     val host: ServerPlayer? get() = SimServer.player
 
     // By account too: while the host joins they aren't in the player list yet (their arrival's hotbar was read as a joiner's: none).
-    fun isHost(p: ServerPlayer?) = p != null && (p === SimServer.player || p.uuid == SimServer.server?.singleplayerProfile?.id())
+    fun isHost(p: ServerPlayer?) =
+        p != null && (p === SimServer.player || p.uuid == SimServer.server?.singleplayerProfile?.id())
 
     /** Runs [run] as [p]'s: [player], [me], chat, titles and sounds are theirs, and so is what [run] queues ([Fight.later]). */
     fun <T> asPlayer(p: ServerPlayer?, toAll: Boolean = false, run: () -> T): T {
-        val was = actor; val wasAll = all
-        actor = p; all = toAll
-        try { return run() } finally { actor = was; all = wasAll }
+        val was = actor
+        val wasAll = all
+        actor = p
+        all = toAll
+        try {
+            return run()
+        } finally {
+            actor = was
+            all = wasAll
+        }
     }
 
     /**
@@ -66,22 +75,36 @@ object Sim {
     @JvmStatic fun enterPacket(p: ServerPlayer) {
         val s = SimServer.server ?: return
         if (!s.isSameThread || p.level().server !== s) return
-        actor = p; all = false
+        actor = p
+        all = false
     }
 
-    @JvmStatic fun leavePacket(p: ServerPlayer) { if (actor === p && SimServer.server?.isSameThread == true) actor = null }
+    @JvmStatic fun leavePacket(p: ServerPlayer) {
+        if (actor === p &&
+            SimServer.server?.isSameThread == true
+        ) actor = null
+    }
 
     /** Back to the fight's own (the head of each tick). */
-    fun clearActor() { actor = null; all = false }
+    fun clearActor() {
+        actor = null
+        all = false
+    }
 
     /** Runs [run] once for each player in the sim, as theirs ([asPlayer]). */
-    fun forEachPlayer(run: (ServerPlayer) -> Unit) { for (p in players()) asPlayer(p) { run(p) } }
+    fun forEachPlayer(run: (ServerPlayer) -> Unit) {
+        for (p in players()) asPlayer(p) { run(p) }
+    }
 
     /** Runs [run] with what it says going to everyone (a progress line, a boss line, a gate), whoever caused it. */
     fun <T> everyone(run: () -> T): T {
         val wasAll = all
         all = true
-        try { return run() } finally { all = wasAll }
+        try {
+            return run()
+        } finally {
+            all = wasAll
+        }
     }
 
     /** Who hears a line: the acting player alone, or (the fight's own, or [everyone]) the whole party. */
@@ -101,10 +124,15 @@ object Sim {
     fun guardBlocks() {
         if (guarded) return
         guarded = true
-        net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.BEFORE.register { level, _, _, _, _ -> !SimServer.isSimLevel(level) }
+        net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.BEFORE.register { level, _, _, _, _ ->
+            !SimServer.isSimLevel(level)
+        }
         // Registered after SimItems' hooks, so it only sees what they passed on (a block item's placement).
         net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register { _, level, _, _ ->
-            if (SimServer.isSimLevel(level)) net.minecraft.world.InteractionResult.FAIL else net.minecraft.world.InteractionResult.PASS
+            if (SimServer.isSimLevel(
+                    level
+                )
+            ) net.minecraft.world.InteractionResult.FAIL else net.minecraft.world.InteractionResult.PASS
         }
     }
 
@@ -133,9 +161,11 @@ object Sim {
     /** A line to everyone but the acting player (what the others see of someone's death, say). */
     fun chatOthers(text: String) {
         val a = acting ?: return
-        for (p in players()) if (p !== a) {
-            if (isHost(p)) Recorder.event(text)
-            p.sendSystemMessage(Component.literal(text))
+        for (p in players()) {
+            if (p !== a) {
+                if (isHost(p)) Recorder.event(text)
+                p.sendSystemMessage(Component.literal(text))
+            }
         }
     }
 
@@ -148,7 +178,12 @@ object Sim {
         var style = net.minecraft.network.chat.Style.EMPTY
         val sb = StringBuilder()
         var i = 0
-        fun flush() { if (sb.isNotEmpty()) { out.append(Component.literal(sb.toString()).withStyle(style)); sb.clear() } }
+        fun flush() {
+            if (sb.isNotEmpty()) {
+                out.append(Component.literal(sb.toString()).withStyle(style))
+                sb.clear()
+            }
+        }
         while (i < text.length) {
             val c = text[i]
             if (c == '§' && i + 1 < text.length) {
@@ -156,11 +191,15 @@ object Sim {
                 if (f != null) {
                     flush()
                     style = if (f == net.minecraft.ChatFormatting.RESET) net.minecraft.network.chat.Style.EMPTY
-                        else if (net.minecraft.network.chat.TextColor.fromLegacyFormat(f) != null) net.minecraft.network.chat.Style.EMPTY.withColor(f) else style.applyFormat(f)
-                    i += 2; continue
+                    else if (net.minecraft.network.chat.TextColor.fromLegacyFormat(f) !=
+                        null
+                    ) net.minecraft.network.chat.Style.EMPTY.withColor(f) else style.applyFormat(f)
+                    i += 2
+                    continue
                 }
             }
-            sb.append(c); i++
+            sb.append(c)
+            i++
         }
         flush()
         return out
@@ -189,14 +228,42 @@ object Sim {
      * A sound: at [at] in the world (heard there by whoever is near), or with no [at] at the player it's for: the
      * acting player alone, or (the fight's own, [everyone]) each player at their own position.
      */
-    fun sound(sound: SoundEvent, volume: Float = 1f, pitch: Float = 1f, at: Vec3? = null, source: SoundSource = SoundSource.MASTER) {
-        if (at != null) { level.playSound(null, at.x, at.y, at.z, sound, source, volume, pitch); return }
+    fun sound(
+        sound: SoundEvent,
+        volume: Float = 1f,
+        pitch: Float = 1f,
+        at: Vec3? = null,
+        source: SoundSource = SoundSource.MASTER
+    ) {
+        if (at != null) {
+            level.playSound(null, at.x, at.y, at.z, sound, source, volume, pitch)
+            return
+        }
         val holder = net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound)
         val seed = level.random.nextLong()
-        for (p in audience()) p.connection.send(net.minecraft.network.protocol.game.ClientboundSoundPacket(holder, source, p.x, p.y, p.z, volume, pitch, seed))
+        for (p in audience()) {
+            p.connection.send(
+                net.minecraft.network.protocol.game.ClientboundSoundPacket(
+                    holder,
+                    source,
+                    p.x,
+                    p.y,
+                    p.z,
+                    volume,
+                    pitch,
+                    seed
+                )
+            )
+        }
     }
 
-    fun sound(sound: Holder<SoundEvent>, volume: Float = 1f, pitch: Float = 1f, at: Vec3? = null, source: SoundSource = SoundSource.MASTER) = sound(sound.value(), volume, pitch, at, source)
+    fun sound(
+        sound: Holder<SoundEvent>,
+        volume: Float = 1f,
+        pitch: Float = 1f,
+        at: Vec3? = null,
+        source: SoundSource = SoundSource.MASTER
+    ) = sound(sound.value(), volume, pitch, at, source)
 
     fun <T : Entity> spawn(e: T): T {
         e.addTag(TAG)
@@ -236,16 +303,25 @@ object Sim {
 class PerPlayer<T>(private val init: () -> T) : kotlin.properties.ReadWriteProperty<Any?, T> {
     private class Box<T>(var v: T)
     private val map = java.util.concurrent.ConcurrentHashMap<java.util.UUID, Box<T>>()
-    init { all += this }
+    init {
+        all += this
+    }
     private fun box(): Box<T> = map.getOrPut(Sim.player?.uuid ?: NOBODY) { Box(init()) }
     override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>): T = box().v
-    override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: T) { box().v = value }
+    override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: T) {
+        box().v = value
+    }
+
     /** Every player's value, as it stands. */
     fun values(): List<T> = map.values.map { it.v }
     companion object {
         private val NOBODY = java.util.UUID(0, 0)
+
         /** Weakly: a phase's own go with it. */
-        private val all = java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(java.util.WeakHashMap<PerPlayer<*>, Boolean>()))
+        private val all = java.util.Collections.synchronizedSet(
+            java.util.Collections.newSetFromMap(java.util.WeakHashMap<PerPlayer<*>, Boolean>())
+        )
+
         /** Everyone's values back to new (a new sim). */
         fun clearAll() = synchronized(all) { all.toList() }.forEach { it.map.clear() }
     }

@@ -23,6 +23,7 @@ object LagRuntime {
 
     /** The preset the player chose in the settings (P3Sim's Lag Preset). */
     @Volatile var settingPreset: LagPreset = LagPreset.OFF
+
     /** UNMEASURED catch-up pace (times the tick rate); the "Lag Burst Rate" setting writes it. */
     @Volatile var burstRate: Double = LagBurst.DEFAULT_RATE
 
@@ -41,17 +42,35 @@ object LagRuntime {
     private var fieldLooked = false
 
     /** Whether the server's next-tick time could be reached: without it freezes still happen but vanilla recovers every missed tick. */
-    val canForget: Boolean get() { lookField(); return nextTickField != null }
+    val canForget: Boolean get() {
+        lookField()
+        return nextTickField != null
+    }
 
     private fun lookField() {
         if (fieldLooked) return
         fieldLooked = true
-        nextTickField = try { MinecraftServer::class.java.getDeclaredField("nextTickTimeNanos").apply { isAccessible = true } }
-        catch (t: Throwable) { log.warn("[p3sim] the lag layer cannot reach the server's tick clock (${t.javaClass.simpleName}); lost ticks will be caught up in full"); null }
+        nextTickField =
+            try {
+                MinecraftServer::class.java.getDeclaredField("nextTickTimeNanos").apply { isAccessible = true }
+            } catch (
+                t: Throwable
+            ) {
+                log.warn(
+                    "[p3sim] the lag layer cannot reach the server's tick clock (${t.javaClass.simpleName}); lost ticks will be caught up in full"
+                )
+                null
+            }
     }
 
     /** A new world: forget the model and the record. */
-    fun reset() { model = null; modelFor = null; burstLeft = 0; lastTickNs = 0; stats.clear() }
+    fun reset() {
+        model = null
+        modelFor = null
+        burstLeft = 0
+        lastTickNs = 0
+        stats.clear()
+    }
 
     private fun modelFor(p: LagPreset): LagGenerator? {
         if (p == LagPreset.OFF) return null
@@ -59,8 +78,13 @@ object LagRuntime {
         if (model != null && modelFor == p && modelPack === pack) return model
         val loss = LagPresets.lossPerMinute(p, pack?.lag?.tiers)
         model = LagGenerator(LagParams.fromPack(pack?.lag?.raw), loss)
-        modelFor = p; modelPack = pack
-        log.info("[p3sim] lag layer: ${p.label}, ${"%.1f".format(loss)} ticks lost a minute, ${"%.2f".format(model!!.freezesPerMinute)} freezes a minute")
+        modelFor = p
+        modelPack = pack
+        log.info(
+            "[p3sim] lag layer: ${p.label}, ${"%.1f".format(
+                loss
+            )} ticks lost a minute, ${"%.2f".format(model!!.freezesPerMinute)} freezes a minute"
+        )
         return model
     }
 
@@ -70,7 +94,11 @@ object LagRuntime {
         stats.record(now)
         val preset = effective
         val m = modelFor(preset)
-        if (m == null) { burstLeft = 0; lastTickNs = now; return }
+        if (m == null) {
+            burstLeft = 0
+            lastTickNs = now
+            return
+        }
         // Burst: the recovered ticks run closer together than normal ones.
         if (burstLeft > 0) {
             burstLeft--
@@ -80,16 +108,32 @@ object LagRuntime {
             return
         }
         val ev = m.nextTick()
-        if (ev == null) { lastTickNs = now; return }
+        if (ev == null) {
+            lastTickNs = now
+            return
+        }
         // Freeze: the gap is this tick's end to the next tick's start, so the stall is the gap less the tick the server would wait anyway.
         sleep(ev.gapMs - LagGenerator.TICK_MS)
         val behind = behindTicks(server)
-        if (behind == null) { burstLeft = LagBurst.ticksFor(ev.recoveredTicks, burstRate); lastTickNs = System.nanoTime(); return }
+        if (behind ==
+            null
+        ) {
+            burstLeft = LagBurst.ticksFor(ev.recoveredTicks, burstRate)
+            lastTickNs = System.nanoTime()
+            return
+        }
         // The server fell [behind] ticks behind; the burst recovers [recoveredTicks] of them and the rest are forgotten.
         val keep = ev.recoveredTicks.coerceAtMost(behind)
         val forget = behind - keep
         // Never past now: the forgotten ticks only stop vanilla from running them, they must not make it wait.
-        if (forget > 0) nextTickField?.let { f -> f.setLong(server, minOf(f.getLong(server) + forget * (LagGenerator.TICK_MS * 1e6).toLong(), Util.getNanos())) }
+        if (forget >
+            0
+        ) nextTickField?.let { f ->
+            f.setLong(
+                server,
+                minOf(f.getLong(server) + forget * (LagGenerator.TICK_MS * 1e6).toLong(), Util.getNanos())
+            )
+        }
         burstLeft = LagBurst.ticksFor(keep, burstRate)
         lastTickNs = System.nanoTime()
     }
@@ -106,6 +150,12 @@ object LagRuntime {
 
     private fun sleep(ms: Double) {
         if (ms < 1.0) return
-        try { Thread.sleep(ms.toLong(), ((ms - ms.toLong()) * 1e6).toInt()) } catch (e: InterruptedException) { Thread.currentThread().interrupt() }
+        try {
+            Thread.sleep(ms.toLong(), ((ms - ms.toLong()) * 1e6).toInt())
+        } catch (
+            e: InterruptedException
+        ) {
+            Thread.currentThread().interrupt()
+        }
     }
 }

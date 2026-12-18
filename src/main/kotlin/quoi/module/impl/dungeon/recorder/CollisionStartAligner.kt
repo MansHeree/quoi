@@ -2,16 +2,22 @@ package quoi.module.impl.dungeon.recorder
 
 import net.minecraft.world.phys.Vec3
 import quoi.api.input.MutableInput
-import quoi.utils.skyblock.player.simulation.SimulatedPlayer
 import quoi.utils.player
+import quoi.utils.skyblock.player.simulation.SimulatedPlayer
 
 internal class AlignmentSequence {
     private var second: MutableInput? = null
     private var settling = false
 
-    fun start(next: MutableInput) { second = next; settling = true }
+    fun start(next: MutableInput) {
+        second = next
+        settling = true
+    }
     fun next(speedSquared: Double): MutableInput? {
-        second?.let { second = null; return it }
+        second?.let {
+            second = null
+            return it
+        }
         if (!settling) return null
         if (speedSquared >= 0.000009) return MutableInput(shift = true)
         settling = false
@@ -27,7 +33,9 @@ internal class CollisionStartAligner {
         val expected = expectedNext
         expectedNext = null
         if (expected != null && expected.distanceToSqr(player.position()) > 0.0025) {
-            quoi.QuoiMod.logger.info("[BossRecorder] align-model-mismatch predicted=$expected actual=${player.position()} speed=${player.speed} sneak=${player.isMovingSlowly}")
+            quoi.QuoiMod.logger.info(
+                "[BossRecorder] align-model-mismatch predicted=$expected actual=${player.position()} speed=${player.speed} sneak=${player.isMovingSlowly}"
+            )
             sequence = AlignmentSequence()
         }
         sequence.next(player.deltaMovement.horizontalDistanceSqr())?.let { return it }
@@ -39,8 +47,13 @@ internal class CollisionStartAligner {
         val directions = listOf(0 to 0) + (-1..1).flatMap { f -> (-1..1).map { l -> f to l } }.filter { it != 0 to 0 }
         val corrections = if (player.position().distanceToSqr(target) < 1.0) directions else listOf(0 to 0)
         for ((forward, left) in directions) {
-            val input = MutableInput(forward = forward > 0, backward = forward < 0,
-                left = left > 0, right = left < 0, shift = true)
+            val input = MutableInput(
+                forward = forward > 0,
+                backward = forward < 0,
+                left = left > 0,
+                right = left < 0,
+                shift = true
+            )
             val nextInputs = if (forward == 0 && left == 0) listOf(0 to 0) else corrections
             for ((nextForward, nextLeft) in nextInputs) {
                 val simulation = SimulatedPlayer.fromPlayer(input)
@@ -48,8 +61,13 @@ internal class CollisionStartAligner {
                 simulation.isSprinting = false
                 simulation.tick()
                 val firstPosition = simulation.pos
-                simulation.input = MutableInput(forward = nextForward > 0, backward = nextForward < 0,
-                    left = nextLeft > 0, right = nextLeft < 0, shift = true)
+                simulation.input = MutableInput(
+                    forward = nextForward > 0,
+                    backward = nextForward < 0,
+                    left = nextLeft > 0,
+                    right = nextLeft < 0,
+                    shift = true
+                )
                 val secondInput = simulation.input
                 simulation.tick()
                 simulation.input = MutableInput(shift = true)

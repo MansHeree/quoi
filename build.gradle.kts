@@ -192,7 +192,9 @@ tasks {
         val buildInfo = commitTime.map { "version=$builtVersion\ncommit_time=$it\n" }
         inputs.property("build_info", buildInfo)
         doLast {
-            destinationDir.resolve("META-INF/quoi/build-info.properties").apply { parentFile.mkdirs() }.writeText(buildInfo.get())
+            destinationDir.resolve("META-INF/quoi/build-info.properties").apply {
+                parentFile.mkdirs()
+            }.writeText(buildInfo.get())
         }
     }
 

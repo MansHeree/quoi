@@ -48,7 +48,8 @@ class GhostRun(
     val end get() = frames.size - 1
 
     /** The stations you finished, in order. */
-    val jobs: List<String> get() = events.filter { it.type == "done" }.map { it.a } + events.filter { it.type == "gate" }.map { "gate ${it.k}" }
+    val jobs: List<String> get() = events.filter { it.type == "done" }.map { it.a } +
+        events.filter { it.type == "gate" }.map { "gate ${it.k}" }
 
     fun toJson(): String {
         val o = JsonObject()
@@ -63,14 +64,38 @@ class GhostRun(
         var held = ""
         val heldAt = JsonArray()
         frames.forEachIndexed { i, fr ->
-            f.add(r(fr.p.x)); f.add(r(fr.p.y)); f.add(r(fr.p.z)); f.add(r1(fr.yaw.toDouble())); f.add(r1(fr.pitch.toDouble()))
-            if (fr.held != held) { held = fr.held; heldAt.add(JsonArray().apply { add(i); add(held) }) }
+            f.add(r(fr.p.x))
+            f.add(r(fr.p.y))
+            f.add(r(fr.p.z))
+            f.add(r1(fr.yaw.toDouble()))
+            f.add(r1(fr.pitch.toDouble()))
+            if (fr.held != held) {
+                held = fr.held
+                heldAt.add(
+                    JsonArray().apply {
+                        add(i)
+                        add(held)
+                    }
+                )
+            }
         }
         o.add("frames", f)
         o.add("held", heldAt)
-        o.add("events", JsonArray().apply {
-            events.forEach { e -> add(JsonArray().apply { add(e.n); add(e.type); add(e.a); add(e.k) }) }
-        })
+        o.add(
+            "events",
+            JsonArray().apply {
+                events.forEach { e ->
+                    add(
+                        JsonArray().apply {
+                            add(e.n)
+                            add(e.type)
+                            add(e.a)
+                            add(e.k)
+                        }
+                    )
+                }
+            }
+        )
         return o.toString()
     }
 
@@ -86,19 +111,42 @@ class GhostRun(
             if (o.get("v")?.asInt != VERSION) return null
             val f = o.getAsJsonArray("frames")
             if (f.size() == 0 || f.size() % 5 != 0) return null
-            val heldAt = o.getAsJsonArray("held")?.map { it.asJsonArray.let { a -> a[0].asInt to a[1].asString } }.orEmpty()
+            val heldAt = o.getAsJsonArray("held")?.map {
+                it.asJsonArray.let { a -> a[0].asInt to a[1].asString }
+            }.orEmpty()
             var h = 0
             var held = ""
             val frames = (0 until f.size() / 5).map { i ->
-                while (h < heldAt.size && heldAt[h].first <= i) { held = heldAt[h].second; h++ }
-                Frame(P(f[i * 5].asDouble, f[i * 5 + 1].asDouble, f[i * 5 + 2].asDouble), f[i * 5 + 3].asFloat, f[i * 5 + 4].asFloat, held)
+                while (h < heldAt.size && heldAt[h].first <= i) {
+                    held = heldAt[h].second
+                    h++
+                }
+                Frame(
+                    P(f[i * 5].asDouble, f[i * 5 + 1].asDouble, f[i * 5 + 2].asDouble),
+                    f[i * 5 + 3].asFloat,
+                    f[
+                        i * 5 +
+                            4
+                    ].asFloat,
+                    held
+                )
             }
-            val events = o.getAsJsonArray("events").map { it.asJsonArray.let { a -> Ev(a[0].asInt, a[1].asString, a[2].asString, a[3].asInt) } }
+            val events = o.getAsJsonArray("events").map {
+                it.asJsonArray.let { a -> Ev(a[0].asInt, a[1].asString, a[2].asString, a[3].asInt) }
+            }
             val sections = o.getAsJsonArray("sections").map { it.asInt }.toIntArray()
             if (sections.size != 6) return null
             val time = o.get("time").asInt
             if (time !in 0 until frames.size) return null
-            GhostRun(o.get("class").asString, o.get("skill").asString, time, frames, events, sections, o.get("date")?.asLong ?: 0)
+            GhostRun(
+                o.get("class").asString,
+                o.get("skill").asString,
+                time,
+                frames,
+                events,
+                sections,
+                o.get("date")?.asLong ?: 0
+            )
         }.getOrNull()
     }
 }

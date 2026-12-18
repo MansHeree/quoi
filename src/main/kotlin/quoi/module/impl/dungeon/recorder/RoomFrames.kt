@@ -11,15 +11,31 @@ import quoi.api.skyblock.dungeon.odonscanning.tiles.OdonRoom
 internal object RoomFrames {
     const val ROOM = "ROOM"
 
-    fun toRoom(route: BossRecording, room: OdonRoom) = convert(route, { room.getRelativeCoords(it) }, { room.getRelativeYaw(it) }, { room.getRelativeCoords(it) })
+    fun toRoom(route: BossRecording, room: OdonRoom) = convert(route, {
+        room.getRelativeCoords(it)
+    }, { room.getRelativeYaw(it) }, { room.getRelativeCoords(it) })
 
-    fun toWorld(route: BossRecording, room: OdonRoom) = convert(route, { room.getRealCoords(it) }, { room.getRealYaw(it) }, { room.getRealCoords(it) })
+    fun toWorld(route: BossRecording, room: OdonRoom) = convert(route, {
+        room.getRealCoords(it)
+    }, { room.getRealYaw(it) }, { room.getRealCoords(it) })
 
-    private fun convert(route: BossRecording, pos: (Vec3) -> Vec3, yaw: (Float) -> Float, block: (BlockPos) -> BlockPos) = route.copy(
+    private fun convert(
+        route: BossRecording,
+        pos: (Vec3) -> Vec3,
+        yaw: (Float) -> Float,
+        block: (BlockPos) -> BlockPos
+    ) = route.copy(
         frames = route.frames.map { f ->
             val p = pos(Vec3(f.x, f.y, f.z))
-            f.copy(x = p.x, y = p.y, z = p.z, yaw = yaw(f.yaw),
-                mineTarget = f.mineTarget?.let { t -> block(BlockPos(t.x, t.y, t.z)).let { BossMineTarget(it.x, it.y, it.z) } })
+            f.copy(
+                x = p.x,
+                y = p.y,
+                z = p.z,
+                yaw = yaw(f.yaw),
+                mineTarget = f.mineTarget?.let { t ->
+                    block(BlockPos(t.x, t.y, t.z)).let { BossMineTarget(it.x, it.y, it.z) }
+                }
+            )
         },
         camera = route.camera?.map { it.copy(yaw = yaw(it.yaw)) },
     )

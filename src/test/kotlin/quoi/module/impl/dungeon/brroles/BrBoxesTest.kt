@@ -20,7 +20,12 @@ class BrBoxesTest {
         assertEquals(1792165838094, updatedAt)
         assertEquals(setOf("Dome"), rooms.keys)
         // (in number order; the short one and the 65 wide one left out)
-        assertEquals(listOf(listOf(24, 69, 13, 28, 71, 17, 1), listOf(13, 69, 3, 19, 71, 9, 2)), rooms["Dome"]?.map { it.toList() })
+        assertEquals(
+            listOf(listOf(24, 69, 13, 28, 71, 17, 1), listOf(13, 69, 3, 19, 71, 9, 2)),
+            rooms["Dome"]?.map {
+                it.toList()
+            }
+        )
     }
 
     @Test fun aBadCopyIsNone() {

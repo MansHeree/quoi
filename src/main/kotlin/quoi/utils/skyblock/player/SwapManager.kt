@@ -75,7 +75,6 @@ object SwapManager : EventListener, Shortcuts {
         return if (lastKnownServerSlot == slot) SwapResult.SUCCESS else SwapResult.FAILED
     }
 
-
     fun swapByLore(lore: String) = findAndSwap(lore) { it.loreString.noControlCodes.contains(lore, true) }
 
     fun swapByName(name: String) = findAndSwap(name) { it.cleanName.contains(name, true) }
@@ -102,13 +101,10 @@ object SwapManager : EventListener, Shortcuts {
     }
 }
 
-enum class SwapResult(
-    val success: Boolean,
-    val already: Boolean = false
-) {
+enum class SwapResult(val success: Boolean, val already: Boolean = false) {
     SUCCESS(true),
     ALREADY_SELECTED(true, true),
     TOO_FAST(false),
     NOT_FOUND(false),
-    FAILED(false);
+    FAILED(false)
 }

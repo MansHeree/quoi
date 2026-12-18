@@ -28,7 +28,10 @@ abstract class Module(
     @Transient val desc: String = "",
     toggled: Boolean = false,
     val tag: Tag = Tag.NONE
-) : SettingsDSL(), HudDSL, Shortcuts, AreaBoundListener {
+) : SettingsDSL(),
+    HudDSL,
+    Shortcuts,
+    AreaBoundListener {
 
     override val running: Boolean
         get() = enabled
@@ -56,7 +59,7 @@ abstract class Module(
     @Transient
     val category: Category = getCategory(this::class.java) ?: Category.RENDER
 
-    val keybinding: Keybinding = Keybinding(key).apply { onPress = ::onKeybind }  // todo on press/release/hold
+    val keybinding: Keybinding = Keybinding(key).apply { onPress = ::onKeybind } // todo on press/release/hold
 
     var enabled: Boolean = toggled
         private set
@@ -100,8 +103,7 @@ abstract class Module(
         return setting
     }
 
-    fun getSettingByName(name: String?): Setting<*>? =
-        settings.firstOrNull { it.jsonName.equals(name, true) }
+    fun getSettingByName(name: String?): Setting<*>? = settings.firstOrNull { it.jsonName.equals(name, true) }
 
     /** Saved settings under older names, turned into today's before they're read. */
     open fun upgradeSettings(settings: JsonObject): JsonObject = settings

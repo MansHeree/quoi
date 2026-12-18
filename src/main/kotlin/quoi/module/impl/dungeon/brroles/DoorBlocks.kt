@@ -36,7 +36,10 @@ internal object DoorBlocks {
             val tz = (group.sumOf { it.second }.toDouble() / group.size + 185) / 32
             // (on a tile's centre, not between two tiles)
             if (abs(tx - Math.round(tx)) < 0.1 && abs(tz - Math.round(tz)) < 0.1) return@mapNotNull null
-            Door(floor(tx + 0.01).toInt() to floor(tz + 0.01).toInt(), ceil(tx - 0.01).toInt() to ceil(tz - 0.01).toInt())
+            Door(
+                floor(tx + 0.01).toInt() to floor(tz + 0.01).toInt(),
+                ceil(tx - 0.01).toInt() to ceil(tz - 0.01).toInt()
+            )
         }
     }
 

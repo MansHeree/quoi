@@ -3,19 +3,23 @@ package quoi.module.impl.dungeon.recorder
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.world.phys.Vec2
 import net.minecraft.world.phys.Vec3
+import quoi.QuoiMod.logger
 import quoi.api.input.MutableInput
 import quoi.module.impl.dungeon.autop3.MovementPredictor
-import quoi.QuoiMod.logger
 import kotlin.math.*
 
 internal object TwoAnglePlan {
     fun angles(dx: Double, dz: Double, displacement: Double): List<Float> {
         val distance = hypot(dx, dz)
-        if (!distance.isFinite() || !displacement.isFinite() || displacement <= 0 || distance < 0.001 || distance > 2 * displacement) return emptyList()
+        if (!distance.isFinite() || !displacement.isFinite() || displacement <= 0 || distance < 0.001 ||
+            distance > 2 * displacement
+        ) return emptyList()
         val heading = atan2(-dz, dx)
         val spread = acos((distance / (2 * displacement)).coerceIn(-1.0, 1.0))
-        return listOf((-Math.toDegrees(heading + spread) - 90).toFloat(),
-            (-Math.toDegrees(heading - spread) - 90).toFloat())
+        return listOf(
+            (-Math.toDegrees(heading + spread) - 90).toFloat(),
+            (-Math.toDegrees(heading - spread) - 90).toFloat()
+        )
     }
 }
 
@@ -71,6 +75,7 @@ internal class TwoAngleAligner(private val flip: Boolean = false) {
     var finished = false
         private set
     val hasPendingSteps get() = angles.isNotEmpty()
+
     /** Its last key press is done: from here you only slide to a stop (where, MovementPredictor can tell). */
     val sliding get() = finalPairIssued && angles.isEmpty()
 
@@ -99,7 +104,10 @@ internal class TwoAngleAligner(private val flip: Boolean = false) {
                 if (player.isMovingSlowly) return Step(MutableInput())
                 if (!approaching) logger.info("[BossRecorder] align-approach-start remainingAfterCoast=$distance")
                 approaching = true
-                return Step(MutableInput(forward = true, sprint = true), Math.toDegrees(atan2(-delta.x, delta.z)).toFloat())
+                return Step(
+                    MutableInput(forward = true, sprint = true),
+                    Math.toDegrees(atan2(-delta.x, delta.z)).toFloat()
+                )
             }
             val sneak = MovementPredictor.getDisplacementFromInput(player.speed * 10.0, true)
             sneaking = distance <= 2 * sneak
@@ -111,9 +119,15 @@ internal class TwoAngleAligner(private val flip: Boolean = false) {
             }
             if (!sneaking && player.isMovingSlowly) return Step(MutableInput())
             allowSprint = !sneaking && player.isSprinting
-            angles.addAll(TwoAnglePlan.angles(delta.x, delta.z, if (sneaking) sneak else walk).let { if (flip) it.reversed() else it })
+            angles.addAll(
+                TwoAnglePlan.angles(delta.x, delta.z, if (sneaking) sneak else walk).let {
+                    if (flip) it.reversed() else it
+                }
+            )
             finalPairIssued = true
-            logger.info("[BossRecorder] align-handoff fromApproach=$approaching distance=$distance velocity=$velocity speed=${player.speed} sprint=$allowSprint sneak=$sneaking yaws=$angles")
+            logger.info(
+                "[BossRecorder] align-handoff fromApproach=$approaching distance=$distance velocity=$velocity speed=${player.speed} sprint=$allowSprint sneak=$sneaking yaws=$angles"
+            )
             approaching = false
         }
         val yaw = angles.removeFirstOrNull() ?: return neutral

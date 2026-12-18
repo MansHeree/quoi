@@ -2,6 +2,7 @@ package quoi.module.impl.dungeon.autop3
 
 import quoi.api.commands.internal.GreedyString
 import quoi.api.commands.internal.SubCommand
+import quoi.config.typeName
 import quoi.module.impl.dungeon.autop3.AutoP3.add
 import quoi.module.impl.dungeon.autop3.AutoP3.rings
 import quoi.module.impl.dungeon.autop3.rings.AlignAction
@@ -18,7 +19,6 @@ import quoi.module.impl.dungeon.autop3.rings.UseAction
 import quoi.module.impl.dungeon.autop3.rings.WalkAction
 import quoi.utils.ChatUtils.modMessage
 import quoi.utils.player
-import quoi.config.typeName
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import kotlin.math.floor
 
@@ -74,7 +74,9 @@ internal fun AutoP3.registerCommands() {
     add.sub("jump") { args: GreedyString? -> addRing(JumpAction(), args) }.suggestArgs()
     add.sub("edge") { args: GreedyString? -> addRing(EdgeAction(), args) }.suggestArgs()
     add.sub("rotate") { args: GreedyString? -> addRing(RotateAction(currentYaw, currentPitch), args) }.suggestArgs()
-    add.sub("leap") { args: GreedyString? -> addRing(quoi.module.impl.dungeon.autop3.rings.LeapAction(), args) }.suggestArgs()
+    add.sub("leap") { args: GreedyString? ->
+        addRing(quoi.module.impl.dungeon.autop3.rings.LeapAction(), args)
+    }.suggestArgs()
     add.sub("stopwatch") { args: GreedyString? -> addRing(StopwatchAction(), args) }.suggestArgs()
     add.sub("swap") { args: GreedyString? ->
         val (parsedArgs, item) = parseSwapArgs(args)

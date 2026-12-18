@@ -19,13 +19,15 @@ object CommandShortcuts : Module(
     desc = "Your own command shortcuts (/dn runs /warp dungeon_hub) and keys that run a command."
 ) {
     private val shortcuts by stringList(
-        "Shortcuts", mutableListOf<String>(),
+        "Shortcuts",
+        mutableListOf<String>(),
         desc = "A shortcut, '=', and the command it runs, like \"/dn = /warp dungeon_hub\". Anything typed after the " +
             "shortcut is kept, so \"/m = /msg\" turns /m Player hi into /msg Player hi.",
         placeholder = "/dn = /warp dungeon_hub"
     )
     private val commandKeys by stringList(
-        "Command keys", mutableListOf<String>(),
+        "Command keys",
+        mutableListOf<String>(),
         desc = "A key, '=', and the command it runs, like \"H = /stats\". Keys are named like H, F6, CAPS LOCK, " +
             "LEFT CONTROL, GRAVE ACCENT or MOUSE 4. They work with no menu open, and the key still does its usual job.",
         placeholder = "H = /stats"
@@ -39,7 +41,8 @@ object CommandShortcuts : Module(
             if (!isCommand || sending) return@on
             val typed = message.removePrefix("/")
             val name = typed.substringBefore(' ')
-            val command = entries(shortcuts).firstOrNull { it.first.equals(name, ignoreCase = true) }?.second ?: return@on
+            val command =
+                entries(shortcuts).firstOrNull { it.first.equals(name, ignoreCase = true) }?.second ?: return@on
             cancel()
             run(command + typed.substring(name.length))
         }

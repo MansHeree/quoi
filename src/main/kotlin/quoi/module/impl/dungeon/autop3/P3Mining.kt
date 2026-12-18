@@ -10,16 +10,16 @@ import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
 import quoi.QuoiMod.mc
 import quoi.api.events.core.asyncScope
+import quoi.api.events.core.wait
 import quoi.api.skyblock.dungeon.Dungeon
 import quoi.config.ConfigSystem
 import quoi.config.configPath
-import quoi.api.events.core.wait
+import quoi.utils.center
 import quoi.utils.getDirection
 import quoi.utils.skyblock.player.PlayerUtils
+import quoi.utils.skyblock.player.PlayerUtils.swingHand
 import quoi.utils.skyblock.player.SwapManager
 import java.io.File
-import quoi.utils.center
-import quoi.utils.skyblock.player.PlayerUtils.swingHand
 
 internal object P3Mining {
     private var blocks = emptyList<BlockPos>()
@@ -35,7 +35,8 @@ internal object P3Mining {
         val player = mc.player ?: return
         val level = mc.level ?: return
         if (!AutoP3.normalMining || AutoP3.editMode || !AutoP3.enabled || !Dungeon.inBoss ||
-            Dungeon.floor?.floorNumber != 7 || mc.gui.screen() != null) {
+            Dungeon.floor?.floorNumber != 7 || mc.gui.screen() != null
+        ) {
             cancel()
             return
         }
@@ -63,7 +64,8 @@ internal object P3Mining {
                     if (!swap.already) quoi.module.impl.dungeon.autop3.AutoP3.wait(1)
                     while (mc.player === player && mc.level === level && mc.gui.screen() == null &&
                         player.inventory.selectedSlot == tool && !level.getBlockState(target).isAir &&
-                        target.distToCenterSqr(player.eyePosition) <= reach * reach) {
+                        target.distToCenterSqr(player.eyePosition) <= reach * reach
+                    ) {
                         val hit = player.pick(reach, 1f, false) as? BlockHitResult
                         if (hit?.type != HitResult.Type.BLOCK || hit.blockPos != target) {
                             AutoP3.trace("mine-cancel crosshair-left-target=$target")

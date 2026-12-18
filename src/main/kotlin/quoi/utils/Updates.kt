@@ -57,28 +57,45 @@ object Updates {
     data class Jar(val name: String, val url: String, val sha256: String?)
 
     private val http by lazy {
-        HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).followRedirects(HttpClient.Redirect.NORMAL).build()
+        HttpClient.newBuilder().connectTimeout(
+            Duration.ofSeconds(15)
+        ).followRedirects(HttpClient.Redirect.NORMAL).build()
     }
 
     /** The latest published release, with its jar for this Minecraft version. */
     fun latestRelease() = release(json("https://api.github.com/repos/$REPO/releases/latest"), BuildInfo.minecraft)
 
     /** The latest successful build of the custom branch, if there is one. (GitHub needs a login to download those.) */
-    fun latestAction() =
-        action(json("https://api.github.com/repos/$REPO/actions/workflows/custom-build.yml/runs?branch=custom&status=success&per_page=1"))
+    fun latestAction() = action(
+        json(
+            "https://api.github.com/repos/$REPO/actions/workflows/custom-build.yml/runs?branch=custom&status=success&per_page=1"
+        )
+    )
 
     internal fun release(json: JsonObject, minecraft: String): Build {
         // like quoi-1.6.0+26.3-custom.3.jar
         val fits = Regex(".*\\+${Regex.escape(minecraft)}(-custom(\\.\\d+)?)?\\.jar")
         val jar = json["assets"].asJsonArray.map { it.asJsonObject }.firstOrNull { it["name"].asString.matches(fits) }
         return Build(
-            json["tag_name"].asString, json["html_url"].asString, time(json["created_at"].asString),
-            jar?.let { Jar(it["name"].asString, it["browser_download_url"].asString, it.text("digest")?.removePrefix("sha256:")) }
+            json["tag_name"].asString,
+            json["html_url"].asString,
+            time(json["created_at"].asString),
+            jar?.let {
+                Jar(
+                    it["name"].asString,
+                    it["browser_download_url"].asString,
+                    it.text("digest")?.removePrefix("sha256:")
+                )
+            }
         )
     }
 
     internal fun action(json: JsonObject): Build? = json["workflow_runs"].asJsonArray.firstOrNull()?.asJsonObject?.let {
-        Build(it["head_sha"].asString.take(7), it["html_url"].asString, time(it["head_commit"].asJsonObject["timestamp"].asString))
+        Build(
+            it["head_sha"].asString.take(7),
+            it["html_url"].asString,
+            time(it["head_commit"].asJsonObject["timestamp"].asString)
+        )
     }
 
     /** Downloads [jar] to a temporary file and checks it against GitHub's checksum. */
@@ -101,7 +118,15 @@ object Updates {
     fun install(download: Path, current: Path, target: Path) {
         if (System.getProperty("os.name").startsWith("Windows")) {
             val script = swapScript(ProcessHandle.current().pid(), download, current, target)
-            ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script).start()
+            ProcessBuilder(
+                "powershell",
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                script
+            ).start()
             return
         }
         val new = target.resolveSibling("${target.name}.new")

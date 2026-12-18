@@ -11,21 +11,42 @@ import quoi.module.impl.dungeon.legitroutes.RsaEther
 
 /** RSA's node types, with their priorities: of overlapping rings the highest runs first. */
 enum class RsaType(val id: String, val priority: Int) {
-    ETHERWARP("etherwarp", 5), AOTV("aotv", 8), USE("use", 8), BAT("bat", 16), BREAK("break", 18), BOOM("boom", 20),
+    ETHERWARP("etherwarp", 5),
+    AOTV("aotv", 8),
+    USE("use", 8),
+    BAT("bat", 16),
+    BREAK("break", 18),
+    BOOM("boom", 20),
+
     // Ashfall's extra steps: wait some ticks (or for secrets, through awaits), wait for the bat to die, turn to look
-    WAIT("wait", 0), WAIT_BAT("waitbat", 0), LOOK("look", 0);
-    companion object { fun of(id: String) = entries.firstOrNull { it.id.equals(id, true) || (id.equals("ew", true) && it == ETHERWARP) } }
+    WAIT("wait", 0),
+    WAIT_BAT("waitbat", 0),
+    LOOK("look", 0);
+
+    companion object {
+        fun of(id: String) = entries.firstOrNull {
+            it.id.equals(id, true) ||
+                (id.equals("ew", true) && it == ETHERWARP)
+        }
+    }
 }
 
 /** RSA's awaits: secrets to collect, a click, or the etherwarp lining up. Counters reset as you enter the ring. */
 class RsaAwaits(val secrets: Int = 0, val click: Boolean = false, val ewRaytrace: Boolean = false) {
     @Transient var collected = 0
+
     @Transient var clicked = false
+
     /** Waited long enough for the line to clear; warp anyway. */
     @Transient var raytraceGaveUp = false
     val any get() = secrets > 0 || click || ewRaytrace
-    fun onEnter() { clicked = false; raytraceGaveUp = false }
-    fun reset() { collected = 0 }
+    fun onEnter() {
+        clicked = false
+        raytraceGaveUp = false
+    }
+    fun reset() {
+        collected = 0
+    }
     fun write(json: JsonObject) {
         if (secrets > 0) json.addProperty("awaitSecrets", secrets)
         if (click) json.addProperty("awaitClick", true)
@@ -43,18 +64,22 @@ class RsaNode(
     val radius: Float = 0.5f,
     val start: Boolean = false,
     val awaits: RsaAwaits? = null,
-    val localTarget: Vec3? = null,      // etherwarp: point on the block to warp to; boom: point on the block to boom
-    val rotationVec: Vec3? = null,      // aotv/use: look direction
-    val yaw: Float = 0f, val pitch: Float = 90f, // bat
-    val itemID: String? = null, var sneak: Boolean = false, // use
+    val localTarget: Vec3? = null, // etherwarp: point on the block to warp to; boom: point on the block to boom
+    val rotationVec: Vec3? = null, // aotv/use: look direction
+    val yaw: Float = 0f,
+    val pitch: Float = 90f, // bat
+    val itemID: String? = null,
+    var sneak: Boolean = false, // use
     val blocks: MutableList<Vec3> = mutableListOf(), // break
     /** Ashfall routes: positions are quoi's own room-relative blocks, angles quoi's room-relative yaw, run in file order. */
     val ashfall: Boolean = false,
     val order: Int = -1,
-    val fixedYaw: Float? = null, val fixedPitch: Float? = null, // ashfall warp/use/look: the exact recorded look
+    val fixedYaw: Float? = null,
+    val fixedPitch: Float? = null, // ashfall warp/use/look: the exact recorded look
     val ticks: Int = 0, // ashfall wait
 ) {
     var realYaw: Float? = null
+
     /** Which of the rings you're in runs first: Ashfall's file order, else RSA's type priority. */
     val runPriority get() = if (order >= 0) 100_000 - order else type.priority
     var triggered = false
@@ -94,8 +119,13 @@ class RsaNode(
         val eye = realPos.add(0.0, RsaEther.warpEye, 0.0)
         realYaw?.let { yaw ->
             // Ashfall: the recorded look lands on the target block, or at least its middle is in clear view
-            val y = Math.toRadians(yaw.toDouble()); val p = Math.toRadians(fixedPitch!!.toDouble())
-            val dir = Vec3(-kotlin.math.sin(y) * kotlin.math.cos(p), -kotlin.math.sin(p), kotlin.math.cos(y) * kotlin.math.cos(p))
+            val y = Math.toRadians(yaw.toDouble())
+            val p = Math.toRadians(fixedPitch!!.toDouble())
+            val dir = Vec3(
+                -kotlin.math.sin(y) * kotlin.math.cos(p),
+                -kotlin.math.sin(p),
+                kotlin.math.cos(y) * kotlin.math.cos(p)
+            )
             val block = RsaEther.standBlock(BlockPos.containing(t))
             return RsaEther.traverse(eye, eye.add(dir.scale(61.0))).first == block ||
                 RsaEther.traverse(eye, eye.add(t.subtract(eye).normalize().scale(61.0))).first == block
@@ -123,35 +153,91 @@ class RsaNode(
             RsaType.ETHERWARP -> add("localTarget", vec(localTarget!!))
             RsaType.BOOM -> add("target", vec(localTarget!!))
             RsaType.AOTV -> add("rotationVec", vec(rotationVec!!))
-            RsaType.USE -> { add("rotationVec", vec(rotationVec!!)); addProperty("itemID", itemID); addProperty("sneak", sneak) }
-            RsaType.BAT -> { addProperty("yaw", yaw); addProperty("pitch", pitch) }
+            RsaType.USE -> {
+                add("rotationVec", vec(rotationVec!!))
+                addProperty("itemID", itemID)
+                addProperty("sneak", sneak)
+            }
+            RsaType.BAT -> {
+                addProperty("yaw", yaw)
+                addProperty("pitch", pitch)
+            }
             RsaType.BREAK -> add("blocks", JsonArray().also { arr -> blocks.forEach { arr.add(vec(it)) } })
             else -> {}
         }
     }
 
     companion object {
-        private fun vec(v: Vec3) = JsonObject().apply { addProperty("x", v.x); addProperty("y", v.y); addProperty("z", v.z) }
-        private fun vec(e: JsonElement?): Vec3? = e?.asJsonObject?.let { Vec3(it["x"].asDouble, it["y"].asDouble, it["z"].asDouble) }
+        private fun vec(v: Vec3) = JsonObject().apply {
+            addProperty("x", v.x)
+            addProperty("y", v.y)
+            addProperty("z", v.z)
+        }
+        private fun vec(e: JsonElement?): Vec3? =
+            e?.asJsonObject?.let { Vec3(it["x"].asDouble, it["y"].asDouble, it["z"].asDouble) }
 
         /** RSA NodeAdapter.deserialize. */
         fun read(o: JsonObject): RsaNode? {
             val type = RsaType.of(o["type"]?.asString ?: return null) ?: return null
             val pos = vec(o["localPos"]) ?: return null
             val awaits = o.getAsJsonObject("awaits")?.let {
-                RsaAwaits(it["awaitSecrets"]?.asInt ?: 0, it["awaitClick"]?.asBoolean == true, it["awaitEWRaytrace"]?.asBoolean == true)
+                RsaAwaits(
+                    it["awaitSecrets"]?.asInt ?: 0,
+                    it["awaitClick"]?.asBoolean == true,
+                    it["awaitEWRaytrace"]?.asBoolean == true
+                )
             }
             val radius = o["radius"]?.asFloat ?: 0.5f
             val start = o["start"]?.asBoolean == true
             return when (type) {
-                RsaType.ETHERWARP -> RsaNode(type, pos, radius, start, awaits, localTarget = vec(o["localTarget"]) ?: return null)
+                RsaType.ETHERWARP -> RsaNode(
+                    type,
+                    pos,
+                    radius,
+                    start,
+                    awaits,
+                    localTarget =
+                    vec(o["localTarget"]) ?: return null
+                )
                 RsaType.BOOM -> RsaNode(type, pos, radius, start, awaits, localTarget = vec(o["target"]) ?: return null)
-                RsaType.AOTV -> RsaNode(type, pos, radius, start, awaits, rotationVec = vec(o["rotationVec"]) ?: return null)
-                RsaType.USE -> RsaNode(type, pos, radius, start, awaits, rotationVec = vec(o["rotationVec"]) ?: return null,
-                    itemID = o["itemID"]?.asString, sneak = o["sneak"]?.asBoolean == true)
-                RsaType.BAT -> RsaNode(type, pos, radius, start, awaits, yaw = o["yaw"]?.asFloat ?: 0f, pitch = o["pitch"]?.asFloat ?: 90f)
-                RsaType.BREAK -> RsaNode(type, pos, radius, start, awaits,
-                    blocks = o.getAsJsonArray("blocks")?.mapNotNull { vec(it) }?.toMutableList() ?: mutableListOf())
+                RsaType.AOTV -> RsaNode(
+                    type,
+                    pos,
+                    radius,
+                    start,
+                    awaits,
+                    rotationVec =
+                    vec(o["rotationVec"]) ?: return null
+                )
+                RsaType.USE -> RsaNode(
+                    type,
+                    pos,
+                    radius,
+                    start,
+                    awaits,
+                    rotationVec =
+                    vec(o["rotationVec"]) ?: return null,
+                    itemID = o["itemID"]?.asString,
+                    sneak = o["sneak"]?.asBoolean == true
+                )
+                RsaType.BAT -> RsaNode(
+                    type,
+                    pos,
+                    radius,
+                    start,
+                    awaits,
+                    yaw = o["yaw"]?.asFloat ?: 0f,
+                    pitch =
+                    o["pitch"]?.asFloat ?: 90f
+                )
+                RsaType.BREAK -> RsaNode(
+                    type,
+                    pos,
+                    radius,
+                    start,
+                    awaits,
+                    blocks = o.getAsJsonArray("blocks")?.mapNotNull { vec(it) }?.toMutableList() ?: mutableListOf()
+                )
                 else -> null
             }
         }
@@ -163,7 +249,9 @@ class RsaNode(
             }
         }
 
-        private fun block(e: JsonElement) = e.asJsonObject.let { Vec3(it["x"].asDouble, it["y"].asDouble, it["z"].asDouble) }
+        private fun block(e: JsonElement) = e.asJsonObject.let {
+            Vec3(it["x"].asDouble, it["y"].asDouble, it["z"].asDouble)
+        }
 
         /**
          * Ashfall's route config (Main.json: {"rooms": [{"room", "rings": [{x, y, z, action, start}]}]}). Ring blocks are
@@ -185,29 +273,77 @@ class RsaNode(
                     val o = order++
                     val node = when (a["type"]?.asString) {
                         // los: the line goes through something a boom or dig just before opens; wait for it to clear
-                        "warp" -> RsaNode(RsaType.ETHERWARP, pos, start = start, ashfall = true, order = o,
+                        "warp" -> RsaNode(
+                            RsaType.ETHERWARP, pos, start = start, ashfall = true, order = o,
                             awaits = if (a["los"]?.asBoolean == true) RsaAwaits(ewRaytrace = true) else null,
                             localTarget = a.getAsJsonArray("target")?.firstOrNull()?.let(::block),
-                            fixedYaw = a["yaw"].asFloat, fixedPitch = a["pitch"].asFloat)
+                            fixedYaw = a["yaw"].asFloat, fixedPitch = a["pitch"].asFloat
+                        )
                         "use" -> {
                             val aim = a.getAsJsonArray("aims")?.firstOrNull()?.asJsonObject ?: continue
                             val item = when (a["item"]?.asString?.lowercase()) {
-                                "hyperion" -> "HYPERION"; "aspect of the void" -> "ASPECT_OF_THE_VOID"; "pearl" -> "ENDER_PEARL"
-                                "dungeonbreaker" -> "DUNGEONBREAKER"; else -> a["item"]?.asString?.uppercase()?.replace(' ', '_')
+                                "hyperion" -> "HYPERION"
+                                "aspect of the void" -> "ASPECT_OF_THE_VOID"
+                                "pearl" -> "ENDER_PEARL"
+                                "dungeonbreaker" -> "DUNGEONBREAKER"
+                                else -> a["item"]?.asString?.uppercase()?.replace(' ', '_')
                             }
-                            RsaNode(if (item == "ASPECT_OF_THE_VOID") RsaType.AOTV else RsaType.USE, pos, start = start, ashfall = true, order = o,
-                                itemID = item, fixedYaw = aim["yaw"].asFloat, fixedPitch = aim["pitch"].asFloat)
+                            RsaNode(
+                                if (item ==
+                                    "ASPECT_OF_THE_VOID"
+                                ) RsaType.AOTV else RsaType.USE,
+                                pos,
+                                start = start,
+                                ashfall = true,
+                                order = o,
+                                itemID = item,
+                                fixedYaw = aim["yaw"].asFloat,
+                                fixedPitch = aim["pitch"].asFloat
+                            )
                         }
-                        "destroy" -> RsaNode(RsaType.BREAK, pos, start = start, ashfall = true, order = o,
-                            blocks = a.getAsJsonArray("blocks")?.map(::block)?.toMutableList() ?: mutableListOf())
-                        "boom" -> RsaNode(RsaType.BOOM, pos, start = start, ashfall = true, order = o,
-                            localTarget = a.getAsJsonArray("blocks")?.firstOrNull()?.let(::block))
-                        "waitsecret" -> RsaNode(RsaType.WAIT, pos, start = start, ashfall = true, order = o,
-                            awaits = RsaAwaits(secrets = a["count"]?.asInt ?: 1))
-                        "wait" -> RsaNode(RsaType.WAIT, pos, start = start, ashfall = true, order = o, ticks = a["ticks"]?.asInt ?: 1)
+                        "destroy" -> RsaNode(
+                            RsaType.BREAK,
+                            pos,
+                            start = start,
+                            ashfall = true,
+                            order = o,
+                            blocks = a.getAsJsonArray("blocks")?.map(::block)?.toMutableList() ?: mutableListOf()
+                        )
+                        "boom" -> RsaNode(
+                            RsaType.BOOM,
+                            pos,
+                            start = start,
+                            ashfall = true,
+                            order = o,
+                            localTarget = a.getAsJsonArray("blocks")?.firstOrNull()?.let(::block)
+                        )
+                        "waitsecret" -> RsaNode(
+                            RsaType.WAIT,
+                            pos,
+                            start = start,
+                            ashfall = true,
+                            order = o,
+                            awaits = RsaAwaits(secrets = a["count"]?.asInt ?: 1)
+                        )
+                        "wait" -> RsaNode(
+                            RsaType.WAIT,
+                            pos,
+                            start = start,
+                            ashfall = true,
+                            order = o,
+                            ticks =
+                            a["ticks"]?.asInt ?: 1
+                        )
                         "waitbat" -> RsaNode(RsaType.WAIT_BAT, pos, start = start, ashfall = true, order = o)
-                        "look" -> RsaNode(RsaType.LOOK, pos, start = start, ashfall = true, order = o,
-                            fixedYaw = a["yaw"].asFloat, fixedPitch = a["pitch"].asFloat)
+                        "look" -> RsaNode(
+                            RsaType.LOOK,
+                            pos,
+                            start = start,
+                            ashfall = true,
+                            order = o,
+                            fixedYaw = a["yaw"].asFloat,
+                            fixedPitch = a["pitch"].asFloat
+                        )
                         else -> null
                     }
                     if (node != null) list += node
@@ -218,7 +354,9 @@ class RsaNode(
 
         fun writeAll(data: Map<String, List<RsaNode>>): String {
             val root = JsonObject()
-            data.forEach { (room, nodes) -> root.add(room, JsonArray().also { arr -> nodes.forEach { arr.add(it.write()) } }) }
+            data.forEach { (room, nodes) ->
+                root.add(room, JsonArray().also { arr -> nodes.forEach { arr.add(it.write()) } })
+            }
             return GsonBuilder().setPrettyPrinting().create().toJson(root)
         }
     }

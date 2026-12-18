@@ -11,7 +11,14 @@ class BossAimVariationTest {
         BossFrame(0.0, 0.0, 0.0, 0f, 0f, move, false, false, false, false, false, false, 0, null, attack, use)
 
     private fun route(frames: List<BossFrame>, terminals: List<Int>? = null, leaps: List<BossLeap>? = null) =
-        BossRecording(version = 6, floor = "F7", phase = "P3", frames = frames, terminalWaits = terminals, leaps = leaps)
+        BossRecording(
+            version = 6,
+            floor = "F7",
+            phase = "P3",
+            frames = frames,
+            terminalWaits = terminals,
+            leaps = leaps
+        )
 
     @Test
     fun staysWithinTheAmount() {
@@ -27,7 +34,13 @@ class BossAimVariationTest {
     @Test
     fun exactAtTheStartTheEndAndWhereTheAimDoesSomething() {
         val frames = List(300) { i -> frame(use = i == 100, attack = i == 150) }
-        val v = BossAimVariation(route(frames, terminals = listOf(200), leaps = listOf(BossLeap(250, "healer"))), 3f, aimTicks = setOf(60), random = Random(2))
+        val v =
+            BossAimVariation(
+                route(frames, terminals = listOf(200), leaps = listOf(BossLeap(250, "healer"))),
+                3f,
+                aimTicks = setOf(60),
+                random = Random(2)
+            )
         for (tick in listOf(0, 60, 100, 150, 200, 250, 299)) {
             val (yaw, pitch) = v.at(tick.toDouble()).let { it[0] to it[1] }
             assertTrue(yaw == 0f, "yaw at $tick: $yaw")

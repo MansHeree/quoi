@@ -15,6 +15,7 @@ import kotlin.math.*
 @TypeName("fastalign")
 class FastAlignAction : P3Action {
     override val colour get() = Colour.CYAN
+
     @Transient
     override val priority = 105
 
@@ -34,13 +35,17 @@ class FastAlignAction : P3Action {
         }
 
         val initialVelocity = player.deltaMovement
-        val initialDisplacement = MovementPredictor.getDisplacementVector(Vec2(initialVelocity.x.toFloat(), initialVelocity.z.toFloat()))
+        val initialDisplacement = MovementPredictor.getDisplacementVector(
+            Vec2(initialVelocity.x.toFloat(), initialVelocity.z.toFloat())
+        )
 
         val position = player.position()
         val ring = AutoP3.rings.find { ring -> ring.subActions.contains(this) || ring.action == this }
         val boxCenter = ring?.boundingBox()?.center ?: return
         val target = Vec3(boxCenter.x, position.y, boxCenter.z)
-        val delta = target.subtract(position.add(initialDisplacement.x.toDouble(), 0.0, initialDisplacement.y.toDouble()))
+        val delta = target.subtract(
+            position.add(initialDisplacement.x.toDouble(), 0.0, initialDisplacement.y.toDouble())
+        )
         val deltaLength = delta.length()
 
         var sneaking = true

@@ -43,8 +43,11 @@ class LagParams(
         if (pts.isEmpty()) return 0.0
         if (missed <= pts.first().first) return pts.first().second * missed / pts.first().first.coerceAtLeast(1e-9)
         for (i in 1 until pts.size) {
-            val (x0, y0) = pts[i - 1]; val (x1, y1) = pts[i]
-            if (missed <= x1) return (y0 + (y1 - y0) * (missed - x0) / (x1 - x0).coerceAtLeast(1e-9)).coerceAtMost(missed)
+            val (x0, y0) = pts[i - 1]
+            val (x1, y1) = pts[i]
+            if (missed <=
+                x1
+            ) return (y0 + (y1 - y0) * (missed - x0) / (x1 - x0).coerceAtLeast(1e-9)).coerceAtMost(missed)
         }
         return pts.last().second.coerceAtMost(missed)
     }
@@ -52,10 +55,18 @@ class LagParams(
     companion object {
         /** The measured tables (hypixel-lag, main network, Oct 2026). */
         val DEFAULTS = LagParams(
-            exceedPerHour = listOf(100.0 to 1230.25, 250.0 to 111.24, 500.0 to 36.09, 1000.0 to 23.1, 2000.0 to 16.33, 5000.0 to 0.72),
+            exceedPerHour = listOf(
+                100.0 to 1230.25,
+                250.0 to 111.24,
+                500.0 to 36.09,
+                1000.0 to 23.1,
+                2000.0 to 16.33,
+                5000.0 to 0.72
+            ),
             // byGap: gaps of 0.25-0.5 s recover nothing, 0.5-1 s 6.4 of 12.2, 1-3 s 9.9 of 38.6, 3 s and more 8.6 of 78.2.
             recovery = listOf(5.6 to 0.0, 12.2 to 6.4, 38.6 to 9.9, 78.2 to 8.6),
-            within5sFrac = 0.313, randomWithin5s = 0.167,
+            within5sFrac = 0.313,
+            randomWithin5s = 0.167,
         )
 
         /** [DEFAULTS] with whatever the loaded run-state pack's `lag` section carries (its raw JSON; missing parts keep the defaults). */
@@ -63,19 +74,34 @@ class LagParams(
             val f = lag?.get("freezes")?.takeIf { it.isJsonObject }?.asJsonObject ?: return DEFAULTS
             val exceed = f.get("exceedPerHour")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { e ->
                 val o = e.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
-                val g = o.num("gapMs") ?: return@mapNotNull null; val h = o.num("perHour") ?: return@mapNotNull null
+                val g = o.num("gapMs") ?: return@mapNotNull null
+                val h = o.num("perHour") ?: return@mapNotNull null
                 g to h
             }?.sortedBy { it.first }?.takeIf { it.size >= 2 } ?: DEFAULTS.exceedPerHour
-            val by = f.get("catchup")?.takeIf { it.isJsonObject }?.asJsonObject?.get("byGap")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { e ->
-                val o = e.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
-                val m = o.num("missedTicks") ?: return@mapNotNull null; val r = o.num("recoveredWithin5s") ?: return@mapNotNull null
-                m to r.coerceAtLeast(0.0)
-            }?.sortedBy { it.first }?.takeIf { it.isNotEmpty() } ?: DEFAULTS.recovery
+            val by =
+                f.get("catchup")?.takeIf {
+                    it.isJsonObject
+                }?.asJsonObject?.get("byGap")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { e ->
+                    val o = e.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                    val m =
+                        o.num("missedTicks") ?: return@mapNotNull null
+                    val r =
+                        o.num("recoveredWithin5s") ?: return@mapNotNull null
+                    m to r.coerceAtLeast(0.0)
+                }?.sortedBy { it.first }?.takeIf { it.isNotEmpty() } ?: DEFAULTS.recovery
             val c = f.get("clustering")?.takeIf { it.isJsonObject }?.asJsonObject
-            return LagParams(exceed, by, c?.num("within5sFrac") ?: DEFAULTS.within5sFrac, c?.num("randomExpected") ?: DEFAULTS.randomWithin5s)
+            return LagParams(
+                exceed,
+                by,
+                c?.num("within5sFrac") ?: DEFAULTS.within5sFrac,
+                c?.num("randomExpected") ?: DEFAULTS.randomWithin5s
+            )
         }
 
-        private fun JsonObject.num(k: String): Double? = get(k)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble
+        private fun JsonObject.num(k: String): Double? = get(k)?.takeIf {
+            it.isJsonPrimitive &&
+                it.asJsonPrimitive.isNumber
+        }?.asDouble
     }
 }
 
@@ -108,16 +134,20 @@ class LagGenerator(val params: LagParams, val lossPerMinute: Double, private val
     private val meanLost: Double
     val meanMissed: Double
     init {
-        var lost = 0.0; var missed = 0.0
+        var lost = 0.0
+        var missed = 0.0
         for (b in bins) {
             val n = 400
-            var l = 0.0; var m = 0.0
+            var l = 0.0
+            var m = 0.0
             for (k in 0 until n) {
                 val gap = exp(ln(b.lo) + (ln(b.hi) - ln(b.lo)) * (k + 0.5) / n)
                 val miss = missedFor(gap)
-                l += miss - Math.round(params.recovered(miss.toDouble())).coerceIn(0, miss.toLong()); m += miss
+                l += miss - Math.round(params.recovered(miss.toDouble())).coerceIn(0, miss.toLong())
+                m += miss
             }
-            lost += b.weight * l / n; missed += b.weight * m / n
+            lost += b.weight * l / n
+            missed += b.weight * m / n
         }
         meanLost = if (totalPerHour > 0) lost / totalPerHour else 0.0
         meanMissed = if (totalPerHour > 0) missed / totalPerHour else 0.0
@@ -141,11 +171,13 @@ class LagGenerator(val params: LagParams, val lossPerMinute: Double, private val
         val r = 1.0 - exp(-perMinute * 5.0 / 60.0)
         ((params.within5sFrac - r) / (1.0 - r)).coerceIn(0.0, 0.9)
     }
+
     /** Per server tick: a short freeze starts; a fresh (unchained) clustered freeze starts (the chained ones come on top, so the total rate is the table's). */
     private val pSmall: Double = freezesPerMinute * (1.0 - bigShare) / (60.0 * TICKS_PER_SECOND)
     private val pBig: Double = freezesPerMinute * bigShare * (1.0 - follow) / (60.0 * TICKS_PER_SECOND)
 
     private var chainIn = -1
+
     /** Server ticks that ran so far (for tests and reports). */
     var ticks = 0L
         private set
@@ -160,24 +192,40 @@ class LagGenerator(val params: LagParams, val lossPerMinute: Double, private val
         var ev: LagEvent? = null
         // A chained follow-up comes due, or a fresh clustered freeze starts by chance.
         if (chainIn > 0) chainIn--
-        else if (chainIn == 0) { chainIn = -1; ev = draw(big) }
+        else if (chainIn == 0) {
+            chainIn = -1
+            ev = draw(big)
+        }
         if (ev == null && pBig > 0 && random.nextDouble() < pBig) ev = draw(big)
         if (ev != null) {
             // A follow-up inside 5 s of this one's start (the freeze itself uses up part of those 100 ticks of wall time).
-            if (chainIn < 0 && random.nextDouble() < follow) chainIn = (1 + random.nextInt(5 * TICKS_PER_SECOND) - ev.missedTicks).coerceAtLeast(0)
+            if (chainIn < 0 &&
+                random.nextDouble() < follow
+            ) chainIn =
+                (1 + random.nextInt(5 * TICKS_PER_SECOND) - ev.missedTicks).coerceAtLeast(0)
             return count(ev)
         }
         if (pSmall > 0 && random.nextDouble() < pSmall) return count(draw(small))
         return null
     }
 
-    private fun count(ev: LagEvent): LagEvent { events++; lost += ev.lostTicks; return ev }
+    private fun count(ev: LagEvent): LagEvent {
+        events++
+        lost += ev.lostTicks
+        return ev
+    }
 
     private fun draw(from: List<Bin>): LagEvent {
         val pool = from.ifEmpty { bins }
         var u = random.nextDouble() * pool.sumOf { it.weight }
         var bin = pool.last()
-        for (b in pool) { if (u < b.weight) { bin = b; break }; u -= b.weight }
+        for (b in pool) {
+            if (u < b.weight) {
+                bin = b
+                break
+            }
+            u -= b.weight
+        }
         val gap = exp(ln(bin.lo) + (ln(bin.hi) - ln(bin.lo)) * random.nextDouble())
         val missed = missedFor(gap)
         return LagEvent(gap, missed, Math.round(params.recovered(missed.toDouble())).toInt().coerceIn(0, missed))
@@ -186,6 +234,7 @@ class LagGenerator(val params: LagParams, val lossPerMinute: Double, private val
     companion object {
         const val TICK_MS = 50.0
         const val TICKS_PER_SECOND = 20
+
         /** Freezes from this long on arrive in clusters (the share the data's "within 5 s of another" is measured on). */
         const val CLUSTER_FROM_MS = 250.0
 
@@ -219,14 +268,19 @@ object LagBurst {
     /** UNMEASURED: how many times the normal tick rate the catch-up runs at. A named constant and the "Lag Burst Rate" setting. */
     const val DEFAULT_RATE = 2.0
 
-    fun sleepMs(sinceLastMs: Double, rate: Double): Double = (LagGenerator.TICK_MS / rate.coerceAtLeast(1.0) - sinceLastMs).coerceAtLeast(0.0)
+    fun sleepMs(sinceLastMs: Double, rate: Double): Double = (
+        LagGenerator.TICK_MS / rate.coerceAtLeast(1.0) -
+            sinceLastMs
+        ).coerceAtLeast(0.0)
 
     /**
      * How many ticks the burst runs to make up [recovered] ticks at [rate] times the tick rate: each one gains `1 - 1/rate` of a tick on the
      * normal pace, so 10 recovered ticks at 2x take 20 burst ticks (10 normal periods, 500 ms). At a rate of 1 or less there is no pacing
      * and the recovered ticks simply run one after another.
      */
-    fun ticksFor(recovered: Int, rate: Double): Int = if (rate <= 1.0001) recovered else Math.ceil(recovered * rate / (rate - 1.0)).toInt()
+    fun ticksFor(recovered: Int, rate: Double): Int = if (rate <=
+        1.0001
+    ) recovered else Math.ceil(recovered * rate / (rate - 1.0)).toInt()
 }
 
 /**
@@ -234,8 +288,13 @@ object LagBurst {
  * `lag.tiers` overrides them when it is loaded. [OFF] is no lag layer at all.
  */
 enum class LagPreset(val label: String, val lossPerMinute: Double) {
-    OFF("Off", 0.0), GOOD("Good", 14.5), TYPICAL("Typical", 30.3), BAD("Bad", 56.6),
+    OFF("Off", 0.0),
+    GOOD("Good", 14.5),
+    TYPICAL("Typical", 30.3),
+    BAD("Bad", 56.6),
+
     /** An instance slot above 200: 1.8 times the typical loss. */
     HIGH_SLOT("High slot", 54.6);
+
     override fun toString() = label
 }

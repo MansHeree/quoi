@@ -8,7 +8,12 @@ import quoi.api.skyblock.dungeon.Dungeon
 // https://github.com/jcnlk/quoi/blob/546fa869582965e8385b4950b8fb08aa8953f23c/src/main/kotlin/quoi/api/skyblock/dungeon/Floor7Utils.kt#L132
 // https://github.com/pigeonlover1998/quoi/blob/a55c960d17f136d9b67a252d5e892ad9f2e99a78/src/main/kotlin/quoi/api/skyblock/dungeon/DungeonEnums.kt#L206
 enum class Stage(val number: Int, val reqTerminals: Int) {
-    Unknown(0, 0), S1(1, 4), S2(2, 5), S3(3, 4), S4(4, 4), S5(5, 0);
+    Unknown(0, 0),
+    S1(1, 4),
+    S2(2, 5),
+    S3(3, 4),
+    S4(4, 4),
+    S5(5, 0);
 
     var terminals = 0
         private set
@@ -38,6 +43,7 @@ enum class Stage(val number: Int, val reqTerminals: Int) {
 
     private var current = 0
     private var total = 0
+
     // Latched once all objectives are done: Hypixel often sends this section's gate message after the next section's
     // progress messages (e.g. 7/7, 1/8, 3/8, gate), which would otherwise make the section look unfinished forever.
     private var objectivesReached = false
@@ -142,7 +148,8 @@ enum class Stage(val number: Int, val reqTerminals: Int) {
 
     companion object {
         // also matches Chat Replacements' rewritten form ("163P activated terminal! (7/8) (7.3s | 15.2s)")
-        private val REGEX_TERM_COMPLETED = Regex("^(.{1,16}) (activated|completed) (?:a )?(terminal|lever|device)! \\((\\d)/(\\d)\\)(?: .*)?$")
+        private val REGEX_TERM_COMPLETED =
+            Regex("^(.{1,16}) (activated|completed) (?:a )?(terminal|lever|device)! \\((\\d)/(\\d)\\)(?: .*)?$")
 
         fun resetAll() {
             entries.forEach(Stage::reset)

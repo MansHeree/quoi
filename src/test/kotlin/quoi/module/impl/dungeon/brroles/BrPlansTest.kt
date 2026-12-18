@@ -22,8 +22,13 @@ class BrPlansTest {
 
     private val book = assertNotNull(BrPlanBook.parse(doc))
 
-    private fun plan(door: Pair<Int, Int>, n: Int = 2, wither: Pair<Int, Int>? = null, master: Boolean = false, doorer: Boolean = false) =
-        book.plan("Altar", door, wither, n, master, doorer)
+    private fun plan(
+        door: Pair<Int, Int>,
+        n: Int = 2,
+        wither: Pair<Int, Int>? = null,
+        master: Boolean = false,
+        doorer: Boolean = false
+    ) = book.plan("Altar", door, wither, n, master, doorer)
 
     @Test fun aRoomsPlanByItsDoorAndTheNumberKilling() {
         assertEquals(listOf(listOf(6, 3, 5), listOf(1, 2, 4)), plan(15 to 63)?.roles)
@@ -49,7 +54,10 @@ class BrPlansTest {
 
     @Test fun theDoorRunnersPlanGoesByTheWitherDoorToo() {
         assertNull(plan(15 to -1, n = 3, master = true, doorer = true))
-        assertEquals(listOf(listOf(3, 2, 1, 6), listOf(4), listOf(5)), plan(15 to -1, n = 3, wither = -1 to 16, master = true, doorer = true)?.roles)
+        assertEquals(
+            listOf(listOf(3, 2, 1, 6), listOf(4), listOf(5)),
+            plan(15 to -1, n = 3, wither = -1 to 16, master = true, doorer = true)?.roles
+        )
         assertNull(plan(15 to -1, n = 3, wither = -1 to 47, master = true, doorer = true))
         assertNull(plan(15 to -1, n = 3, wither = -1 to 16, master = false, doorer = true))
     }

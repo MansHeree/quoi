@@ -39,18 +39,24 @@ import java.util.concurrent.ConcurrentHashMap
 object LeapManager : EventListener {
     private const val MENU_TIMEOUT_TICKS = 20
     private const val LEAP_MENU_TITLE = "Spirit Leap"
+
     // (one more go if the menu never came: the use can get lost right after another menu closed)
     private const val MENU_TRIES = 2
     private const val MENU_TIMEOUT_MESSAGE = "Spirit Leap menu did not open in time. Try again."
+
     // (Hypixel gets to a use at its next tick: one on top so the next use never lands just before the cooldown is up)
     private const val COOLDOWN_MARGIN_MS = 50L
+
     // a leap asked for this close to the end of the cooldown waits for it instead of failing
     private const val COOLDOWN_QUEUE_MS = 1000L
+
     // (a head you clicked in a leap menu quoi didn't open: a teleport within this long after is that leap)
     private const val OWN_LEAP_WINDOW_MS = 2000L
+
     // Auto Leap holds off this long after a leap you made yourself (from its latest step: your click, its head, its
     // teleport), so a trigger that comes in just after you leapt ahead of it doesn't leap you again
     private const val OWN_LEAP_HOLD_MS = 2500L
+
     // (a leap queued this long is logged once with what it's waiting on)
     private const val STUCK_REPORT_MS = 2000L
 
@@ -68,8 +74,10 @@ object LeapManager : EventListener {
     ) {
         /** The leap item this one was made with. */
         @Volatile var item: LeapItem? = null
+
         /** Its head has been clicked: it's happening. */
         @Volatile var headSent = false
+
         /** When it was queued (System.currentTimeMillis), and whether its long wait was logged. */
         var queuedAt = System.currentTimeMillis()
         var reportedStuck = false
@@ -87,17 +95,14 @@ object LeapManager : EventListener {
     }
 
     private data class MenuUse(val itemId: String, val expiresAt: Int)
-    private data class LeapClick(
-        val target: String,
-        val itemId: String?,
-        val baseTicks: Long,
-        val expiresAtMs: Long,
-    )
+    private data class LeapClick(val target: String, val itemId: String?, val baseTicks: Long, val expiresAtMs: Long,)
 
     private var activeLeap: LeapRequest? = null
+
     // (a leap whose target was clicked, until its teleport comes in)
     @Volatile private var teleportWatch: LeapRequest? = null
     private var pendingLeap: LeapRequest? = null
+
     // (the slot the running leap swaps back to; one that takes over from another, or a retry, swaps back to its slot)
     private var activeBackTo: Int? = null
     private var carriedSlot: Int? = null
@@ -118,7 +123,9 @@ object LeapManager : EventListener {
 
     // (the leap menu open now and the leap in your hand that opened it; a head clicked in it by you, until its teleport)
     @Volatile private var menuContainerId = -1
+
     @Volatile private var menuLeap: LeapItem? = null
+
     @Volatile private var ownLeap: Pair<LeapItem, Long>? = null
 
     /** When you last leapt yourself (asked for it, clicked its head, or it teleported you); 0 for not in this world. */
@@ -131,8 +138,12 @@ object LeapManager : EventListener {
     private fun currentPlan(auto: Boolean, ownTriggerAt: Long = 0L): LeapPlan {
         val now = System.currentTimeMillis()
         return planLeap(
-            auto, activeLeap?.inFlight(), pendingLeap?.inFlight(), teleportWatch?.inFlight(),
-            lastOwnLeap.takeIf { it > 0L }?.let { now - it }, OWN_LEAP_HOLD_MS,
+            auto,
+            activeLeap?.inFlight(),
+            pendingLeap?.inFlight(),
+            teleportWatch?.inFlight(),
+            lastOwnLeap.takeIf { it > 0L }?.let { now - it },
+            OWN_LEAP_HOLD_MS,
             ownTriggerAt.takeIf { it > 0L }?.let { now - it },
         )
     }
@@ -239,7 +250,11 @@ object LeapManager : EventListener {
                 val item = leap.item
                 if (item != null) startCooldown(item, fromTeleport = true)
                 if (!leap.auto) lastOwnLeap = System.currentTimeMillis()
-                logTiming(leap, "teleported +${leap.timing.now()}ms" + (item?.let { ", next ${it.label} in ${readyIn(it)}ms" } ?: ""))
+                logTiming(
+                    leap,
+                    "teleported +${leap.timing.now()}ms" +
+                        (item?.let { ", next ${it.label} in ${readyIn(it)}ms" } ?: "")
+                )
                 return@on
             }
             val (item, clickedAt) = ownLeap ?: return@on
@@ -266,7 +281,12 @@ object LeapManager : EventListener {
             if (menuInTheWay()) {
                 if (!pending.reportedStuck && System.currentTimeMillis() - pending.queuedAt > STUCK_REPORT_MS) {
                     pending.reportedStuck = true
-                    logger.info("[LeapManager] leap to {} still queued after {}ms: {}", pending.target.name, STUCK_REPORT_MS, menuState())
+                    logger.info(
+                        "[LeapManager] leap to {} still queued after {}ms: {}",
+                        pending.target.name,
+                        STUCK_REPORT_MS,
+                        menuState()
+                    )
                 }
                 return@on
             }
@@ -348,11 +368,19 @@ object LeapManager : EventListener {
         // Auto Leap's queued leap makes way for yours, and its running one goes to your target if no head was clicked
         // yet: the menu it's opening (or has open) is yours now, so it's one leap
         if (plan.dropQueued) pendingLeap?.takeIf { it.auto }?.let {
-            logger.info("[LeapManager] auto leap to {} dropped: you're leaping to {} yourself", it.target.name, teammate.name)
+            logger.info(
+                "[LeapManager] auto leap to {} dropped: you're leaping to {} yourself",
+                it.target.name,
+                teammate.name
+            )
             pendingLeap = null
         }
         if (plan.takeOver) activeLeap?.takeIf { it.auto && !it.headSent }?.let { running ->
-            logger.info("[LeapManager] your leap to {} takes over the auto leap to {}", teammate.name, running.target.name)
+            logger.info(
+                "[LeapManager] your leap to {} takes over the auto leap to {}",
+                teammate.name,
+                running.target.name
+            )
             running.target = teammate
             running.auto = false
             return
@@ -362,9 +390,12 @@ object LeapManager : EventListener {
         val openLeapMenu = (mc.gui.screen() as? AbstractContainerScreen<*>)?.takeIf { it.title.string == "Spirit Leap" }
         // A leap menu of quoi's left for the server to close (its head clicked): a leap asked for before it closes goes
         // in it, as a second click on a head would (one the server already took lands nowhere, wasting no leap)
-        val leftOpen = mc.gui.screen() == null && menuContainerId != -1 && mc.player?.containerMenu?.containerId == menuContainerId
+        val leftOpen =
+            mc.gui.screen() == null && menuContainerId != -1 && mc.player?.containerMenu?.containerId == menuContainerId
 
-        if (!inProgress && pendingLeap == null && (openLeapMenu != null || leftOpen) && ContainerManager.activeTask == null) {
+        if (!inProgress && pendingLeap == null && (openLeapMenu != null || leftOpen) &&
+            ContainerManager.activeTask == null
+        ) {
             doLeap(request, preOpened = true)
         } else if (menuInTheWay()) {
             queueLeap(request)
@@ -502,10 +533,17 @@ object LeapManager : EventListener {
             ContainerTaskResult.Cancelled -> logTiming(leap, "cancelled")
             is ContainerTaskResult.Failure -> {
                 logTiming(leap, "failed")
-                logger.info("[LeapManager] leap to {} failed: {} (retries={})", leap.target.name, result.message, leap.menuRetries)
+                logger.info(
+                    "[LeapManager] leap to {} failed: {} (retries={})",
+                    leap.target.name,
+                    result.message,
+                    leap.menuRetries
+                )
                 // the leap menu sometimes doesn't open when the click lands right after another menu closed; try once more,
                 // with the other leap if it's ready (the server may still have this one cooling down)
-                if (result.message == MENU_TIMEOUT_MESSAGE && leap.menuRetries < MENU_TRIES - 1 && pendingLeap == null) {
+                if (result.message == MENU_TIMEOUT_MESSAGE && leap.menuRetries < MENU_TRIES - 1 &&
+                    pendingLeap == null
+                ) {
                     pendingLeap = leap.copy(menuRetries = leap.menuRetries + 1, avoid = leap.item)
                     retrying = true
                     modMessage("&eLeap menu didn't open, retrying leap to ${formatName(leap.target)}")
@@ -532,7 +570,13 @@ object LeapManager : EventListener {
         fun at(ms: Long) = if (ms < 0) "-" else "+${ms}ms"
         logger.info(
             "[LeapManager] leap to {} timing: started {}, used {}, menu {}, heads loaded {}, clicked {}, {}",
-            leap.target.name, at(t.started), at(t.used), at(t.menu), at(t.loaded), at(t.clicked), end
+            leap.target.name,
+            at(t.started),
+            at(t.used),
+            at(t.menu),
+            at(t.loaded),
+            at(t.clicked),
+            end
         )
     }
 
@@ -569,6 +613,8 @@ object LeapManager : EventListener {
     }
 
     private enum class LeapStartResult {
-        Started, Retry, Rejected
+        Started,
+        Retry,
+        Rejected
     }
 }

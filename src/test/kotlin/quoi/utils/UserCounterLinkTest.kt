@@ -11,7 +11,10 @@ class UserCounterLinkTest {
     private fun link(file: String) = UserCounterLink("quoi", dir.resolve(file), { "Tester" }, { null })
 
     @Test fun findsTheAddressAndSkipsComments() {
-        assertEquals("https://mod-users.example.dev", UserCounterLink.addressIn("# where the mods connect\n\n  https://mod-users.example.dev/  \n"))
+        assertEquals(
+            "https://mod-users.example.dev",
+            UserCounterLink.addressIn("# where the mods connect\n\n  https://mod-users.example.dev/  \n")
+        )
         assertNull(UserCounterLink.addressIn("# not set up yet\n"))
         assertNull(link("a").counts()) // no address: nothing to ask
     }

@@ -44,7 +44,9 @@ object Leaps : Module(
 
     init {
         importOldPresets()
-        +button("Save preset", desc = "Saves current settings. Overwrites presets with the same name.") { preset(save = true) }
+        +button("Save preset", desc = "Saves current settings. Overwrites presets with the same name.") {
+            preset(save = true)
+        }
         +button("Load preset", desc = "Loads the selected preset.") { preset(save = false) }
 
         FastLeap(this)
@@ -78,10 +80,20 @@ object Leaps : Module(
      * [auto]: Auto Leap's, which stands down for a leap you make yourself (Fast Leap, /leap, a head you click).
      * [ownTriggerAt]: when you set it off yourself (your relic pickup); see [LeapManager.leap].
      */
-    fun leap(name: String, auto: Boolean = false, ownTriggerAt: Long = 0L) =
-        LeapManager.leap(name, settings = containerSettings, swapBack = swapBack, auto = auto, ownTriggerAt = ownTriggerAt)
-    fun leap(clazz: DungeonClass, auto: Boolean = false, ownTriggerAt: Long = 0L) =
-        LeapManager.leap(clazz, settings = containerSettings, swapBack = swapBack, auto = auto, ownTriggerAt = ownTriggerAt)
+    fun leap(name: String, auto: Boolean = false, ownTriggerAt: Long = 0L) = LeapManager.leap(
+        name,
+        settings = containerSettings,
+        swapBack = swapBack,
+        auto = auto,
+        ownTriggerAt = ownTriggerAt
+    )
+    fun leap(clazz: DungeonClass, auto: Boolean = false, ownTriggerAt: Long = 0L) = LeapManager.leap(
+        clazz,
+        settings = containerSettings,
+        swapBack = swapBack,
+        auto = auto,
+        ownTriggerAt = ownTriggerAt
+    )
 
     private fun preset(save: Boolean) {
         val name = presetName.trim()
@@ -95,7 +107,9 @@ object Leaps : Module(
             }
         } else {
             val preset = presets[key] ?: return modMessage("&cAuto Leap preset &e$name &cdoesn't exist.")
-            upgradeSettings(preset).entrySet().forEach { (settingName, value) -> (getSettingByName(settingName) as? Saving)?.read(value) }
+            upgradeSettings(preset).entrySet().forEach { (settingName, value) ->
+                (getSettingByName(settingName) as? Saving)?.read(value)
+            }
         }
         presetName = key
         modMessage("&a${if (save) "Saved" else "Loaded"} Auto Leap preset &e$key&a.")
@@ -111,9 +125,15 @@ object Leaps : Module(
 
     // Presets from before the split are in the old file under the old names: bring over the ones this file doesn't have.
     private fun importOldPresets() {
-        val old = runCatching { JsonParser.parseString(File(configPath, "auto_leap_presets.json").readText()).asJsonObject }.getOrNull() ?: return
+        val old =
+            runCatching {
+                JsonParser.parseString(File(configPath, "auto_leap_presets.json").readText()).asJsonObject
+            }.getOrNull()
+                ?: return
         val missing = old.entrySet()
-            .filter { (name, preset) -> preset.isJsonObject && presets.keys.none { it.equals(name, ignoreCase = true) } }
+            .filter { (name, preset) ->
+                preset.isJsonObject && presets.keys.none { it.equals(name, ignoreCase = true) }
+            }
             .associate { (name, preset) -> name to OldLeapSettings.convert(preset.asJsonObject) }
         if (missing.isEmpty()) return
         presets.putAll(missing)

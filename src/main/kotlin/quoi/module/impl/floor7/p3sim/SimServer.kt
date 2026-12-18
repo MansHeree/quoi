@@ -1,10 +1,9 @@
 package quoi.module.impl.floor7.p3sim
 
-import quoi.module.impl.floor7.p3sim.SimCore
+import com.mojang.brigadier.arguments.StringArgumentType
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents
-import com.mojang.brigadier.arguments.StringArgumentType
 import net.minecraft.client.server.IntegratedServer
 import net.minecraft.commands.Commands
 import net.minecraft.server.MinecraftServer
@@ -12,6 +11,7 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.level.gamerules.GameRules
 import net.minecraft.world.level.storage.LevelResource
+import quoi.module.impl.floor7.p3sim.SimCore
 
 /**
  * The sim's server side: the integrated server of the "p3sim" world, and only that one. Every
@@ -58,7 +58,10 @@ object SimServer {
     fun register() {
         AdsServer.register()
         ServerLifecycleEvents.SERVER_STARTING.register { s ->
-            if (isSim(s)) { server = s; SimCore.logger.info("[p3sim] sim server starting") }
+            if (isSim(s)) {
+                server = s
+                SimCore.logger.info("[p3sim] sim server starting")
+            }
             SimWorld.opening = false
         }
         ServerLifecycleEvents.SERVER_STARTED.register { s ->
@@ -73,9 +76,21 @@ object SimServer {
         ServerLifecycleEvents.SERVER_STOPPING.register { s ->
             if (s !== server) return@register
             // How everyone left their items is saved as their hotbar: their next arrival lays it out (the world is made fresh, so nothing else keeps it).
-            SimCore.safely("p3sim keep hotbars") { Sim.forEachPlayer { HotbarLayout.keep(it, save = true); HotbarLayout.forgetGiven() } }
+            SimCore.safely("p3sim keep hotbars") {
+                Sim.forEachPlayer {
+                    HotbarLayout.keep(it, save = true)
+                    HotbarLayout.forgetGiven()
+                }
+            }
             // Saved as built: no fight entities, every changed block back.
-            SimCore.safely("p3sim stopping") { P3Party.stopHosting(unpublish = false); AdsServer.stop(unpublish = false); Fight.stop(); Party.clear(); Sim.clearEntities(); Blocks.restoreAll() }
+            SimCore.safely("p3sim stopping") {
+                P3Party.stopHosting(unpublish = false)
+                AdsServer.stop(unpublish = false)
+                Fight.stop()
+                Party.clear()
+                Sim.clearEntities()
+                Blocks.restoreAll()
+            }
         }
         ServerLifecycleEvents.SERVER_STOPPED.register { s ->
             if (s !== server) return@register
@@ -88,7 +103,12 @@ object SimServer {
                 SimCore.safely("p3sim tick") { Fight.tick(s) }
                 devTick?.let { t -> SimCore.safely("p3sim dev tick") { t(s) } }
                 // The lag layer last: it stalls this thread (a freeze) once the tick's work is done.
-                SimCore.safely("p3sim lag") { LagRuntime.settingPreset = P3Sim.lagPresetS.selected; LagRuntime.burstRate = P3Sim.lagBurstS.value.toDouble(); LagRuntime.afterTick(s) }
+                SimCore.safely("p3sim lag") {
+                    LagRuntime.settingPreset = P3Sim.lagPresetS.selected
+                    LagRuntime.burstRate =
+                        P3Sim.lagBurstS.value.toDouble()
+                    LagRuntime.afterTick(s)
+                }
             }
         }
         ServerPlayConnectionEvents.JOIN.register { handler, _, s ->
@@ -106,22 +126,26 @@ object SimServer {
      */
     private fun commands(s: MinecraftServer) {
         s.commands.dispatcher.register(
-            Commands.literal("pc").then(Commands.argument("message", StringArgumentType.greedyString()).executes { c ->
-                val msg = StringArgumentType.getString(c, "message")
-                // A chat command runs later, outside the packet: as whoever typed it.
-                val name = c.source.player?.gameProfile?.name ?: "You"
-                // The whole party sees it (sent by whoever typed it).
-                Sim.everyone { Sim.chat("§9Party §8> §b[MVP§4+§b] $name§f: $msg") }
-                1
-            })
+            Commands.literal("pc").then(
+                Commands.argument("message", StringArgumentType.greedyString()).executes { c ->
+                    val msg = StringArgumentType.getString(c, "message")
+                    // A chat command runs later, outside the packet: as whoever typed it.
+                    val name = c.source.player?.gameProfile?.name ?: "You"
+                    // The whole party sees it (sent by whoever typed it).
+                    Sim.everyone { Sim.chat("§9Party §8> §b[MVP§4+§b] $name§f: $msg") }
+                    1
+                }
+            )
         )
         // `/gfs <item> <amount>` (get from sacks): Ender Pearls and Superboom TNT, the two the clear takes from sacks.
         s.commands.dispatcher.register(
-            Commands.literal("gfs").then(Commands.argument("what", StringArgumentType.greedyString()).executes { c ->
-                val p = c.source.player ?: return@executes 0
-                Sim.asPlayer(p) { getFromSacks(p, StringArgumentType.getString(c, "what")) }
-                1
-            })
+            Commands.literal("gfs").then(
+                Commands.argument("what", StringArgumentType.greedyString()).executes { c ->
+                    val p = c.source.player ?: return@executes 0
+                    Sim.asPlayer(p) { getFromSacks(p, StringArgumentType.getString(c, "what")) }
+                    1
+                }
+            )
         )
     }
 
@@ -140,7 +164,11 @@ object SimServer {
         val words = what.trim().split(Regex("\\s+"))
         val amount = words.last().toIntOrNull()
         val key = (if (amount != null) words.dropLast(1) else words).joinToString("_").lowercase().removeSuffix("s")
-        val (name, make, max) = SACK_ITEMS[key] ?: run { Sim.chat("§cCouldn't find an item in your Sacks with that name!"); return }
+        val (name, make, max) = SACK_ITEMS[key]
+            ?: run {
+                Sim.chat("§cCouldn't find an item in your Sacks with that name!")
+                return
+            }
         val want = (amount ?: 64).coerceAtLeast(1)
         val id = SimItems.idOf(make())
         val inv = p.inventory
@@ -148,14 +176,28 @@ object SimServer {
         for (i in 0 until 36) {
             if (left == 0) break
             val s = inv.getItem(i)
-            if (!s.isEmpty && SimItems.idOf(s) == id && s.count < max) { val n = minOf(left, max - s.count); s.grow(n); left -= n }
+            if (!s.isEmpty && SimItems.idOf(s) == id &&
+                s.count < max
+            ) {
+                val n = minOf(left, max - s.count)
+                s.grow(n)
+                left -= n
+            }
         }
         for (i in 0 until 36) {
             if (left == 0) break
-            if (inv.getItem(i).isEmpty) { val n = minOf(left, max); inv.setItem(i, make().also { it.count = n }); left -= n }
+            if (inv.getItem(i).isEmpty) {
+                val n = minOf(left, max)
+                inv.setItem(i, make().also { it.count = n })
+                left -=
+                    n
+            }
         }
         val moved = want - left
-        if (moved == 0) { Sim.chat("§cYou don't have enough space in your inventory!"); return }
+        if (moved == 0) {
+            Sim.chat("§cYou don't have enough space in your inventory!")
+            return
+        }
         p.inventoryMenu.broadcastChanges()
         Sim.chat("§aMoved §f$moved $name§a from your Sacks to your inventory.")
     }

@@ -37,7 +37,9 @@ object RsaCrypts {
                 }
             }
         }.onFailure { logger.error("[RsaRoutes] could not read a crypt list", it) }
-        RsaCrypts::class.java.getResourceAsStream("/assets/quoi/rsa_crypts.json")?.use { read(it.readBytes().decodeToString()) }
+        RsaCrypts::class.java.getResourceAsStream("/assets/quoi/rsa_crypts.json")?.use {
+            read(it.readBytes().decodeToString())
+        }
         if (file.isFile) read(file.readText())
     }
 
@@ -52,7 +54,13 @@ object RsaCrypts {
     fun record(room: OdonRoom, pos: BlockPos) {
         load()
         val frame = RsaFrame.of(room) ?: return
-        val local = frame.relative(Vec3.atCenterOf(pos)).let { Vec3(Math.round(it.x * 2) / 2.0, Math.round(it.y * 2) / 2.0, Math.round(it.z * 2) / 2.0) }
+        val local = frame.relative(Vec3.atCenterOf(pos)).let {
+            Vec3(
+                Math.round(it.x * 2) / 2.0,
+                Math.round(it.y * 2) / 2.0,
+                Math.round(it.z * 2) / 2.0
+            )
+        }
         val list = rooms.getOrPut(room.name) { mutableListOf() }
         if (list.any { it.distanceToSqr(local) < 0.01 }) return
         list += local
@@ -68,11 +76,20 @@ object RsaCrypts {
         runCatching {
             val root = JsonObject()
             rooms.toSortedMap().forEach { (room, list) ->
-                root.add(room, JsonArray().apply {
-                    list.sortedWith(compareBy({ it.y }, { it.x }, { it.z })).forEach { v ->
-                        add(JsonObject().apply { addProperty("x", v.x); addProperty("y", v.y); addProperty("z", v.z) })
+                root.add(
+                    room,
+                    JsonArray().apply {
+                        list.sortedWith(compareBy({ it.y }, { it.x }, { it.z })).forEach { v ->
+                            add(
+                                JsonObject().apply {
+                                    addProperty("x", v.x)
+                                    addProperty("y", v.y)
+                                    addProperty("z", v.z)
+                                }
+                            )
+                        }
                     }
-                })
+                )
             }
             file.parentFile?.mkdirs()
             file.writeText(GsonBuilder().setPrettyPrinting().create().toJson(root))

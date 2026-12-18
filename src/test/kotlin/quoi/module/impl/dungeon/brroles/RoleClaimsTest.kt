@@ -36,10 +36,16 @@ class RoleClaimsTest {
 
     @Test fun claimsInPartyChat() {
         val c = claims()
-        assertEquals(RoleClaims.Claim.Role("163P", you = true, role = 1, count = 3, clash = emptyList()), c.onChat("Party > [MVP+] 163P: !3br 1"))
+        assertEquals(
+            RoleClaims.Claim.Role("163P", you = true, role = 1, count = 3, clash = emptyList()),
+            c.onChat("Party > [MVP+] 163P: !3br 1")
+        )
         assertEquals(3, c.count)
         assertEquals(1, c.mine)
-        assertEquals(RoleClaims.Claim.Role("SpyLume", you = false, role = 2, count = 3, clash = emptyList()), c.onChat("Party > SpyLume: !br 2"))
+        assertEquals(
+            RoleClaims.Claim.Role("SpyLume", you = false, role = 2, count = 3, clash = emptyList()),
+            c.onChat("Party > SpyLume: !br 2")
+        )
         assertEquals("SpyLume", c.holder(2))
         val clash = assertIs<RoleClaims.Claim.Role>(c.onChat("Party > [VIP] Nashes: !br 2"))
         assertEquals(listOf("SpyLume"), clash.clash)
@@ -95,7 +101,11 @@ class RoleClaimsTest {
     }
 
     @Test fun masterModeGoesByClass() {
-        val c = claims(killing = 4, role = 1).apply { master = true; classRole = RoleClaims.masterRole(DungeonClass.Mage) }
+        val c = claims(killing = 4, role = 1).apply {
+            master = true
+            classRole =
+                RoleClaims.masterRole(DungeonClass.Mage)
+        }
         assertEquals(2, c.mine)
         assertEquals("role 2 of 4 (class, M7 roles)", c.describe())
         c.classRole = RoleClaims.masterRole(DungeonClass.Healer)
@@ -104,12 +114,33 @@ class RoleClaimsTest {
         c.classRole = null
         assertEquals(1, c.mine)
         // (All boxes stays off)
-        assertEquals(0, claims(role = null).apply { master = true; classRole = 2 }.count)
-        assertEquals(listOf(1, 2, 3, 4, 0, null), listOf(DungeonClass.Archer, DungeonClass.Mage, DungeonClass.Berserk, DungeonClass.Tank, DungeonClass.Healer, DungeonClass.Unknown).map { RoleClaims.masterRole(it) })
+        assertEquals(
+            0,
+            claims(role = null).apply {
+                master = true
+                classRole = 2
+            }.count
+        )
+        assertEquals(
+            listOf(1, 2, 3, 4, 0, null),
+            listOf(
+                DungeonClass.Archer,
+                DungeonClass.Mage,
+                DungeonClass.Berserk,
+                DungeonClass.Tank,
+                DungeonClass.Healer,
+                DungeonClass.Unknown
+            ).map {
+                RoleClaims.masterRole(it)
+            }
+        )
     }
 
     @Test fun doorKillsAndDropBottomAfterFairy() {
-        val bottom = claims(killing = 4, role = 4).apply { doorKills = DoorKills.AfterFairy; dropBottom = true }
+        val bottom = claims(killing = 4, role = 4).apply {
+            doorKills = DoorKills.AfterFairy
+            dropBottom = true
+        }
         assertEquals(4, bottom.playing(late = false))
         assertEquals(4, bottom.planCount(late = false))
         assertTrue(bottom.youDropped(late = true))
@@ -117,7 +148,10 @@ class RoleClaimsTest {
         // (quad up to fairy, then trio with the door killing)
         assertEquals(4, bottom.planCount(late = true))
 
-        val second = claims(killing = 4, role = 2).apply { doorKills = DoorKills.AfterFairy; dropBottom = true }
+        val second = claims(killing = 4, role = 2).apply {
+            doorKills = DoorKills.AfterFairy
+            dropBottom = true
+        }
         assertEquals(2, second.playing(late = true))
         assertFalse(second.youDropped(late = true))
 

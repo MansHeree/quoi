@@ -18,16 +18,26 @@ class ClickerHoldTest {
     }
 
     @Test fun offAClickerItemWhileHeldVanillaGetsTheHold() {
-        assertTrue(ClickerHold.toVanilla(clicksWithItem = false, buttonDown = true, inputBlocked = false, screenOpen = false))
+        assertTrue(
+            ClickerHold.toVanilla(clicksWithItem = false, buttonDown = true, inputBlocked = false, screenOpen = false)
+        )
     }
 
     @Test fun pausedForSneakingOnTheSameItemVanillaDoesNot() {
-        assertFalse(ClickerHold.toVanilla(clicksWithItem = true, buttonDown = true, inputBlocked = false, screenOpen = false))
+        assertFalse(
+            ClickerHold.toVanilla(clicksWithItem = true, buttonDown = true, inputBlocked = false, screenOpen = false)
+        )
     }
 
     @Test fun releasedOrHeldUpByAMenuOrInputBlockVanillaDoesNot() {
-        assertFalse(ClickerHold.toVanilla(clicksWithItem = false, buttonDown = false, inputBlocked = false, screenOpen = false))
-        assertFalse(ClickerHold.toVanilla(clicksWithItem = false, buttonDown = true, inputBlocked = true, screenOpen = false))
-        assertFalse(ClickerHold.toVanilla(clicksWithItem = false, buttonDown = true, inputBlocked = false, screenOpen = true))
+        assertFalse(
+            ClickerHold.toVanilla(clicksWithItem = false, buttonDown = false, inputBlocked = false, screenOpen = false)
+        )
+        assertFalse(
+            ClickerHold.toVanilla(clicksWithItem = false, buttonDown = true, inputBlocked = true, screenOpen = false)
+        )
+        assertFalse(
+            ClickerHold.toVanilla(clicksWithItem = false, buttonDown = true, inputBlocked = false, screenOpen = true)
+        )
     }
 }

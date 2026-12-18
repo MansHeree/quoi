@@ -3,14 +3,22 @@ package quoi.module.impl.dungeon.recorder
 import kotlin.test.*
 
 class RecordingEditsTest {
-    private fun at(x: Double, forward: Boolean = true, item: String? = "ASPECT_OF_THE_VOID", sneak: Boolean = false, use: Boolean = false) =
-        BossFrame(x, 70.0, 0.0, 0f, 0f, forward, false, false, false, false, sneak, false, 0, item, false, use)
+    private fun at(
+        x: Double,
+        forward: Boolean = true,
+        item: String? = "ASPECT_OF_THE_VOID",
+        sneak: Boolean = false,
+        use: Boolean = false
+    ) = BossFrame(x, 70.0, 0.0, 0f, 0f, forward, false, false, false, false, sneak, false, 0, item, false, use)
 
     private fun route(frames: List<BossFrame>) = BossRecording(
-        floor = RoomFrames.ROOM, phase = "Cathedral", frames = frames,
+        floor = RoomFrames.ROOM,
+        phase = "Cathedral",
+        frames = frames,
         camera = frames.indices.map { BossCameraSample(it.toDouble(), 0f, 0f) },
         secrets = listOf(BossSecret(2, "chest"), BossSecret(8, "bat")),
-        loadoutSwaps = listOf(3, 7), loadoutCommands = listOf("a", "b"),
+        loadoutSwaps = listOf(3, 7),
+        loadoutCommands = listOf("a", "b"),
     )
 
     @Test fun cutShiftsEveryTickListAndDropsWhatWasInside() {
@@ -32,7 +40,9 @@ class RecordingEditsTest {
     }
 
     @Test fun removeIdleShortensStandingStillButKeepsMarkedTicks() {
-        val frames = (0 until 3).map { at(it.toDouble()) } + List(20) { at(3.0, forward = false) } + (4 until 7).map { at(it.toDouble()) }
+        val frames =
+            (0 until 3).map { at(it.toDouble()) } + List(20) { at(3.0, forward = false) } +
+                (4 until 7).map { at(it.toDouble()) }
         val r = BossRecording(floor = RoomFrames.ROOM, phase = "x", frames = frames)
         val (idle, removed) = RecordingEdits.removeIdle(r)
         assertEquals(17, removed)
@@ -43,14 +53,43 @@ class RecordingEditsTest {
     }
 
     @Test fun actionsNameEveryInput() {
-        val frames = listOf(at(0.0), at(0.5, sneak = true, use = true), at(10.0), at(10.5, item = "SUPERBOOM_TNT", use = true), at(10.5),
-            at(10.5, item = "SPIRIT_SCEPTRE", use = true), at(10.5), at(10.5, item = null, use = true))
-        val r = BossRecording(floor = RoomFrames.ROOM, phase = "x", frames = frames, secrets = listOf(BossSecret(8, "chest")))
-        assertEquals(listOf("E" to 1, "Superboom" to 3, "Spirit" to 5, "Secret" to 7), RecordingEdits.actions(r).map { it.name to it.tick })
+        val frames =
+            listOf(
+                at(0.0),
+                at(0.5, sneak = true, use = true),
+                at(10.0),
+                at(10.5, item = "SUPERBOOM_TNT", use = true),
+                at(10.5),
+                at(10.5, item = "SPIRIT_SCEPTRE", use = true),
+                at(10.5),
+                at(10.5, item = null, use = true)
+            )
+        val r =
+            BossRecording(
+                floor = RoomFrames.ROOM,
+                phase = "x",
+                frames = frames,
+                secrets = listOf(BossSecret(8, "chest"))
+            )
+        assertEquals(
+            listOf("E" to 1, "Superboom" to 3, "Spirit" to 5, "Secret" to 7),
+            RecordingEdits.actions(r).map {
+                it.name to
+                    it.tick
+            }
+        )
     }
 
     @Test fun deleteAndMoveClicksButNotTeleports() {
-        val frames = listOf(at(0.0), at(0.5, sneak = true, use = true), at(10.0), at(10.5, item = null), at(10.5, item = null, use = true), at(10.5, item = null))
+        val frames =
+            listOf(
+                at(0.0),
+                at(0.5, sneak = true, use = true),
+                at(10.0),
+                at(10.5, item = null),
+                at(10.5, item = null, use = true),
+                at(10.5, item = null)
+            )
         val r = BossRecording(floor = RoomFrames.ROOM, phase = "x", frames = frames)
         val acts = RecordingEdits.actions(r)
         assertTrue(RecordingEdits.delete(r, acts.first { it.kind == ActionKind.ETHERWARP }).isFailure)

@@ -55,6 +55,7 @@ object PetUtils : EventListener, Shortcuts {
     private val loadoutMenuPattern = Regex("""^(?:\(\d+/\d+\) )?Loadouts$""")
     private val loadoutEquipPattern = Regex("^You equipped (.+)!$")
     private val loadoutLevelPattern = Regex("""^\[Lvl (\d+)]""")
+
     /** How long after a click in the loadouts menu a "You equipped" can still be its answer. */
     private const val LOADOUT_CLICK_MS = 5000L
 
@@ -69,6 +70,7 @@ object PetUtils : EventListener, Shortcuts {
 
     private var loadoutMenuContainerId: Int? = null
     private val menuLoadouts = mutableMapOf<Int, Loadout>()
+
     /** Every loadout seen in the menu, by lowercase name (loadouts belong to the profile, so these outlive a world change). */
     private val knownLoadouts = mutableMapOf<String, Loadout>()
     private var clickedLoadout: Loadout? = null
@@ -202,7 +204,11 @@ object PetUtils : EventListener, Shortcuts {
         loadoutClickedAt = 0L
 
         val pet = loadout?.pet
-        logger.info("[Pets] equipped loadout {}: pet {}", name.trim(), pet?.name ?: if (loadout == null) "unknown (its item wasn't read)" else "not shown, now unknown")
+        logger.info(
+            "[Pets] equipped loadout {}: pet {}",
+            name.trim(),
+            pet?.name ?: if (loadout == null) "unknown (its item wasn't read)" else "not shown, now unknown"
+        )
         val current = trackedPet
         if (pet != null && current != null && current.matches(pet.name)) updatePet(current.merge(pet))
         else changePet(pet, PetEvent.Cause.LOADOUT)
@@ -309,11 +315,7 @@ object PetUtils : EventListener, Shortcuts {
 
     private fun isPetSlot(slot: Int): Boolean = slot in 10..43 && slot % 9 in 1..7
 
-    private fun resolvePet(
-        name: String,
-        level: Int? = null,
-        rarity: PetRarity = PetRarity.UNKNOWN,
-    ): Pet {
+    private fun resolvePet(name: String, level: Int? = null, rarity: PetRarity = PetRarity.UNKNOWN,): Pet {
         val base = knownPets.values.singleOrNull { it.matches(name, rarity) }
 
         return Pet(

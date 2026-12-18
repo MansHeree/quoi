@@ -40,7 +40,9 @@ object RsaSecrets {
                 }
             }
         }.onFailure { logger.error("[RsaRoutes] could not read a secrets list", it) }
-        RsaSecrets::class.java.getResourceAsStream("/assets/quoi/rsa_secrets.json")?.use { read(it.readBytes().decodeToString()) }
+        RsaSecrets::class.java.getResourceAsStream("/assets/quoi/rsa_secrets.json")?.use {
+            read(it.readBytes().decodeToString())
+        }
         if (file.isFile) read(file.readText())
     }
 
@@ -55,11 +57,20 @@ object RsaSecrets {
     fun record(room: OdonRoom, pos: BlockPos, kind: String) {
         load()
         val frame = RsaFrame.of(room) ?: return
-        val local = frame.relative(Vec3.atCenterOf(pos)).let { Vec3(Math.round(it.x * 2) / 2.0, Math.round(it.y * 2) / 2.0, Math.round(it.z * 2) / 2.0) }
+        val local = frame.relative(Vec3.atCenterOf(pos)).let {
+            Vec3(
+                Math.round(it.x * 2) / 2.0,
+                Math.round(it.y * 2) / 2.0,
+                Math.round(it.z * 2) / 2.0
+            )
+        }
         val list = rooms.getOrPut(room.name) { mutableListOf() }
         val i = list.indexOfFirst { it.local.distanceToSqr(local) < 0.01 }
         if (i >= 0) {
-            if (list[i].kind.isEmpty() && kind.isNotEmpty()) { list[i] = Secret(local, kind); dirty = true }
+            if (list[i].kind.isEmpty() && kind.isNotEmpty()) {
+                list[i] = Secret(local, kind)
+                dirty = true
+            }
             return
         }
         list += Secret(local, kind)
@@ -74,11 +85,21 @@ object RsaSecrets {
         runCatching {
             val root = JsonObject()
             rooms.toSortedMap().forEach { (room, list) ->
-                root.add(room, JsonArray().apply {
-                    list.sortedWith(compareBy({ it.local.y }, { it.local.x }, { it.local.z })).forEach { s ->
-                        add(JsonObject().apply { addProperty("x", s.local.x); addProperty("y", s.local.y); addProperty("z", s.local.z); addProperty("kind", s.kind) })
+                root.add(
+                    room,
+                    JsonArray().apply {
+                        list.sortedWith(compareBy({ it.local.y }, { it.local.x }, { it.local.z })).forEach { s ->
+                            add(
+                                JsonObject().apply {
+                                    addProperty("x", s.local.x)
+                                    addProperty("y", s.local.y)
+                                    addProperty("z", s.local.z)
+                                    addProperty("kind", s.kind)
+                                }
+                            )
+                        }
                     }
-                })
+                )
             }
             file.parentFile?.mkdirs()
             file.writeText(GsonBuilder().setPrettyPrinting().create().toJson(root))

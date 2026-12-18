@@ -23,8 +23,15 @@ internal object RouteTimeline {
      * @return the bar's left and right x, so callers can map mouse positions to ticks
      */
     fun draw(
-        ctx: GuiGraphicsExtractor, x: Int, y: Int, width: Int,
-        total: Int, events: List<RouteAction>, tick: Int, selection: IntRange? = null, background: Boolean = true,
+        ctx: GuiGraphicsExtractor,
+        x: Int,
+        y: Int,
+        width: Int,
+        total: Int,
+        events: List<RouteAction>,
+        tick: Int,
+        selection: IntRange? = null,
+        background: Boolean = true,
         selected: RouteAction? = null,
     ): IntRange {
         val left = x + 10f
@@ -45,7 +52,14 @@ internal object RouteTimeline {
             UIRenderer.text("${seconds(tick)} / ${seconds(total)} s", left, y + 6f, TEXT, MUTED, font)
             next?.let {
                 val text = "Next: ${it.label} in ${seconds(it.tick - tick)} s"
-                UIRenderer.text(text, x + width - 10f - UIRenderer.textWidth(text, TEXT, font), y + 6f, TEXT, it.colour, font)
+                UIRenderer.text(
+                    text,
+                    x + width - 10f - UIRenderer.textWidth(text, TEXT, font),
+                    y + 6f,
+                    TEXT,
+                    it.colour,
+                    font
+                )
             }
 
             selection?.let { s ->

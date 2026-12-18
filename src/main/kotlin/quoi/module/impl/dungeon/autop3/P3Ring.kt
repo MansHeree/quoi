@@ -52,8 +52,12 @@ data class P3Ring(
     fun boundingBox(): AABB {
         val h = height ?: (radius * 2)
         return AABB(
-            x - (radiusX ?: radius), y, z - (radiusZ ?: radius),
-            x + (radiusX ?: radius), y + h, z + (radiusZ ?: radius)
+            x - (radiusX ?: radius),
+            y,
+            z - (radiusZ ?: radius),
+            x + (radiusX ?: radius),
+            y + h,
+            z + (radiusZ ?: radius)
         )
     }
 
@@ -118,7 +122,15 @@ data class P3Ring(
         termcloseConsumed = true
     }
 
-    fun render(ctx: LevelRenderContext, colour: Colour, fillColour: Colour, mode: String, thickness: Float, height: Float, depth: Boolean) {
+    fun render(
+        ctx: LevelRenderContext,
+        colour: Colour,
+        fillColour: Colour,
+        mode: String,
+        thickness: Float,
+        height: Float,
+        depth: Boolean
+    ) {
         val box = boundingBox()
         val center = Vec3(x, y, z)
         if (mode != "Silent" && (radiusX ?: radius) != (radiusZ ?: radius)) {
@@ -153,8 +165,12 @@ data class P3Ring(
 
             "Flat" -> {
                 val flatBox = AABB(
-                    x - radius, y, z - radius,
-                    x + radius, y + 0.05, z + radius
+                    x - radius,
+                    y,
+                    z - radius,
+                    x + radius,
+                    y + 0.05,
+                    z + radius
                 )
                 ctx.drawFilledBox(flatBox, colour.withAlpha(80f / 255f), depth)
             }
@@ -165,9 +181,12 @@ data class P3Ring(
 
             "Corners" -> {
                 val len = min(min(box.maxX - box.minX, box.maxZ - box.minZ), box.maxY - box.minY) * 0.25
-                val x0 = box.minX; val x1 = box.maxX
-                val y0 = box.minY; val y1 = box.maxY
-                val z0 = box.minZ; val z1 = box.maxZ
+                val x0 = box.minX
+                val x1 = box.maxX
+                val y0 = box.minY
+                val y1 = box.maxY
+                val z0 = box.minZ
+                val z1 = box.maxZ
 
                 listOf(
                     Vec3(x0, y0, z0) to Vec3(x0 + len, y0, z0),
@@ -199,8 +218,12 @@ data class P3Ring(
 
             "Label" -> {
                 val flatBox = AABB(
-                    x - radius, y, z - radius,
-                    x + radius, y + 0.05, z + radius
+                    x - radius,
+                    y,
+                    z - radius,
+                    x + radius,
+                    y + 0.05,
+                    z + radius
                 )
                 ctx.drawFilledBox(flatBox, colour.withAlpha(50f / 255f), depth)
                 ctx.drawText(
@@ -213,16 +236,24 @@ data class P3Ring(
 
             else -> { // "Nodes"
                 val flatBox = AABB(
-                    x - radius, y, z - radius,
-                    x + radius, y + 0.05, z + radius
+                    x - radius,
+                    y,
+                    z - radius,
+                    x + radius,
+                    y + 0.05,
+                    z + radius
                 )
                 ctx.drawFilledBox(flatBox, fillColour.withAlpha(50f / 255f), depth)
 
                 val dx = (box.maxX - box.minX) * 0.15
                 val dz = (box.maxZ - box.minZ) * 0.15
                 val inlineBox = AABB(
-                    box.minX + dx, box.minY, box.minZ + dz,
-                    box.maxX - dx, box.minY + 0.05, box.maxZ - dz
+                    box.minX + dx,
+                    box.minY,
+                    box.minZ + dz,
+                    box.maxX - dx,
+                    box.minY + 0.05,
+                    box.maxZ - dz
                 )
                 ctx.drawWireFrameBox(inlineBox, colour, thickness, depth)
             }
