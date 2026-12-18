@@ -9,7 +9,7 @@ import quoi.utils.skyblock.player.container.task.ContainerTaskBuilder
 import quoi.utils.skyblock.player.container.task.item
 import quoi.utils.skyblock.player.container.task.resolve
 
-private const val equipmentMenu = "Stats & Equipment"
+private const val EQUIPMENT_MENU = "Stats & Equipment"
 
 /**
  * Equips an inventory item through /stats unless it is already equipped

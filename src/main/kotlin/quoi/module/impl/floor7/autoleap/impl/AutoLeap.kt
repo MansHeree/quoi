@@ -31,16 +31,24 @@ private const val STACK_TARGET_TERMINALS = 2
 
 class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = true) {
     private val firstCrush = LeapTarget(
-        this, "First crush leap", "Leap after Storm's first crush, from any position."
+        this,
+        "First crush leap",
+        "Leap after Storm's first crush, from any position."
     ) { Floor7.inPhase(Phase.P2) }
     private val secondCrush = LeapTarget(
-        this, "Second crush leap", "Leap after Storm's second crush, from any position."
+        this,
+        "Second crush leap",
+        "Leap after Storm's second crush, from any position."
     ) { Floor7.inPhase(Phase.P2) }
     private val stormDeath = LeapTarget(
-        this, "Storm death leap", "Leap on Storm's death message, from any position."
+        this,
+        "Storm death leap",
+        "Leap on Storm's death message, from any position."
     ) { Floor7.inPhase(Phase.P2) }
     private val stormEnrage = LeapTarget(
-        this, "Storm enrage leap", "Leap when Storm becomes enraged while P2 is active."
+        this,
+        "Storm enrage leap",
+        "Leap when Storm becomes enraged while P2 is active."
     ) { Floor7.inPhase(Phase.P2) }
     // (Middle leap goes on Necron's "Goodbye.", mid-fight, and P4 leap at about 5% of his health; this one waits for the kill)
     private val necronDeath = LeapTarget(
@@ -52,7 +60,8 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
     private val necronWatch = NecronDeathWatch()
     private val firstDragonDeathLeap = LeapTarget(
         this,
-        "First dragon death leap", "Leap when first dragon dies."
+        "First dragon death leap",
+        "Leap when first dragon dies."
     ) { Floor7.inPhase(Phase.P5) }
     private val whenBlown by switch("Only when gate blown", desc = "Also waits for the gate, or the Core entrance in section 4.").childOf(p3)
     private val recore by switch(
