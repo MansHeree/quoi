@@ -40,8 +40,11 @@ object AutoSell : Module(
     )
 
     val sellList by stringList(
-        "Sell list", mutableSetOf<String>(), desc = "Items containing one of these names are sold.",
-        placeholder = "Add item name...", defaults = defaultItems
+        "Sell list",
+        mutableSetOf<String>(),
+        desc = "Items containing one of these names are sold.",
+        placeholder = "Add item name...",
+        defaults = defaultItems
     ).normalises { it.normalizeItemName() }
 
     private val containerSettings = ContainerSettings(this)
@@ -125,7 +128,8 @@ object AutoSell : Module(
 
     private fun shouldSell(stack: ItemStack, entries: List<String>): Boolean {
         val itemName = stack.normalizedName ?: return false
-        return "skeleton master chestplate" !in itemName && entries.any(itemName::contains) // TODO: allow not 50/50 to be sold
+        // TODO: allow not 50/50 to be sold
+        return "skeleton master chestplate" !in itemName && entries.any(itemName::contains)
     }
 
     private fun setSellEntry(value: String?, add: Boolean) {

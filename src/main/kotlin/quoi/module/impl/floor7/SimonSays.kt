@@ -30,6 +30,7 @@ import quoi.utils.ChatUtils.modMessage
 import quoi.utils.EntityUtils
 import quoi.utils.StringUtils
 import quoi.utils.WorldUtils.state
+import quoi.utils.center
 import quoi.utils.getDirection
 import quoi.utils.render.drawFilledBox
 import quoi.utils.skyblock.player.PlayerUtils.rightClick
@@ -38,7 +39,7 @@ import quoi.utils.skyblock.player.RotationAnimation
 import quoi.utils.skyblock.player.RotationUtils.rotate
 import quoi.utils.skyblock.player.RotationUtils.rotationTask
 import quoi.utils.skyblock.player.interact.AuraManager
-import quoi.utils.center
+import kotlin.random.Random
 
 @Suppress("UNNECESSARY_SAFE_CALL")
 object SimonSays : Module(
@@ -382,8 +383,12 @@ object SimonSays : Module(
                 }
 
                 val box = AABB(
-                    pos.x + 0.875, pos.y + 0.375, pos.z + 0.3125,
-                    pos.x + 1.0, pos.y + 0.625, pos.z + 0.6875
+                    pos.x + 0.875,
+                    pos.y + 0.375,
+                    pos.z + 0.3125,
+                    pos.x + 1.0,
+                    pos.y + 0.625,
+                    pos.z + 0.6875
                 )
                 ctx.drawFilledBox(box, col)
             }
@@ -435,7 +440,9 @@ object SimonSays : Module(
     private fun start(usingCrosshair: Boolean = false) {
         trace("start-request") { "crosshair=$usingCrosshair dead=${Dungeon.isDead} distanceSq=${player.distanceToSqr(startButton.center)} auto=$auto mode=${rotationMode.selected} hit=${mc.hitResult}" }
         if (Dungeon.isDead || player.distanceToSqr(startButton.center) > 25 || startActive || doingSS) return
-        if (auto && rotationMode.selected != RotationAnimation.Mode.None && usingCrosshair && (mc.hitResult as? BlockHitResult)?.blockPos != startButton) return
+        if (auto && rotationMode.selected != RotationAnimation.Mode.None && usingCrosshair &&
+            (mc.hitResult as? BlockHitResult)?.blockPos != startButton
+        ) return
 
         reset()
         startActive = true
@@ -574,14 +581,18 @@ object SimonSays : Module(
 
     private fun aimAtButton(pos: BlockPos) {
         aim?.let {
-            if (it.pos == pos && it.mode == rotationMode.selected && System.currentTimeMillis() - it.startedAt < 2000) return
+            if (it.pos == pos && it.mode == rotationMode.selected &&
+                System.currentTimeMillis() - it.startedAt < 2000
+            ) return
         }
         val target = Aim(
-            pos, Vec3(
+            pos,
+            Vec3(
                 pos.x + 0.9375,
                 pos.y + 0.5 + Random.nextDouble(-0.045, 0.045),
                 pos.z + 0.5 + Random.nextDouble(-0.075, 0.075),
-            ), rotationMode.selected
+            ),
+            rotationMode.selected
         )
         aim = target
         trace("aim-created") { "pos=$pos point=${target.point} mode=${target.mode} yaw=${player.yRot} pitch=${player.xRot}" }
