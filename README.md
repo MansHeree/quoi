@@ -1,3 +1,5 @@
+# quoi!
+
 [![discord badge](https://img.shields.io/discord/1371490329508839455?label=discord&color=9089DA&logo=discord&style=for-the-badge)](https://discord.gg/QCWgrQ57pN)
 ![minecraft-version](https://img.shields.io/badge/Minecraft-26.2%20%7C%2026.3%20%7C%2026.4-6BAA57?style=for-the-badge&logoColor=white)
 [![GitHub downloads](https://img.shields.io/github/downloads/Mansheree/quoi/total?label=downloads&color=6BAA57&logo=github&logoColor=white&style=for-the-badge)](https://github.com/Mansheree/quoi/releases)
@@ -5,8 +7,6 @@
 ![total users](https://img.shields.io/endpoint?url=https%3A%2F%2Fmod-users.mansheree.workers.dev%2Fbadge%2Fquoi%2Ftotal&style=for-the-badge)
 
 Download the JAR for your Minecraft version from the latest successful [Custom build](https://github.com/MansHeree/quoi/actions/workflows/custom-build.yml?query=branch%3Acustom+is%3Asuccess) (needs a GitHub login).
-
-# quoi!
 
 ## Commands
 
@@ -280,7 +280,7 @@ Download the JAR for your Minecraft version from the latest successful [Custom b
   - Shows a visual blocking pose while holding use, with optional third-person rendering.
   - Adds item whitelists and blacklists with Minecraft item, tag, and SkyBlock ID support.
 - **Trail**
-  - Draws a trail behind you
+  - Draws a trail behind you.
 - **Waypoints**
   - Creates temporary waypoints from coordinates in chat.
 
@@ -315,14 +315,14 @@ Download the JAR for your Minecraft version from the latest successful [Custom b
 This build counts who's using it: `/quoi users` shows how many people are online and how many have ever used it. While your game is open, your username, a random ID and that you're online are sent to its owner, who alone can see names. The counter keeps your username and when it first and last saw you, and no IP address. The counter is part of this build and can't be turned off.
 
 ## Discord
-Join the [quoi! Discord](https://discord.gg/QCWgrQ57pN) or dm me (@jcnlk).
+Join the [quoi! Discord](https://discord.gg/QCWgrQ57pN) or DM me (@jcnlk).
 
-## Licence Note
-GPL-3.0, but I don't give a single fuck if you use the code without crediting. Do whatever.
+## License
+quoi! is licensed under the [GNU General Public License v3.0](LICENSE).
 
 ## Credits
 
 - [Odin](https://github.com/odtheking/OdinFabric) - UI rendering API, world renderer, and module config system
 - [Zen](https://github.com/StellariumMC/zen) - Event manager inspiration
 - [devonian](https://github.com/Synnerz/devonian) - commands API inspiration
-- [Stivias](https://github.com/Stivais/) - AuroraUI UI library
+- [Stivais](https://github.com/Stivais/) - AuroraUI UI library

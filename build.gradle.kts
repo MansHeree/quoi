@@ -8,7 +8,7 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        classpath("io.github.classgraph:classgraph:${providers.gradleProperty("classgraph_version").get()}")
+        classpath("io.github.classgraph:classgraph:6.0.3")
     }
 }
 
@@ -121,14 +121,14 @@ dependencies {
     implementation("net.fabricmc:fabric-loader:${property("loader_version")}")
     implementation("net.fabricmc:fabric-language-kotlin:${property("fabric_kotlin_version")}")
     implementation("net.fabricmc.fabric-api:fabric-api:${property("fabric_api_version")}")
-    runtimeOnly("me.djtheredstoner:DevAuth-fabric:${property("devauth_version")}")
-    runtimeOnly("org.apache.httpcomponents:httpclient:${property("httpclient_version")}")
-    findProperty("mixinextras_version")?.let {
-        runtimeOnly("io.github.llamalad7:mixinextras-fabric:$it")
+    runtimeOnly(libs.devauth.fabric)
+    runtimeOnly(libs.httpclient)
+    if (sc.current.parsed >= "26.3") {
+        runtimeOnly(libs.mixinextras.fabric)
     }
     compileOnly("com.terraformersmc:modmenu:${property("modmenu_version")}")
 
-    testImplementation(platform("org.junit:junit-bom:${property("junit_version")}"))
+    testImplementation(platform(libs.junit.bom))
     testImplementation(kotlin("test-junit5"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -204,7 +204,7 @@ tasks {
         inputs.property("stonecutterUsesSharedSources", usesSharedSources)
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_25)
-            freeCompilerArgs.add("-Xlambdas=class")
+            freeCompilerArgs.addAll("-Xlambdas=class", "-Wextra")
         }
     }
 

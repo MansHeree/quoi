@@ -3,7 +3,7 @@ name: Build
 on:
   push:
     branches: [multiversion]
-    paths: &build-paths
+    paths:
       - ".editorconfig"
       - ".github/workflows/build.yml"
       - "gradle/**"
@@ -16,7 +16,7 @@ on:
       - "settings.gradle.kts"
       - "stonecutter.gradle.kts"
   pull_request:
-    paths: *build-paths
+    branches: [multiversion]
   workflow_dispatch:
 
 permissions:
@@ -44,7 +44,7 @@ jobs:
           java-version: "25"
 
       - name: Set Up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-provider: enhanced
           cache-read-only: ${{ github.event_name != 'push' }}
