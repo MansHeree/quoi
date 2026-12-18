@@ -79,10 +79,7 @@ class ProfileData(
 }
 
 /** The saved file: what is locked on each SkyBlock profile (by profile ID), and the last profile seen. */
-class SlotLockStore(
-    val profiles: MutableMap<String, ProfileData> = linkedMapOf(),
-    var lastProfile: String? = null,
-) {
+class SlotLockStore(val profiles: MutableMap<String, ProfileData> = linkedMapOf(), var lastProfile: String? = null,) {
     fun profile(id: String): ProfileData = profiles.getOrPut(id) { ProfileData() }
 
     fun toJson(): String = gson.toJson(this)

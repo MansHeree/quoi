@@ -12,6 +12,7 @@ object Recorders {
     fun pause() = all.forEach { it.routePause() }
     fun resume() = all.forEach { it.routeResume() }
     fun stop() = all.forEach { it.routeStop() }
+
     /** A click made by code (Legit Routes), not the use key: recordings still need it. */
     fun noteUse() = all.forEach { it.noteUse() }
 

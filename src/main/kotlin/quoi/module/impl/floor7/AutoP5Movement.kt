@@ -4,8 +4,8 @@ import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.level.block.CarpetBlock
-import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import quoi.api.input.MutableInput
 import kotlin.math.cos
@@ -13,7 +13,14 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 internal object AutoP5Movement {
-    fun steer(player: LocalPlayer, level: ClientLevel, target: Vec3, autoJump: Boolean, input: MutableInput, following: Boolean = false) {
+    fun steer(
+        player: LocalPlayer,
+        level: ClientLevel,
+        target: Vec3,
+        autoJump: Boolean,
+        input: MutableInput,
+        following: Boolean = false
+    ) {
         val dx = target.x - player.x
         val dz = target.z - player.z
         val distance = hypot(dx, dz)
@@ -58,7 +65,15 @@ internal object AutoP5Movement {
         repeat(100) {
             val next = position.add(velocity)
             if (velocity.y < 0) {
-                val hit = level.clip(ClipContext(position.add(0.0, 0.15, 0.0), next, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player))
+                val hit = level.clip(
+                    ClipContext(
+                        position.add(0.0, 0.15, 0.0),
+                        next,
+                        ClipContext.Block.COLLIDER,
+                        ClipContext.Fluid.NONE,
+                        player
+                    )
+                )
                 if (hit.type != HitResult.Type.MISS) return hit.location
             }
             position = next

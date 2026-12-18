@@ -14,7 +14,12 @@ import kotlin.random.Random
  * push. There the aim is the recording's own, so everything still lands where it was recorded. The yaw is also exact on
  * every tick a movement key is held, since it steers where you walk; the pitch never steers, so it varies throughout.
  */
-internal class BossAimVariation(route: BossRecording, private val amount: Float, aimTicks: Set<Int> = emptySet(), random: Random = Random.Default) {
+internal class BossAimVariation(
+    route: BossRecording,
+    private val amount: Float,
+    aimTicks: Set<Int> = emptySet(),
+    random: Random = Random.Default
+) {
     private class Wave(random: Random) {
         val period = 24.0 + random.nextDouble() * 56.0
         val start = random.nextDouble() * 2 * PI
@@ -45,7 +50,10 @@ internal class BossAimVariation(route: BossRecording, private val amount: Float,
     /** The (yaw, pitch) to add to the recorded aim at [tick] (fractional between ticks). */
     fun at(tick: Double): FloatArray {
         if (yawWeight.isEmpty() || amount <= 0f) return floatArrayOf(0f, 0f)
-        return floatArrayOf(amount * weight(yawWeight, tick) * wave(yawWaves, tick), amount * weight(pitchWeight, tick) * wave(pitchWaves, tick))
+        return floatArrayOf(
+            amount * weight(yawWeight, tick) * wave(yawWaves, tick),
+            amount * weight(pitchWeight, tick) * wave(pitchWaves, tick)
+        )
     }
 
     private fun weight(w: FloatArray, tick: Double): Float {
@@ -65,6 +73,7 @@ internal class BossAimVariation(route: BossRecording, private val amount: Float,
         const val RAMP = 6f
         const val START = 10f
         const val END = 6f
+
         /** Ticks from a held movement key to the full yaw variation. */
         const val MOVE_RAMP = 4f
 
@@ -73,9 +82,15 @@ internal class BossAimVariation(route: BossRecording, private val amount: Float,
             val far = 1_000_000f
             val d = FloatArray(n) { far }
             var last = -1
-            for (i in 0 until n) { if (hit(i)) last = i; if (last >= 0) d[i] = (i - last).toFloat() }
+            for (i in 0 until n) {
+                if (hit(i)) last = i
+                if (last >= 0) d[i] = (i - last).toFloat()
+            }
             last = -1
-            for (i in n - 1 downTo 0) { if (hit(i)) last = i; if (last >= 0) d[i] = minOf(d[i], (last - i).toFloat()) }
+            for (i in n - 1 downTo 0) {
+                if (hit(i)) last = i
+                if (last >= 0) d[i] = minOf(d[i], (last - i).toFloat())
+            }
             return d
         }
 

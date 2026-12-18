@@ -8,6 +8,7 @@ import quoi.utils.ChatUtils.modMessage
 @TypeName("stopwatch")
 class StopwatchAction : P3Action {
     override val colour get() = Colour.YELLOW
+
     @Transient
     override val priority = 50
 

@@ -14,10 +14,12 @@ internal class NecronDeathWatch {
     }
 
     /** True the once Necron's boss bar empties after his ARGH. */
-    fun bossBar(name: String, progress: Float): Boolean = fire(progress <= 0f && name.contains("necron", ignoreCase = true))
+    fun bossBar(name: String, progress: Float): Boolean =
+        fire(progress <= 0f && name.contains("necron", ignoreCase = true))
 
     /** True the once Necron's death sound plays after his ARGH. */
-    fun sound(witherHurt: Boolean, volume: Float, pitch: Float): Boolean = fire(witherHurt && volume == 15f && pitch == 1f)
+    fun sound(witherHurt: Boolean, volume: Float, pitch: Float): Boolean =
+        fire(witherHurt && volume == 15f && pitch == 1f)
 
     private fun fire(death: Boolean): Boolean {
         if (!armed || fired || !death) return false

@@ -16,8 +16,8 @@ import quoi.utils.render.DrawContextUtils.drawText
 import quoi.utils.scaledHeight
 import quoi.utils.scaledWidth
 import quoi.utils.skyblock.player.MovementUtils.stop
-import quoi.utils.skyblock.player.PlayerUtils.suppressItemUse
 import quoi.utils.skyblock.player.PlayerUtils.restoreItemUse
+import quoi.utils.skyblock.player.PlayerUtils.suppressItemUse
 import quoi.utils.skyblock.player.container.ContainerUtils
 import quoi.utils.skyblock.player.container.MenuCloser
 import kotlin.coroutines.coroutineContext
@@ -147,7 +147,10 @@ object ContainerManager : EventListener {
         fun closeInventory() {
             if (inventoryScreen == null || mc.player !== player) return
             if (mc.gui.screen() === inventoryScreen ||
-                (task.settings.silent && mc.gui.screen() === previousScreen && player?.containerMenu === player?.inventoryMenu)
+                (
+                    task.settings.silent && mc.gui.screen() === previousScreen &&
+                        player?.containerMenu === player?.inventoryMenu
+                    )
             ) player?.closeContainer()
             task.silentInventoryOpen = false
             inventoryScreen = null
@@ -163,7 +166,8 @@ object ContainerManager : EventListener {
                 if (mc.player !== player) throw CancellationException("Player changed")
                 // open inventory for inventory clicks if no container or inventory screen is open
                 if (action is ContainerAction.Click && action.target.inContainer != true &&
-                    player.containerMenu.containerId == 0 && inventoryScreen == null && mc.gui.screen() !is InventoryScreen
+                    player.containerMenu.containerId == 0 && inventoryScreen == null &&
+                    mc.gui.screen() !is InventoryScreen
                 ) {
                     inventoryScreen = InventoryScreen(player)
                     openingInventory = true
@@ -184,7 +188,10 @@ object ContainerManager : EventListener {
                 coroutineContext.ensureActive()
                 // don't click a replacement menu until an await action has accepted it
                 if (action is ItemAction && task.ownedMenu != null &&
-                    (player.containerMenu !== task.ownedMenu || ContainerUtils.current?.revision != task.containerRevision)
+                    (
+                        player.containerMenu !== task.ownedMenu ||
+                            ContainerUtils.current?.revision != task.containerRevision
+                        )
                 ) {
                     result = ContainerTaskResult.Failure("Container changed before click")
                     break
@@ -209,7 +216,9 @@ object ContainerManager : EventListener {
             try {
                 if (task.cleanupAllowed && mc.player === player) {
                     val handOver = result == ContainerTaskResult.Success && task.leaveOpen
-                    val closing = inventoryScreen != null || (!handOver && task.ownedMenu?.let { player?.containerMenu === it } == true)
+                    val closing =
+                        inventoryScreen != null ||
+                            (!handOver && task.ownedMenu?.let { player?.containerMenu === it } == true)
                     // a close never goes out in the tick of a click: a whole tick after it, as a hand would
                     if (closing) withContext(NonCancellable) { awaitTickAfterClick(task) }
                     if (mc.player === player) {

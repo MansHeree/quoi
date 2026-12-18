@@ -21,18 +21,24 @@ class GhostPlayer(val run: GhostRun, private val world: World, private val body:
     interface World {
         /** n the section started (5: the core opened), null: not yet. */
         fun sectionStart(s: Int): Int?
+
         /** Finished already (by anyone). */
         fun stationDone(id: String): Boolean
+
         /** It can be done now (its section in progress - a device's or earlier -, nobody at it, not held). */
         fun canDo(id: String): Boolean
         fun gateDown(s: Int): Boolean
         fun canGate(s: Int): Boolean
+
         /** n [who] was on its early-enter spot for [into] (they're not the early enterer there: anything, not waited for). */
         fun eeArrivedAt(into: Int, who: String): Int?
+
         /** n everyone was on this ghost at its early enter into [into]. */
         fun eeReadyAt(into: Int): Int?
+
         /** n the core early enterer [who] was in the core, on the recore. */
         fun recoredAt(who: String): Int?
+
         /** Where [who] is now: you, a bot or another ghost. */
         fun positionOf(who: String): P?
     }
@@ -42,14 +48,17 @@ class GhostPlayer(val run: GhostRun, private val world: World, private val body:
         fun move(p: P, yaw: Float, pitch: Float, held: String)
         fun complete(id: String)
         fun gate(s: Int)
+
         /** Onto [who], landing at [at]. */
         fun leap(who: String, at: P)
         fun swing()
         fun eeOn(into: Int)
         fun eeLeft(into: Int)
         fun recore()
+
         /** At this terminal doing it (null: not). */
         fun working(id: String?)
+
         /** It couldn't do [job] (a station id or "gate k"): someone else must. */
         fun giveUp(job: String)
     }
@@ -73,11 +82,19 @@ class GhostPlayer(val run: GhostRun, private val world: World, private val body:
      * [rec]: n you did it. [settle]: n you got there - from then to [rec] you stood about, which live
      * stretches or is cut short. [work]: how long after the last thing it waited for you did it.
      */
-    class Action(val kind: Kind, val rec: Int, val settle: Int, val arg: String, val k: Int, val anchors: List<Anchor>) {
+    class Action(
+        val kind: Kind,
+        val rec: Int,
+        val settle: Int,
+        val arg: String,
+        val k: Int,
+        val anchors: List<Anchor>
+    ) {
         val waitedFor = maxOf(settle, anchors.maxOfOrNull { it.rec } ?: settle)
         val work = (rec - waitedFor).coerceAtLeast(0)
         val job get() = if (kind == Kind.GATE) "gate $k" else arg
-        override fun toString() = "$kind(${if (kind == Kind.DONE || kind == Kind.LEAP) arg else "$k"} @$rec settle $settle work $work $anchors)"
+        override fun toString() =
+            "$kind(${if (kind == Kind.DONE || kind == Kind.LEAP) arg else "$k"} @$rec settle $settle work $work $anchors)"
     }
 
     val actions: List<Action> = build(run)
@@ -85,18 +102,23 @@ class GhostPlayer(val run: GhostRun, private val world: World, private val body:
     /** Live n minus run n: how far behind (or ahead of) your run the ghost is. */
     var shift = 0
         private set
+
     /** The next action to play. */
     var next = 0
         private set
+
     /** The run tick shown last (it only ever goes forward). */
     var shown = -1
         private set
+
     /** Live n it started waiting at its next action (-1: not waiting), for the safety net. */
     private var waitingSince = -1
+
     /** After a leap: where it landed vs where you did, blended out by run tick [blendEnd]. */
     private var offset = P(0.0, 0.0, 0.0)
     private var blendFrom = 0
     private var blendEnd = -1
+
     /** Its leaps: onto whom, live n. */
     private val leapt = ArrayList<Pair<String, Int>>()
     private var workingOn: String? = null
@@ -123,28 +145,47 @@ class GhostPlayer(val run: GhostRun, private val world: World, private val body:
     fun earlyEnters(into: Int) = actions.any { it.kind == Kind.EE_ON && it.k == into }
 
     /** Where it stood for its early enter into [into]. */
-    fun eeSpot(into: Int): GhostRun.Frame? = actions.firstOrNull { it.kind == Kind.EE_ON && it.k == into }?.let { run.frame(it.rec) }
+    fun eeSpot(into: Int): GhostRun.Frame? =
+        actions.firstOrNull { it.kind == Kind.EE_ON && it.k == into }?.let { run.frame(it.rec) }
 
     fun tick(n: Int) {
         // Several actions can fall in one tick (a lever pulled and a leap straight after).
         var guard = 0
         while (guard++ < 32) {
             val a = actions.getOrNull(next)
-            if (a == null) { show(n - shift); status = if (finished) "finished" else "playing out"; return }
+            if (a == null) {
+                show(n - shift)
+                status = if (finished) "finished" else "playing out"
+                return
+            }
             val at = n - shift
-            if (at < a.settle) { show(at); status = "on its way to $a"; return }
+            if (at < a.settle) {
+                show(at)
+                status = "on its way to $a"
+                return
+            }
             if (waitingSince < 0) waitingSince = n
             // Someone did it already: on at once, as you would.
-            if (alreadyDone(a)) { fire(a, n); continue }
+            if (alreadyDone(a)) {
+                fire(a, n)
+                continue
+            }
             val ready = readyAt(a)
             if (ready == null || n < ready) {
                 // The safety net: what it waits for never comes (someone never got to their spot).
-                if (ready == null && gaveUp(a, n)) { fire(a, n); continue }
+                if (ready == null && gaveUp(a, n)) {
+                    fire(a, n)
+                    continue
+                }
                 show(minOf(at, hold(a)))
                 status = if (ready == null) "waiting: ${a.anchors.joinToString()}" else "${a.kind} in ${ready - n}"
                 return
             }
-            if (!fire(a, n)) { show(minOf(at, hold(a))); status = "blocked: $a"; return }
+            if (!fire(a, n)) {
+                show(minOf(at, hold(a)))
+                status = "blocked: $a"
+                return
+            }
         }
     }
 
@@ -157,7 +198,9 @@ class GhostPlayer(val run: GhostRun, private val world: World, private val body:
     }
 
     /** The last run tick it may show before [a] happens (a leap's own tick is already where it landed; leaving: off the spot). */
-    private fun hold(a: Action) = if (a.kind == Kind.DONE || a.kind == Kind.GATE || a.kind == Kind.EE_ON || a.kind == Kind.RECORE) a.rec else maxOf(a.rec - 1, a.settle)
+    private fun hold(a: Action) = if (a.kind == Kind.DONE || a.kind == Kind.GATE || a.kind == Kind.EE_ON ||
+        a.kind == Kind.RECORE
+    ) a.rec else maxOf(a.rec - 1, a.settle)
 
     /** Live n [a] happens: once everything it waited for has (null: not yet), plus your time after. */
     fun readyAt(a: Action): Int? {
@@ -228,8 +271,14 @@ class GhostPlayer(val run: GhostRun, private val world: World, private val body:
     /** At its next terminal, standing about before doing it: "already using" for anyone else. */
     private fun working() {
         val a = actions.getOrNull(next)
-        val id = a?.takeIf { it.kind == Kind.DONE && shown >= it.settle && isTerminal(it.arg) && !world.stationDone(it.arg) }?.arg
-        if (id != workingOn) { workingOn = id; body.working(id) }
+        val id = a?.takeIf {
+            it.kind == Kind.DONE && shown >= it.settle && isTerminal(it.arg) &&
+                !world.stationDone(it.arg)
+        }?.arg
+        if (id != workingOn) {
+            workingOn = id
+            body.working(id)
+        }
     }
 
     /** The landing offset still left at run tick [t] (all of it at the leap, none from the next stand on). */
@@ -242,8 +291,10 @@ class GhostPlayer(val run: GhostRun, private val world: World, private val body:
     companion object {
         /** Standing about: within this of where an action was done (a terminal's window open, a lever's pull). */
         const val SETTLE = 3.0
+
         /** Off an early-enter spot and back on within this: never left. */
         const val BACK = 40
+
         /** Past what it should have waited, it gives up waiting (30 s, as the bots' safety net). */
         const val MAX_WAIT = 600
         private val ZERO = P(0.0, 0.0, 0.0)
@@ -253,18 +304,20 @@ class GhostPlayer(val run: GhostRun, private val world: World, private val body:
          * there; else a ghost that did in its run ([ghostsThere], in leap order: the first); else the
          * plan's, unless that's a ghost (one of [ghosts]) whose run didn't.
          */
-        fun eeOwner(planned: String?, players: Set<String>, ghostsThere: List<String>, ghosts: Set<String>): String? = when {
-            planned != null && planned in players -> planned
-            ghostsThere.isNotEmpty() -> ghostsThere.first()
-            planned == null || planned in ghosts -> null
-            else -> planned
-        }
+        fun eeOwner(planned: String?, players: Set<String>, ghostsThere: List<String>, ghosts: Set<String>): String? =
+            when {
+                planned != null && planned in players -> planned
+                ghostsThere.isNotEmpty() -> ghostsThere.first()
+                planned == null || planned in ghosts -> null
+                else -> planned
+            }
 
         /** The section a station / gate job belongs to. */
         fun sectionOf(job: String) = job.removePrefix("gate ").toIntOrNull() ?: job.substring(1, 2).toInt()
 
         /** Devices can be done before their section (pre-devving); terminals and levers only in it. */
-        fun isDevice(id: String) = id.endsWith(" SS") || id.endsWith(" Lights") || id.endsWith(" Arrows") || id.endsWith(" Target")
+        fun isDevice(id: String) =
+            id.endsWith(" SS") || id.endsWith(" Lights") || id.endsWith(" Arrows") || id.endsWith(" Target")
 
         fun isTerminal(id: String) = Regex("S\\d T\\d").matches(id)
 
@@ -289,7 +342,11 @@ class GhostPlayer(val run: GhostRun, private val world: World, private val body:
                         val anchors = if (isDevice(e.a)) emptyList() else listOfNotNull(section(sectionOf(e.a)))
                         Action(Kind.DONE, e.n, settle(run, prev, e.n), e.a, 0, anchors)
                     }
-                    "gate" -> raw += Raw(e.n, i) { prev -> Action(Kind.GATE, e.n, settle(run, prev, e.n), "", e.k, listOfNotNull(section(e.k))) }
+                    "gate" ->
+                        raw +=
+                            Raw(e.n, i) { prev ->
+                                Action(Kind.GATE, e.n, settle(run, prev, e.n), "", e.k, listOfNotNull(section(e.k)))
+                            }
                     "leap" -> raw += Raw(e.n, i) { prev ->
                         // Onto an early enterer: not before they were on their spot (the latest of theirs, up to the leap);
                         // onto the core's, in the core: not before it was.
@@ -297,13 +354,29 @@ class GhostPlayer(val run: GhostRun, private val world: World, private val body:
                         val recore = ev.lastOrNull { it.type == "recore" && it.a == e.a && it.n <= e.n }
                         val settle = settle(run, prev, (e.n - 1).coerceAtLeast(prev))
                         // Stood there until a section started (not the one you started yourself with your last job).
-                        val anchors = listOfNotNull(onEe?.let { Anchor.EeOn(it.k, e.a, it.n) }, recore?.let { Anchor.Recore(e.a, it.n) }, startedDuring(run, settle, e.n))
+                        val anchors =
+                            listOfNotNull(
+                                onEe?.let {
+                                    Anchor.EeOn(it.k, e.a, it.n)
+                                },
+                                recore?.let { Anchor.Recore(e.a, it.n) },
+                                startedDuring(run, settle, e.n)
+                            )
                         Action(Kind.LEAP, e.n, settle, e.a, 0, anchors)
                     }
-                    "recore" -> if (e.a == me) raw += Raw(e.n, i) { _ -> Action(Kind.RECORE, e.n, e.n, "", 0, emptyList()) }
+                    "recore" -> if (e.a ==
+                        me
+                    ) raw += Raw(e.n, i) { _ -> Action(Kind.RECORE, e.n, e.n, "", 0, emptyList()) }
                     // Into the core: once it's open (you stood at its door, or leapt in).
                     "core" -> if (ev.indexOfFirst { it.type == "core" } == i) raw += Raw(e.n, i) { prev ->
-                        Action(Kind.ENTER, e.n, settle(run, prev, (e.n - 1).coerceAtLeast(prev)), "", 5, listOfNotNull(section(5)))
+                        Action(
+                            Kind.ENTER,
+                            e.n,
+                            settle(run, prev, (e.n - 1).coerceAtLeast(prev)),
+                            "",
+                            5,
+                            listOfNotNull(section(5))
+                        )
                     }
                     "ee" -> if (e.a == me && ev.indexOfFirst { it.type == "ee" && it.a == me && it.k == e.k } == i) {
                         // Only the first time on that spot counts.
@@ -312,13 +385,15 @@ class GhostPlayer(val run: GhostRun, private val world: World, private val body:
                         // The time you left for good (not off and straight back on).
                         val j = ev.indices.firstOrNull { x ->
                             val l = ev[x]
-                            l.type == "left" && l.a == me && l.k == into && l.n >= e.n && ev.none { it.type == "back" && it.k == into && it.n in l.n..l.n + BACK }
+                            l.type == "left" && l.a == me && l.k == into && l.n >= e.n &&
+                                ev.none { it.type == "back" && it.k == into && it.n in l.n..l.n + BACK }
                         } ?: -1
                         if (j >= 0) raw += Raw(ev[j].n, j) { _ ->
                             // Off once everyone was on (the last who landed on you there), and the section
                             // (the core: open) if you stood there until it started.
                             val ready = ev.lastOrNull { it.type == "landed" && it.n in e.n..ev[j].n }
-                            val anchors = listOfNotNull(ready?.let { Anchor.Ready(into, it.n) }, startedDuring(run, e.n, ev[j].n))
+                            val anchors =
+                                listOfNotNull(ready?.let { Anchor.Ready(into, it.n) }, startedDuring(run, e.n, ev[j].n))
                             Action(Kind.EE_LEAVE, ev[j].n, e.n, "", into, anchors)
                         }
                     }
@@ -329,12 +404,19 @@ class GhostPlayer(val run: GhostRun, private val world: World, private val body:
             for (r in raw.sortedWith(compareBy<Raw> { it.n }.thenBy { it.order })) {
                 val a = r.make(prev)
                 // Never settled before the action before it (the walk from there is played as it was).
-                out += if (a.settle < prev) Action(a.kind, a.rec, prev.coerceAtMost(a.rec), a.arg, a.k, a.anchors) else a
+                out +=
+                    if (a.settle < prev) Action(a.kind, a.rec, prev.coerceAtMost(a.rec), a.arg, a.k, a.anchors) else a
                 prev = a.rec
             }
             // Departures between them (a GO goes before an action of its tick: it's the walk to it).
             return (out + departures(run, out)).withIndex()
-                .sortedWith(compareBy({ it.value.rec }, { if (it.value.kind == Kind.GO) 0 else 1 }, { it.index })).map { it.value }
+                .sortedWith(
+                    compareBy({ it.value.rec }, {
+                        if (it.value.kind ==
+                            Kind.GO
+                        ) 0 else 1
+                    }, { it.index })
+                ).map { it.value }
         }
 
         /** Standing still: within this of where you stopped, for at least [MIN_STAND] ticks. */
@@ -342,8 +424,9 @@ class GhostPlayer(val run: GhostRun, private val world: World, private val body:
         const val MIN_STAND = 5
 
         /** The latest section (2-5) that started after [from] and by [to]: you stood there until it had. */
-        private fun startedDuring(run: GhostRun, from: Int, to: Int): Anchor.Section? =
-            (2..5).filter { s -> run.sectionN[s] in (from + 1)..to }.maxByOrNull { run.sectionN[it] }?.let { Anchor.Section(it, run.sectionN[it]) }
+        private fun startedDuring(run: GhostRun, from: Int, to: Int): Anchor.Section? = (2..5).filter { s ->
+            run.sectionN[s] in (from + 1)..to
+        }.maxByOrNull { run.sectionN[it] }?.let { Anchor.Section(it, run.sectionN[it]) }
 
         /**
          * Where you stood still between actions until a section started and then went (off an early
@@ -359,7 +442,12 @@ class GhostPlayer(val run: GhostRun, private val world: World, private val body:
                     val p = run.frame(m).p
                     var e = m
                     while (e + 1 <= until && run.frame(e + 1).p.dist(p) <= STAND) e++
-                    if (e - m >= MIN_STAND && e + 1 <= until) startedDuring(run, m, e + 1)?.let { out += Action(Kind.GO, e + 1, m, "", it.s, listOf(it)) }
+                    if (e - m >= MIN_STAND &&
+                        e + 1 <= until
+                    ) startedDuring(run, m, e + 1)?.let {
+                        out +=
+                            Action(Kind.GO, e + 1, m, "", it.s, listOf(it))
+                    }
                     m = e + 1
                 }
                 if (i < actions.size) from = maxOf(from, actions[i].rec)

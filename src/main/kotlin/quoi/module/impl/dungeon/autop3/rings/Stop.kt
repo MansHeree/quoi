@@ -12,6 +12,7 @@ import quoi.module.impl.dungeon.autop3.MovementPredictor
 @TypeName("stop")
 class StopAction : P3Action {
     override val colour get() = Colour.RED
+
     @Transient
     override val priority = 110
 
@@ -43,8 +44,10 @@ class StopAction : P3Action {
 
         val pressFwd = fwdDot < -0.01 && MovementPredictor.squaredAfterTick(fwdDot, rightDot, accel, 0.0) < baseNextSq
         val pressBack = fwdDot > 0.01 && MovementPredictor.squaredAfterTick(fwdDot, rightDot, -accel, 0.0) < baseNextSq
-        val pressLeft = rightDot > 0.01 && MovementPredictor.squaredAfterTick(fwdDot, rightDot, 0.0, -accel) < baseNextSq
-        val pressRight = rightDot < -0.01 && MovementPredictor.squaredAfterTick(fwdDot, rightDot, 0.0, accel) < baseNextSq
+        val pressLeft =
+            rightDot > 0.01 && MovementPredictor.squaredAfterTick(fwdDot, rightDot, 0.0, -accel) < baseNextSq
+        val pressRight =
+            rightDot < -0.01 && MovementPredictor.squaredAfterTick(fwdDot, rightDot, 0.0, accel) < baseNextSq
 
         input.forward = pressFwd
         input.backward = pressBack

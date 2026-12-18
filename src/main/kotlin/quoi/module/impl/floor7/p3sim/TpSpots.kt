@@ -10,12 +10,15 @@ import kotlin.math.hypot
  * s2lights...). `/tpto` alone lists them.
  */
 object TpSpots {
-    private fun spot(name: String, x: Double, y: Double, z: Double, yaw: Float, pitch: Float) = Spots.Spot(name, x, y, z, yaw, pitch)
+    private fun spot(name: String, x: Double, y: Double, z: Double, yaw: Float, pitch: Float) =
+        Spots.Spot(name, x, y, z, yaw, pitch)
 
     /** Every name and where it goes, worked out when asked (your plan can move the early-enter spots). */
     fun all(): LinkedHashMap<String, Spots.Spot> {
         val m = LinkedHashMap<String, Spots.Spot>()
-        fun put(spot: Spots.Spot?, vararg names: String) { if (spot != null) names.forEach { m.putIfAbsent(it, spot) } }
+        fun put(spot: Spots.Spot?, vararg names: String) {
+            if (spot != null) names.forEach { m.putIfAbsent(it, spot) }
+        }
         fun ee(key: String) = P3Plan.earlyEnters.firstOrNull { it.key == key }?.let { P3Plan.eeSpot(it) }
 
         put(Spots.P1, "p1", "maxor")
@@ -30,7 +33,10 @@ object TpSpots {
         put(spot("YP DPS", 57.5, 169.0, 65.5, -89.74f, -14.13f), "ypdps")
 
         put(Spots.LOBBY, "p3", "drop")
-        put(Spots.S1, "s1"); put(Spots.S2, "s2"); put(Spots.S3, "s3"); put(Spots.S4, "s4")
+        put(Spots.S1, "s1")
+        put(Spots.S2, "s2")
+        put(Spots.S3, "s3")
+        put(Spots.S4, "s4")
         put(spot("Simon Says", 108.30, 120.0, 94.0, -89.16f, 1.72f), "ss")
         put(ee("ee2") ?: spot("EE2", 60.5, 132.0, 139.0, 90.47f, 1.64f), "ee2")
         put(spot("i2", 36.03, 131.0, 139.01, 92.64f, 3.45f), "i2")
@@ -51,11 +57,12 @@ object TpSpots {
 
     /** A job's stand, facing it (as recorded at P3's start where that was measured, else toward its station). */
     fun stand(id: String): Spots.Spot? = Party.STANDS[id]?.let { p ->
-        val look = Spots.startLook(id).takeIf { it != 180f to 0f } ?: Station.all().firstOrNull { it.id == id }?.let { st ->
-            val aim = st.lever?.let { Vec3(it.x + 0.5, it.y + 0.5, it.z + 0.5) } ?: st.at.add(0.0, 1.0, 0.0)
-            val d = aim.subtract(p.add(0.0, 1.62, 0.0))
-            Math.toDegrees(atan2(-d.x, d.z)).toFloat() to (-Math.toDegrees(atan2(d.y, hypot(d.x, d.z)))).toFloat()
-        } ?: (180f to 0f)
+        val look =
+            Spots.startLook(id).takeIf { it != 180f to 0f } ?: Station.all().firstOrNull { it.id == id }?.let { st ->
+                val aim = st.lever?.let { Vec3(it.x + 0.5, it.y + 0.5, it.z + 0.5) } ?: st.at.add(0.0, 1.0, 0.0)
+                val d = aim.subtract(p.add(0.0, 1.62, 0.0))
+                Math.toDegrees(atan2(-d.x, d.z)).toFloat() to (-Math.toDegrees(atan2(d.y, hypot(d.x, d.z)))).toFloat()
+            } ?: (180f to 0f)
         Spots.Spot(id, p.x, p.y, p.z, look.first, look.second)
     }
 

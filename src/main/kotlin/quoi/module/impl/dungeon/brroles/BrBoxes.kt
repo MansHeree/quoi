@@ -5,8 +5,18 @@ import com.google.gson.JsonParser
 import net.minecraft.world.phys.AABB
 
 /** A box in the world: its corners in blocks (min inclusive, max exclusive), its room, and its number in the room (1...). */
-class BrBox(val minX: Int, val minY: Int, val minZ: Int, val maxX: Int, val maxY: Int, val maxZ: Int, val room: String, val number: Int) {
-    val aabb = AABB(minX.toDouble(), minY.toDouble(), minZ.toDouble(), maxX.toDouble(), maxY.toDouble(), maxZ.toDouble())
+class BrBox(
+    val minX: Int,
+    val minY: Int,
+    val minZ: Int,
+    val maxX: Int,
+    val maxY: Int,
+    val maxZ: Int,
+    val room: String,
+    val number: Int
+) {
+    val aabb =
+        AABB(minX.toDouble(), minY.toDouble(), minZ.toDouble(), maxX.toDouble(), maxY.toDouble(), maxZ.toDouble())
 }
 
 /**
@@ -19,8 +29,10 @@ class BrBox(val minX: Int, val minY: Int, val minZ: Int, val maxX: Int, val maxY
 object BrBoxes {
     /** A box further across than this, in blocks, is left out: a bad copy can't put huge boxes in the world. */
     const val MAX_SIZE = 64
+
     /** At most this many boxes are taken in all. */
     const val MAX_BOXES = 5000
+
     /** A starred mob in no box goes to the nearest box in its room within this many blocks. */
     const val CLAIM_REACH = 5.0
 
@@ -65,7 +77,9 @@ object BrBoxes {
             }
         }
         if (best != null || room == null) return best
-        return boxes.filter { it.room == room && gap(spawn, it.aabb) <= CLAIM_REACH * CLAIM_REACH }.minByOrNull { gap(spawn, it.aabb) }
+        return boxes.filter {
+            it.room == room && gap(spawn, it.aabb) <= CLAIM_REACH * CLAIM_REACH
+        }.minByOrNull { gap(spawn, it.aabb) }
     }
 
     /** How far apart two boxes are at their closest, squared; 0 if they touch. */

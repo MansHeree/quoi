@@ -3,10 +3,10 @@ package quoi.module.impl.dungeon.autop3.rings
 import net.minecraft.client.player.LocalPlayer
 import quoi.QuoiMod.mc
 import quoi.api.colour.Colour
-import quoi.config.TypeName
-import quoi.module.impl.dungeon.autop3.P3Rotations
-import quoi.module.impl.dungeon.autop3.AutoP3
 import quoi.api.events.core.wait
+import quoi.config.TypeName
+import quoi.module.impl.dungeon.autop3.AutoP3
+import quoi.module.impl.dungeon.autop3.P3Rotations
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.player.PlayerUtils.useItem
 import quoi.utils.skyblock.player.SwapManager
@@ -14,6 +14,7 @@ import quoi.utils.skyblock.player.SwapManager
 @TypeName("use")
 class UseAction(val yaw: Float = 0f, val pitch: Float = 0f, val item: String = "") : P3Action {
     override val colour get() = Colour.MAGENTA
+
     @Transient
     override val priority = 50
 

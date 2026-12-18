@@ -36,7 +36,9 @@ internal object P3Rotations {
                 itemAiming = false
                 val pending = pendingAim
                 pendingAim = null
-                if (completed && pending != null && AutoP3.enabled && !AutoP3.editMode) startAim(pending.first, pending.second)
+                if (completed && pending != null && AutoP3.enabled &&
+                    !AutoP3.editMode
+                ) startAim(pending.first, pending.second)
             }
         }
     }
@@ -51,7 +53,9 @@ internal object P3Rotations {
 
     private fun startAim(yaw: Float, pitch: Float): CompletableDeferred<Unit> {
         val previous = turn
-        if (previous != null && previous.yaw == yaw && previous.pitch == pitch && previous.player === mc.player && !previous.done.isCompleted) return previous.done
+        if (previous != null && previous.yaw == yaw && previous.pitch == pitch && previous.player === mc.player &&
+            !previous.done.isCompleted
+        ) return previous.done
         cancel()
         AutoP3.trace("rotation-start yaw=$yaw pitch=$pitch")
         return Turn(yaw, pitch.coerceIn(-90f, 90f)).also { turn = it }.done
@@ -69,8 +73,19 @@ internal object P3Rotations {
         }
         if (current.done.isCompleted) return
         val now = System.nanoTime() / 1_000_000
-        val step = current.animation.sample(current.yaw.toDouble(), current.pitch.toDouble(), mc.options.sensitivity().get(), now)
-        val limited = current.limiter.sample(current.player.yRot.toDouble(), current.player.xRot.toDouble(), step.yaw, step.pitch, now)
+        val step = current.animation.sample(
+            current.yaw.toDouble(),
+            current.pitch.toDouble(),
+            mc.options.sensitivity().get(),
+            now
+        )
+        val limited = current.limiter.sample(
+            current.player.yRot.toDouble(),
+            current.player.xRot.toDouble(),
+            step.yaw,
+            step.pitch,
+            now
+        )
         current.player.rotate(limited.yaw, limited.pitch)
         if (step.finished && limited.caughtUp) {
             AutoP3.trace("rotation-finished yaw=${current.player.yRot} pitch=${current.player.xRot}")

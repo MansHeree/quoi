@@ -26,27 +26,38 @@ object Recorder {
 
     fun begin(what: String) {
         finish()
-        if (!P3Sim.record) { inRow = 0; return }
+        if (!P3Sim.record) {
+            inRow = 0
+            return
+        }
         if (inRow >= IN_A_ROW) {
             P3Sim.recordS.value = false
             inRow = 0
-            Sim.note("§cRecord Runs is off: $IN_A_ROW runs recorded in a row (config/quoi!/p3sim/p3sim-runs). Turn it back on for $IN_A_ROW more.")
+            Sim.note(
+                "§cRecord Runs is off: $IN_A_ROW runs recorded in a row (config/quoi!/p3sim/p3sim-runs). Turn it back on for $IN_A_ROW more."
+            )
             return
         }
         inRow++
         runCatching {
             dir.mkdirs()
-            val f = File(dir, "run-${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss-SSS"))}.jsonl")
+            val f =
+                File(
+                    dir,
+                    "run-${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss-SSS"))}.jsonl"
+                )
             file = f
             out = f.bufferedWriter()
-            line(JsonObject().apply {
-                addProperty("start", what)
-                addProperty("class", P3Sim.myClass.name)
-                addProperty("skill", P3Plan.preset().name)
-                add("mine", JsonArray().apply { P3Plan.mine().forEach { add(it) } })
-                addProperty("ping", P3Sim.ping)
-                addProperty("speed", P3Sim.speed)
-            })
+            line(
+                JsonObject().apply {
+                    addProperty("start", what)
+                    addProperty("class", P3Sim.myClass.name)
+                    addProperty("skill", P3Plan.preset().name)
+                    add("mine", JsonArray().apply { P3Plan.mine().forEach { add(it) } })
+                    addProperty("ping", P3Sim.ping)
+                    addProperty("speed", P3Sim.speed)
+                }
+            )
         }
     }
 
@@ -64,18 +75,36 @@ object Recorder {
             o.addProperty("phase", phase?.name)
             o.addProperty("pt", phase?.t)
             Sim.player?.let { p ->
-                o.add("you", JsonArray().apply { add(r(p.x)); add(r(p.y)); add(r(p.z)); add(r(p.yRot.toDouble())); add(r(p.xRot.toDouble())) })
+                o.add(
+                    "you",
+                    JsonArray().apply {
+                        add(r(p.x))
+                        add(r(p.y))
+                        add(r(p.z))
+                        add(r(p.yRot.toDouble()))
+                        add(r(p.xRot.toDouble()))
+                    }
+                )
                 if (p.containerMenu !== p.inventoryMenu) o.addProperty("window", p.containerMenu.javaClass.simpleName)
                 SimItems.idOf(p.mainHandItem)?.let { o.addProperty("held", it) }
             }
             if (phase is GoldorPhase) {
                 o.addProperty("n", phase.n)
                 o.addProperty("section", phase.section)
-                o.add("left", JsonArray().apply { phase.stations.filter { it.section == phase.section && !it.done }.forEach { add(it.id) } })
+                o.add(
+                    "left",
+                    JsonArray().apply {
+                        phase.stations.filter { it.section == phase.section && !it.done }.forEach { add(it.id) }
+                    }
+                )
                 Party.record(o)
             }
-            if (events.isNotEmpty()) { o.add("ev", JsonArray().apply { events.forEach { add(it) } }); events.clear() }
-            w.write(o.toString()); w.newLine()
+            if (events.isNotEmpty()) {
+                o.add("ev", JsonArray().apply { events.forEach { add(it) } })
+                events.clear()
+            }
+            w.write(o.toString())
+            w.newLine()
         }
     }
 
@@ -87,7 +116,12 @@ object Recorder {
         file?.let { Sim.note("§7Run recorded: §f${it.name}") }
     }
 
-    private fun line(o: JsonObject) { out?.apply { write(o.toString()); newLine() } }
+    private fun line(o: JsonObject) {
+        out?.apply {
+            write(o.toString())
+            newLine()
+        }
+    }
 
     fun r(d: Double) = Math.round(d * 100) / 100.0
 }

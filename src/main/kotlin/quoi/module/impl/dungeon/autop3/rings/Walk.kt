@@ -2,16 +2,17 @@ package quoi.module.impl.dungeon.autop3.rings
 
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.world.entity.player.Input
+import quoi.QuoiMod.mc
 import quoi.api.colour.Colour
 import quoi.api.input.MutableInput
 import quoi.config.TypeName
 import quoi.module.impl.dungeon.autop3.AutoP3
-import quoi.QuoiMod.mc
 import quoi.module.impl.dungeon.autop3.P3Rotations
 
 @TypeName("walk")
 class WalkAction(val yaw: Float = 0f, val pitch: Float? = null) : P3Action {
     override val colour get() = Colour.CYAN
+
     @Transient
     override val priority = 50
 

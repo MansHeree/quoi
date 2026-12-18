@@ -1,12 +1,12 @@
 package quoi.module.impl.floor7.p3sim
 
+import net.minecraft.world.phys.Vec3
 import quoi.module.impl.floor7.p3sim.compat.DungeonClass
 import quoi.module.impl.floor7.p3sim.compat.DungeonClass.ARCHER
 import quoi.module.impl.floor7.p3sim.compat.DungeonClass.BERSERK
 import quoi.module.impl.floor7.p3sim.compat.DungeonClass.HEALER
 import quoi.module.impl.floor7.p3sim.compat.DungeonClass.MAGE
 import quoi.module.impl.floor7.p3sim.compat.DungeonClass.TANK
-import net.minecraft.world.phys.Vec3
 
 /**
  * The skill presets: who does what (a role per class) and when each thing is done. Edit them here.
@@ -47,7 +47,16 @@ import net.minecraft.world.phys.Vec3
  * **Mines**: blocks an early enterer's bot mines once it's on its spot (`ee3` -> the blocks); yours you mine yourself.
  */
 object Roles {
-    class Preset(val name: String, val roles: Map<DungeonClass, String>, val times: List<String>, val moves: List<String>, val helps: List<Help> = emptyList(), val spots: Map<String, Vec3> = emptyMap(), val defaults: Map<String, Spots.Spot> = emptyMap(), val mines: Map<String, List<net.minecraft.core.BlockPos>> = emptyMap())
+    class Preset(
+        val name: String,
+        val roles: Map<DungeonClass, String>,
+        val times: List<String>,
+        val moves: List<String>,
+        val helps: List<Help> = emptyList(),
+        val spots: Map<String, Vec3> = emptyMap(),
+        val defaults: Map<String, Spots.Spot> = emptyMap(),
+        val mines: Map<String, List<net.minecraft.core.BlockPos>> = emptyMap()
+    )
 
     /**
      * Help on a stack (the menu's Helper): when you're on [yours] (that terminal and the stack's
@@ -79,7 +88,8 @@ object Roles {
             // The i4 bot leaps out to the tank at 5.8; the mage on the ee2 spot by 7.8; everyone but SS leapt there by 9.5.
             "i4 leaps 5.8 | ee2 spot 7.8 | leap ee2 9.4",
             "ee3 spot 5.0 | ee3 waits 1 2 3 4",
-            "", "",
+            "",
+            "",
         ),
     )
 
@@ -106,7 +116,8 @@ object Roles {
             // the mage stays till the ee3 tank and S2's 4th and 5th have (it moves to its 2nd term about 7.2).
             "i4 leaps 4.0 | ee2 spot 5.8 | leap ee2 6.3 | ee2 waits ee3 4 5",
             "ee3 spot 3.2 | ee3 waits 1 2 3 4",
-            "", "",
+            "",
+            "",
         ),
         // Stack help: S3 4 bl -> 1st term gets rl, 1 bl -> 4th term gets ll and the
         // gate (4.8 s); S4 3 bl -> 4th term gets rl, 4 bl -> 3rd term gets ll (4.2 s).
@@ -143,7 +154,8 @@ object Roles {
             // the bers (4th) have leapt on.
             "i4 leaps 4.0 | ee2 spot 5.8 | leap ee2 6.3 | ee2 waits ee3 2 4",
             "ee3 spot 3.6 | ee3 waits 1 2 3 4",
-            "", "",
+            "",
+            "",
         ),
     )
 
@@ -176,11 +188,16 @@ object Roles {
             "i4 leaps 3.4 | ee2 spot 5.0 | leap ee2 5.6 | ee2 waits 2 4",
             // The tank on the high EE3 by 2.5 s into S2; the healer (1st) and bers (2nd) leap onto it.
             "ee3 spot 2.5 | ee3 waits 1 2",
-            "", "",
+            "",
+            "",
         ),
         defaults = mapOf("ee3" to Spots.Spot("EE3", 18.70, 121.50, 91.30, 0.82f, -8.64f)),
         // As Theoretical's: the 2x2 quartz platform beside the high EE3, mined once the tank is on it.
-        mines = mapOf("ee3" to listOf(15, 16).flatMap { x -> listOf(93, 94).map { net.minecraft.core.BlockPos(x, 122, it) } }),
+        mines = mapOf(
+            "ee3" to listOf(15, 16).flatMap { x ->
+                listOf(93, 94).map { net.minecraft.core.BlockPos(x, 122, it) }
+            }
+        ),
     )
 
     /**
@@ -272,7 +289,11 @@ object Roles {
         ),
         // Once on the high EE3, the bers mines the 2x2 quartz platform beside it (x 15-16, y 122, z 93-94); the ledge it
         // stands on stays.
-        mines = mapOf("ee3" to listOf(15, 16).flatMap { x -> listOf(93, 94).map { net.minecraft.core.BlockPos(x, 122, it) } }),
+        mines = mapOf(
+            "ee3" to listOf(15, 16).flatMap { x ->
+                listOf(93, 94).map { net.minecraft.core.BlockPos(x, 122, it) }
+            }
+        ),
     )
 
     /** By saved index, with Random after the first three ([P3Plan.SKILLS]); new ones go last (the menu orders them itself). */
@@ -286,7 +307,13 @@ object Roles {
     // ------------------------------------------------------------------ parsed
 
     /** A move (see the header): [kind] "leaps", "spot", "preleap" or "hold"; [who] the role token it's about. */
-    class Move(val section: Int, val kind: String, val who: String, val at: Double?, val args: List<String> = emptyList())
+    class Move(
+        val section: Int,
+        val kind: String,
+        val who: String,
+        val at: Double?,
+        val args: List<String> = emptyList()
+    )
 
     class Plan(
         /** Job -> the classes it's in, in role order (two or more: a stack). */
@@ -303,7 +330,12 @@ object Roles {
     private val cache = HashMap<Preset, Plan>()
     fun plan(p: Preset): Plan = cache.getOrPut(p) { parse(p) }
 
-    private fun device(s: Int) = when (s) { 1 -> "S1 SS"; 2 -> "S2 Lights"; 3 -> "S3 Arrows"; else -> "S4 Target" }
+    private fun device(s: Int) = when (s) {
+        1 -> "S1 SS"
+        2 -> "S2 Lights"
+        3 -> "S3 Arrows"
+        else -> "S4 Target"
+    }
     private fun terms(s: Int) = (1..(if (s == 2) 5 else 4)).map { "S$s T$it" }
 
     /** A role or time token in section [s] -> its jobs (empty: not a job). */
@@ -324,7 +356,9 @@ object Roles {
         else -> emptyList()
     }
 
-    private fun tokens(line: String) = line.replace(Regex("\\([^)]*\\)"), " ").trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.map { it.lowercase() }
+    private fun tokens(line: String) = line.replace(Regex("\\([^)]*\\)"), " ").trim().split(Regex("\\s+")).filter {
+        it.isNotEmpty()
+    }.map { it.lowercase() }
 
     private fun parse(p: Preset): Plan {
         val owners = LinkedHashMap<String, MutableList<DungeonClass>>()
@@ -355,9 +389,11 @@ object Roles {
             }
         }
         // A gate nobody has by name goes with the levers.
-        for (s in 1..3) if ("gate $s" !in owners) (leverFirst[s] ?: leverRight[s])?.distinct()?.forEach { c ->
-            jobsOf.getValue(c) += "gate $s"
-            owners.getOrPut("gate $s") { ArrayList() } += c
+        for (s in 1..3) {
+            if ("gate $s" !in owners) (leverFirst[s] ?: leverRight[s])?.distinct()?.forEach { c ->
+                jobsOf.getValue(c) += "gate $s"
+                owners.getOrPut("gate $s") { ArrayList() } += c
+            }
         }
         val times = HashMap<String, Pair<Int, Double>>()
         p.times.forEachIndexed { i, line ->
@@ -374,7 +410,9 @@ object Roles {
             for (group in line.split('|')) {
                 val ts = tokens(group)
                 when {
-                    ts.size >= 2 && ts[0] == "leap" -> moves += Move(s, "preleap", ts[1], ts.getOrNull(2)?.toDoubleOrNull())
+                    ts.size >= 2 && ts[0] == "leap" ->
+                        moves +=
+                            Move(s, "preleap", ts[1], ts.getOrNull(2)?.toDoubleOrNull())
                     ts.size >= 2 && ts[0] == "hold" -> moves += Move(s, "hold", ts[1], null)
                     ts.size >= 2 -> moves += Move(s, ts[1], ts[0], ts.getOrNull(2)?.toDoubleOrNull(), ts.drop(2))
                 }

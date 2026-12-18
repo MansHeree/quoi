@@ -1,12 +1,12 @@
 package quoi.api.events
 
-import quoi.api.events.core.CancellableEvent
-import quoi.api.events.core.Event
-import quoi.api.input.Mouse
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.item.ItemStack
+import quoi.api.events.core.CancellableEvent
+import quoi.api.events.core.Event
+import quoi.api.input.Mouse
 
 abstract class GuiEvent {
     class Open(val screen: Screen) : CancellableEvent() {
@@ -49,8 +49,11 @@ abstract class GuiEvent {
             CancellableEvent()
 
         /** After the slot and its item are drawn, so anything drawn here sits on top. Same coordinates as [Draw]. */
-        class DrawPost(val screen: Screen, val ctx: GuiGraphicsExtractor, val slot: net.minecraft.world.inventory.Slot) :
-            Event()
+        class DrawPost(
+            val screen: Screen,
+            val ctx: GuiGraphicsExtractor,
+            val slot: net.minecraft.world.inventory.Slot
+        ) : Event()
 
         /** A click outside the window with [stack] on the cursor, which throws it. Cancel to keep it. */
         class ThrowCarried(val screen: Screen, val stack: ItemStack) : CancellableEvent()

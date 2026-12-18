@@ -8,6 +8,7 @@ import quoi.config.TypeName
 @TypeName("chat")
 class ChatAction(val message: String = "") : P3Action {
     override val colour get() = Colour.YELLOW
+
     @Transient
     override val priority = 50
 

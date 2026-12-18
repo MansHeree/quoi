@@ -1,10 +1,10 @@
 package quoi.module.impl.floor7.p3sim
 
-import quoi.module.impl.floor7.p3sim.SimCore
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket
 import net.minecraft.world.level.block.state.BlockState
+import quoi.module.impl.floor7.p3sim.SimCore
 
 /**
  * The host's game checked against the sim's server around you: a block your game shows differently from the
@@ -27,9 +27,13 @@ object GhostGuard {
         val level = mc.level ?: return
         val c = p.blockPosition()
         val snap = HashMap<BlockPos, BlockState>(1200)
-        for (y in -3..4) for (z in -R..R) for (x in -R..R) {
-            val pos = c.offset(x, y, z)
-            snap[pos] = level.getBlockState(pos)
+        for (y in -3..4) {
+            for (z in -R..R) {
+                for (x in -R..R) {
+                    val pos = c.offset(x, y, z)
+                    snap[pos] = level.getBlockState(pos)
+                }
+            }
         }
         SimServer.run("ghost check") { compare(snap) }
     }
@@ -44,8 +48,15 @@ object GhostGuard {
         suspects = diff - ghosts.keys
         if (ghosts.isEmpty()) return
         ghosts.keys.forEach { player.connection.send(ClientboundBlockUpdatePacket(level, it)) }
-        SimCore.logger.info("[p3sim] ghost blocks fixed ({}): {}", ghosts.size,
-            ghosts.entries.take(8).joinToString("; ") { (pos, s) -> "${pos.x},${pos.y},${pos.z} game ${s.block.descriptionId.substringAfterLast('.')} server ${level.getBlockState(pos).block.descriptionId.substringAfterLast('.')}" } +
-                " | phase ${Fight.phase?.javaClass?.simpleName} practice ${Practice.active} n ${Fight.serverTick}")
+        SimCore.logger.info(
+            "[p3sim] ghost blocks fixed ({}): {}",
+            ghosts.size,
+            ghosts.entries.take(8).joinToString("; ") { (pos, s) ->
+                "${pos.x},${pos.y},${pos.z} game ${s.block.descriptionId.substringAfterLast(
+                    '.'
+                )} server ${level.getBlockState(pos).block.descriptionId.substringAfterLast('.')}"
+            } +
+                " | phase ${Fight.phase?.javaClass?.simpleName} practice ${Practice.active} n ${Fight.serverTick}"
+        )
     }
 }

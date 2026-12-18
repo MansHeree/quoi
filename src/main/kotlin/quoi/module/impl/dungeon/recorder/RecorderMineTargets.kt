@@ -22,7 +22,8 @@ data class BossMineTarget(val x: Int, val y: Int, val z: Int) {
 internal object MineTargetRules {
     private val bossSeven = setOf("F7", "M7")
 
-    fun applies(savedFloor: String, floor: String?, inBoss: Boolean) = inBoss && floor in bossSeven && savedFloor in bossSeven
+    fun applies(savedFloor: String, floor: String?, inBoss: Boolean) =
+        inBoss && floor in bossSeven && savedFloor in bossSeven
 
     fun find(saved: List<RecorderMineTargets.Saved>, pos: BlockPos, floor: String?, inBoss: Boolean): BossMineTarget? =
         saved.firstOrNull { applies(it.floor, floor, inBoss) && it.target.matches(pos) }?.target
@@ -37,13 +38,17 @@ internal object RecorderMineTargets : Shortcuts {
     private val file = File(configPath, "boss_mining_targets.json")
     private val targets = ConfigSystem.load(file) { mutableListOf<Saved>() }
     private fun onThisBoss(entry: Saved) = MineTargetRules.applies(entry.floor, Dungeon.floor?.name, Dungeon.inBoss)
+
     /** Marked blocks in the boss area you're standing in, for listing and clearing. */
     private fun inYourArea(entry: Saved) = onThisBoss(entry) &&
         mc.player?.let { MineTargetRules.area(entry.target.y) == MineTargetRules.area(it.blockPosition().y) } == true
 
     fun lookedAt(): BlockHitResult? {
         val player = mc.player ?: return null
-        return (player.pick(player.blockInteractionRange(), 1f, false) as? BlockHitResult)?.takeIf { it.type == HitResult.Type.BLOCK }
+        return (player.pick(player.blockInteractionRange(), 1f, false) as? BlockHitResult)?.takeIf {
+            it.type ==
+                HitResult.Type.BLOCK
+        }
     }
 
     fun find(pos: BlockPos): BossMineTarget? = MineTargetRules.find(targets, pos, Dungeon.floor?.name, Dungeon.inBoss)
@@ -78,7 +83,7 @@ internal object RecorderMineTargets : Shortcuts {
     }
 
     fun remove(x: Int, y: Int, z: Int) {
-        targets.removeAll { onThisBoss(it) && it.target == BossMineTarget(x,y,z) }
+        targets.removeAll { onThisBoss(it) && it.target == BossMineTarget(x, y, z) }
         ConfigSystem.save(file, targets)
         modMessage("Removed mining target $x $y $z.")
     }
@@ -89,5 +94,8 @@ internal object RecorderMineTargets : Shortcuts {
         modMessage("Cleared mining targets for this boss phase. Saved recordings retain their recorded targets.")
     }
 
-    fun list() = modMessage("Mining targets: " + targets.filter(::inYourArea).joinToString { "${it.target.x} ${it.target.y} ${it.target.z}" })
+    fun list() = modMessage(
+        "Mining targets: " +
+            targets.filter(::inYourArea).joinToString { "${it.target.x} ${it.target.y} ${it.target.z}" }
+    )
 }

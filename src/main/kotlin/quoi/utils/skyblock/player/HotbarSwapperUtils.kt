@@ -123,11 +123,7 @@ data class HotbarPreset(
     }
 }
 
-data class HotbarItem(
-    var uuid: String? = null,
-    var id: String? = null,
-    var name: String = "None"
-) {
+data class HotbarItem(var uuid: String? = null, var id: String? = null, var name: String = "None") {
     val isEmpty: Boolean get() = uuid == null && id == null
 
     fun matches(stack: ItemStack?): Boolean {

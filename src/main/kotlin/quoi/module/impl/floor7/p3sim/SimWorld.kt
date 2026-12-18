@@ -1,7 +1,5 @@
 package quoi.module.impl.floor7.p3sim
 
-import quoi.module.impl.floor7.p3sim.SimCore
-import quoi.module.impl.floor7.p3sim.SimCore.mc
 import net.minecraft.SharedConstants
 import net.minecraft.client.gui.screens.GenericMessageScreen
 import net.minecraft.client.gui.screens.TitleScreen
@@ -20,6 +18,8 @@ import net.minecraft.world.level.levelgen.WorldOptions
 import net.minecraft.world.level.levelgen.flat.FlatLevelGeneratorSettings
 import net.minecraft.world.level.levelgen.presets.WorldPresets
 import net.minecraft.world.level.levelgen.structure.StructureSet
+import quoi.module.impl.floor7.p3sim.SimCore
+import quoi.module.impl.floor7.p3sim.SimCore.mc
 import java.nio.file.Files
 import java.util.Optional
 import java.util.zip.CRC32
@@ -34,15 +34,25 @@ import java.util.zip.CRC32
  */
 object SimWorld {
     const val NAME = "p3sim"
+
     /** Written into the world folder: which arena it was built from. */
     private const val MARKER = "p3sim-arena.txt"
+
     /** Bump when the world itself must be made again (not just the arena data). 3: the world's own data pack ([WorldEnv]) and the plains biome. */
     private const val WORLD_VERSION = 3
 
     /** The arena build the jar carries (a world made from another one is rebuilt). */
     val arenaVersion: String by lazy {
         val crc = CRC32()
-        for (f in listOf("arena.bin", "arena-ext.bin", "arena-fixes.json")) Arena::class.java.getResourceAsStream("/assets/quoi/p3sim/$f")?.use { crc.update(it.readAllBytes()) }
+        for (f in listOf(
+            "arena.bin",
+            "arena-ext.bin",
+            "arena-fixes.json"
+        )) {
+            Arena::class.java.getResourceAsStream("/assets/quoi/p3sim/$f")?.use {
+                crc.update(it.readAllBytes())
+            }
+        }
         java.lang.Long.toHexString(crc.value) + "-" + WORLD_VERSION
     }
 
@@ -52,7 +62,11 @@ object SimWorld {
             if (P3Sim.inSim) return@execute
             if (mc.level != null) mc.disconnectFromWorld(Component.literal("Opening P3 Sim"))
             opening = true
-            try { openOrCreate() } catch (t: Throwable) { failed("open", t) }
+            try {
+                openOrCreate()
+            } catch (t: Throwable) {
+                failed("open", t)
+            }
         }
     }
 
@@ -79,13 +93,22 @@ object SimWorld {
     fun rebuild() {
         mc.execute {
             // A party's world is the host's: only they can rebuild it.
-            if (P3Sim.inSim && !P3Sim.localSim) { mc.player?.sendSystemMessage(Component.literal("§8[§bP3 Sim§8] §7Only the host can rebuild the world.")); return@execute }
+            if (P3Sim.inSim &&
+                !P3Sim.localSim
+            ) {
+                mc.player?.sendSystemMessage(
+                    Component.literal("§8[§bP3 Sim§8] §7Only the host can rebuild the world.")
+                )
+                return@execute
+            }
             if (mc.level != null) mc.disconnectFromWorld(Component.literal("Rebuilding P3 Sim"))
             opening = true
             try {
                 mc.levelSource.createAccess(NAME).use { it.deleteLevel() }
                 create()
-            } catch (t: Throwable) { failed("rebuild", t) }
+            } catch (t: Throwable) {
+                failed("rebuild", t)
+            }
         }
     }
 
@@ -94,20 +117,30 @@ object SimWorld {
         // Hypixel's sky: 0 to 255 and no sky light. Without the pack (it could not be written) the world is a vanilla overworld, as it was before.
         val envPack = installEnvPack()
         val dataConfiguration = if (!envPack) WorldDataConfiguration.DEFAULT
-            else WorldDataConfiguration(DataPackConfig(listOf("vanilla", WorldEnv.PACK_ID), emptyList()), WorldDataConfiguration.DEFAULT.enabledFeatures())
+        else WorldDataConfiguration(
+            DataPackConfig(listOf("vanilla", WorldEnv.PACK_ID), emptyList()),
+            WorldDataConfiguration.DEFAULT.enabledFeatures()
+        )
         val settings = LevelSettings(
             // SURVIVAL from the login on (Hypixel sends ADVENTURE at login, then SURVIVAL; Fight.setup sets it too).
-            NAME, GameType.SURVIVAL,
+            NAME,
+            GameType.SURVIVAL,
             LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, true),
-            true, dataConfiguration,
+            true,
+            dataConfiguration,
         )
         mc.createWorldOpenFlows().createFreshLevel(NAME, settings, WorldOptions(0L, false, false), { provider ->
             val biomes = provider.lookupOrThrow(Registries.BIOME)
             // Plains, as Hypixel's dungeon chunks are. No structure sets at all: left unset, a flat world uses every set the biome allows, and plains
             // would grow villages and mineshafts into the dungeon.
             val plains = biomes.getOrThrow(Biomes.PLAINS)
-            val flat = FlatLevelGeneratorSettings(Optional.of<HolderSet<StructureSet>>(HolderSet.empty()), plains, emptyList())
-            provider.lookupOrThrow(net.minecraft.core.registries.Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT).value().createWorldDimensions().replaceOverworldGenerator(provider, FlatLevelSource(flat))
+            val flat =
+                FlatLevelGeneratorSettings(Optional.of<HolderSet<StructureSet>>(HolderSet.empty()), plains, emptyList())
+            provider.lookupOrThrow(
+                net.minecraft.core.registries.Registries.WORLD_PRESET
+            ).getOrThrow(
+                WorldPresets.FLAT
+            ).value().createWorldDimensions().replaceOverworldGenerator(provider, FlatLevelSource(flat))
         }, TitleScreen())
     }
 
@@ -116,8 +149,11 @@ object SimWorld {
      * when it could not be written; the world is then built without it.
      */
     private fun installEnvPack(): Boolean = try {
-        val vanilla = SimWorld::class.java.getResourceAsStream("/data/minecraft/dimension_type/overworld.json")?.use { it.readAllBytes().toString(Charsets.UTF_8) }
-            ?: error("the game's overworld dimension type was not found")
+        val vanilla =
+            SimWorld::class.java.getResourceAsStream("/data/minecraft/dimension_type/overworld.json")?.use {
+                it.readAllBytes().toString(Charsets.UTF_8)
+            }
+                ?: error("the game's overworld dimension type was not found")
         val format = SharedConstants.getCurrentVersion().packVersion(PackType.SERVER_DATA)
         WorldEnv.installPack(mc.levelSource.baseDir.resolve(NAME), vanilla, format.major(), format.minor())
         true
@@ -137,7 +173,10 @@ object SimWorld {
     @Volatile var opening = false
 
     /** Built by the mod from the arena this jar carries: one from another build (opened from the world list) isn't the sim's. */
-    fun isBuilt(worldDir: java.nio.file.Path) = runCatching { Files.readString(worldDir.resolve(MARKER)).trim() == arenaVersion }.getOrDefault(false)
+    fun isBuilt(worldDir: java.nio.file.Path) = runCatching {
+        Files.readString(worldDir.resolve(MARKER)).trim() ==
+            arenaVersion
+    }.getOrDefault(false)
 
     /** Called on the server once it runs: stamps which arena the world was built from. */
     fun markBuilt(worldDir: java.nio.file.Path) {

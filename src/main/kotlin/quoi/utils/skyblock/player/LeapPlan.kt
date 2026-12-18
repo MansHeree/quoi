@@ -53,7 +53,9 @@ fun planLeap(
     }
     if (ownTriggerAgoMs != null) {
         if (ownLeapAgoMs != null && ownLeapAgoMs <= ownTriggerAgoMs) {
-            return LeapPlan.Skip("you leapt yourself ${ownLeapAgoMs}ms ago, after setting it off ${ownTriggerAgoMs}ms ago")
+            return LeapPlan.Skip(
+                "you leapt yourself ${ownLeapAgoMs}ms ago, after setting it off ${ownTriggerAgoMs}ms ago"
+            )
         }
         return LeapPlan.Go()
     }

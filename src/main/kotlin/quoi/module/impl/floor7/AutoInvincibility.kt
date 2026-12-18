@@ -84,6 +84,7 @@ object AutoInvincibility : Module(
     private var previousPet: String? = null
     private var phoenixWatchJob: Job? = null
     private var rodSwapping = false
+
     /** True while a rod swap holds the hotbar during a boss route, so the route leaves it alone. */
     val swappingForRoute get() = rodSwapping && BossRecorder.routePlaying
 
@@ -111,17 +112,20 @@ object AutoInvincibility : Module(
             asyncScope.startSwap(delay = if (BossRecorder.routePlaying) 0 else swapDelay) {
                 // During a boss route only Phoenix (rod swap) is used: mask swaps open the inventory, and moving then gets you kicked.
                 val routePlaying = BossRecorder.routePlaying
-                val nextItem = (if (routePlaying) listOf(InvincibilityType.PHOENIX) else priority.order).firstOrNull { type ->
-                    type in items && type.currentCooldown <= 0 && when (type) {
-                        InvincibilityType.SPIRIT -> SkyblockPlayer.currentMask != Mask.SPIRIT
-                        InvincibilityType.BONZO -> SkyblockPlayer.currentMask != Mask.BONZO
-                        InvincibilityType.PHOENIX -> !isPhoenixEquipped()
+                val nextItem =
+                    (if (routePlaying) listOf(InvincibilityType.PHOENIX) else priority.order).firstOrNull { type ->
+                        type in items && type.currentCooldown <= 0 && when (type) {
+                            InvincibilityType.SPIRIT -> SkyblockPlayer.currentMask != Mask.SPIRIT
+                            InvincibilityType.BONZO -> SkyblockPlayer.currentMask != Mask.BONZO
+                            InvincibilityType.PHOENIX -> !isPhoenixEquipped()
+                        }
+                    } ?: run {
+                        if (routePlaying) return@startSwap modMessage(
+                            "§eRoute playing; no rod swap: ${phoenixSkipReason()}"
+                        )
+                        schedulePetRestore("§cNo invincibility left, swapping back to previous pet.")
+                        return@startSwap
                     }
-                } ?: run {
-                    if (routePlaying) return@startSwap modMessage("§eRoute playing; no rod swap: ${phoenixSkipReason()}")
-                    schedulePetRestore("§cNo invincibility left, swapping back to previous pet.")
-                    return@startSwap
-                }
 
                 when (nextItem) {
                     InvincibilityType.SPIRIT -> equipMask("Spirit Mask")
@@ -274,6 +278,7 @@ object AutoInvincibility : Module(
     }
 
     private enum class PhoenixSwapMethod {
-        RodSwap, PetMenu;
+        RodSwap,
+        PetMenu
     }
 }

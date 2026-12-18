@@ -7,22 +7,23 @@ import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket
 import net.minecraft.world.InteractionHand
 import quoi.QuoiMod.mc
 import quoi.api.colour.Colour
-import quoi.config.TypeName
-import quoi.module.impl.dungeon.autop3.P3Rotations
-import quoi.module.impl.dungeon.autop3.AutoP3
 import quoi.api.events.core.wait
-import quoi.utils.equalsOneOf
-import quoi.utils.skyblock.item.TeleportUtils.getEtherPos
-import quoi.utils.skyblock.item.ItemUtils.skyblockId
-import quoi.utils.skyblock.player.SwapManager
+import quoi.config.TypeName
+import quoi.module.impl.dungeon.autop3.AutoP3
+import quoi.module.impl.dungeon.autop3.P3Rotations
 import quoi.utils.WorldUtils.startPrediction
-import quoi.utils.getDirection
 import quoi.utils.center
+import quoi.utils.equalsOneOf
+import quoi.utils.getDirection
+import quoi.utils.skyblock.item.ItemUtils.skyblockId
+import quoi.utils.skyblock.item.TeleportUtils.getEtherPos
 import quoi.utils.skyblock.player.PlayerUtils.swingHand
+import quoi.utils.skyblock.player.SwapManager
 
 @TypeName("boom")
 class BoomAction(val yaw: Float = 0f, val pitch: Float = 0f, val target: BlockPos? = null) : P3Action {
     override val colour get() = Colour.RED
+
     @Transient
     override val priority = 60
 
@@ -39,7 +40,9 @@ class BoomAction(val yaw: Float = 0f, val pitch: Float = 0f, val target: BlockPo
             if (!swap.already) quoi.module.impl.dungeon.autop3.AutoP3.wait(1)
         }
 
-        if (mc.player !== player || !player.mainHandItem.skyblockId.equalsOneOf("INFINITE_SUPERBOOM_TNT", "SUPERBOOM_TNT")) return
+        if (mc.player !== player ||
+            !player.mainHandItem.skyblockId.equalsOneOf("INFINITE_SUPERBOOM_TNT", "SUPERBOOM_TNT")
+        ) return
         AutoP3.trace("boom block=$block yaw=$yaw pitch=$pitch")
         mc.gameMode?.startPrediction { sequence ->
             ServerboundPlayerActionPacket(

@@ -8,6 +8,7 @@ import quoi.module.impl.dungeon.autop3.AutoP3
 @TypeName("edge")
 class EdgeAction : P3Action {
     override val colour get() = Colour.BLACK
+
     @Transient
     override val priority = 60
     override suspend fun execute(player: LocalPlayer) {

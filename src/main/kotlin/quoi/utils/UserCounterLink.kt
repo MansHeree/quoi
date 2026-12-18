@@ -131,11 +131,15 @@ class UserCounterLink(
         /** Where the counter is. Kept on GitHub, so it can move (or be switched off) without a new build. */
         fun addressOnGitHub() = addressIn(get(ADDRESS))
 
-        internal fun addressIn(text: String) =
-            text.lines().map { it.trim() }.firstOrNull { it.startsWith("https://") || it.startsWith("http://") }?.removeSuffix("/")
+        internal fun addressIn(text: String) = text.lines().map {
+            it.trim()
+        }.firstOrNull { it.startsWith("https://") || it.startsWith("http://") }?.removeSuffix("/")
 
         private fun get(url: String): String {
-            val response = http.send(HttpRequest.newBuilder(URI(url)).timeout(TIMEOUT).build(), HttpResponse.BodyHandlers.ofString())
+            val response = http.send(
+                HttpRequest.newBuilder(URI(url)).timeout(TIMEOUT).build(),
+                HttpResponse.BodyHandlers.ofString()
+            )
             check(response.statusCode() == 200) { "HTTP ${response.statusCode()} from $url" }
             return response.body()
         }

@@ -152,7 +152,8 @@ interface ContainerAction {
             task.skippedLast = false
             if (skipped) return SUCCESS
 
-            fun wanted(container: ContainerUtils.OpenContainer) = !ignoreOthers || containerName.containsMatchIn(container.title)
+            fun wanted(container: ContainerUtils.OpenContainer) =
+                !ignoreOthers || containerName.containsMatchIn(container.title)
             // the container may have opened while another action was waiting
             val open = ContainerUtils.current?.takeIf { it.revision > task.containerRevision && wanted(it) }
                 ?: await<ContainerEvent.Open>(timeout = timeout, serverTicks = true) { wanted(container) }?.container

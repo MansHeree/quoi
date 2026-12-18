@@ -11,15 +11,15 @@ import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
 import net.minecraft.network.protocol.game.ServerboundContainerClickPacket
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket
+import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.inventory.MenuType
-import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.inventory.Slot
 import quoi.QuoiMod.logger
-import quoi.api.ServerInfo
-import quoi.api.events.ContainerEvent
 import quoi.annotations.Init
 import quoi.annotations.Internal
+import quoi.api.ServerInfo
+import quoi.api.events.ContainerEvent
 import quoi.api.events.PacketEvent
 import quoi.api.events.TickEvent
 import quoi.api.events.WorldEvent
@@ -87,7 +87,13 @@ object ContainerUtils : EventListener, Shortcuts {
                 is ClientboundContainerClosePacket -> {
                     if (packet.containerId != containerId) {
                         // the game still closes the open menu, whichever container a close names (syncWithClient follows it)
-                        if (containerId != 0) logger.info("[Containers] the server closed {} while {} is open", packet.containerId, containerId)
+                        if (containerId !=
+                            0
+                        ) logger.info(
+                            "[Containers] the server closed {} while {} is open",
+                            packet.containerId,
+                            containerId
+                        )
                         return@on
                     }
                     forget()
@@ -126,7 +132,9 @@ object ContainerUtils : EventListener, Shortcuts {
                         return@openMenu
                     }
                     // task was cancelled while the open packet was queued
-                    if (owner != null && (owner.cancellationRequested || owner.completed || ContainerManager.activeTask !== owner)) {
+                    if (owner != null &&
+                        (owner.cancellationRequested || owner.completed || ContainerManager.activeTask !== owner)
+                    ) {
                         MenuCloser.closeIdLater(packet.containerId)
                         return@openMenu
                     }
@@ -141,10 +149,13 @@ object ContainerUtils : EventListener, Shortcuts {
                 // contents arrive before the menu exists (they get dropped), so open it right away.
                 if (mc.isSameThread) openMenu()
                 // 26.1 handles queued packets before mc.execute tasks, so the menu must use the packet queue too
-                else mc.packetProcessor().scheduleIfPossible(connection, object : Packet<ClientGamePacketListener> {
-                    override fun type() = packet.type()
-                    override fun handle(listener: ClientGamePacketListener) = openMenu()
-                })
+                else mc.packetProcessor().scheduleIfPossible(
+                    connection,
+                    object : Packet<ClientGamePacketListener> {
+                        override fun type() = packet.type()
+                        override fun handle(listener: ClientGamePacketListener) = openMenu()
+                    }
+                )
             }
         }
         on<PacketEvent.ReceivedPost>(Priority.LOWEST) {
@@ -205,7 +216,10 @@ object ContainerUtils : EventListener, Shortcuts {
         if (containerId == 0 || !openOnClient) return
         val player = mc.player ?: return
         if (player.containerMenu !== player.inventoryMenu) return
-        logger.info("[Containers] {} closed on the client without a close for it; no longer counted as open", containerId)
+        logger.info(
+            "[Containers] {} closed on the client without a close for it; no longer counted as open",
+            containerId
+        )
         if (current?.menu !== player.containerMenu) current = null
         forget()
     }

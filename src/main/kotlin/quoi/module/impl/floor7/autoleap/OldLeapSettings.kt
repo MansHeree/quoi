@@ -24,26 +24,56 @@ internal object OldLeapSettings {
         Leap("P4 leap", "P5 leap", "P5 leap auto", "P5 leap name", "P5 leap class"),
         Leap("Relic leap", "Relic leap", "Relic leap auto", "Relic leap name", "Relic leap class"),
     )
-    private val yellow = Leap("Yellow pad leap", "Yellow pad leap", "Yellow pad leap auto", "Yellow leap name", "Yellow leap class")
-    private val purple = Leap("Purple pad leap", "Purple pad leap", "Purple pad leap auto", "Purple leap name", "Purple leap class")
-    private val between = Leap("Between PY pad leap", "Between PY pad leap", "Between PY Pad leap auto", "Between PY Pad Name", "Between PY Pad class")
+    private val yellow =
+        Leap("Yellow pad leap", "Yellow pad leap", "Yellow pad leap auto", "Yellow leap name", "Yellow leap class")
+    private val purple =
+        Leap("Purple pad leap", "Purple pad leap", "Purple pad leap auto", "Purple leap name", "Purple leap class")
+    private val between =
+        Leap(
+            "Between PY pad leap",
+            "Between PY pad leap",
+            "Between PY Pad leap auto",
+            "Between PY Pad Name",
+            "Between PY Pad class"
+        )
+
     // (before quoi 1.2.0 the leap between the pads was the PY healer leap)
-    private val pyHealer = Leap("Between PY pad leap", "PY healer leap", "PY healer auto", "PY healer leap name", "PY healer class")
+    private val pyHealer =
+        Leap("Between PY pad leap", "PY healer leap", "PY healer auto", "PY healer leap name", "PY healer class")
     private val sections = (1..4).map { "S$it leap" }
+
     // (settings that went before 1.2.0 and that 1.2.0 already ignored: the green pad leap, and fast mode and block inputs,
     // which the leap menu settings replaced)
-    private val gone = listOf("Green pad leap", "Green pad leap auto", "Green leap name", "Green leap class", "Fast mode", "Block inputs")
+    private val gone =
+        listOf(
+            "Green pad leap",
+            "Green pad leap auto",
+            "Green leap name",
+            "Green leap class",
+            "Fast mode",
+            "Block inputs"
+        )
 
     private val oldKeys: Set<String> = buildSet {
         for (l in leaps + listOf(yellow, purple, between, pyHealer)) addAll(listOf(l.switch, l.auto, l.name, l.clazz))
-        addAll(listOf("Door opener leap", "Door opener auto", "Disable after Blood Open", "Leap Melody", "P3 leap", "P3 leap auto", "Only when gate blown"))
+        addAll(
+            listOf(
+                "Door opener leap",
+                "Door opener auto",
+                "Disable after Blood Open",
+                "Leap Melody",
+                "P3 leap",
+                "P3 leap auto",
+                "Only when gate blown"
+            )
+        )
         for (s in sections) addAll(listOf(s, "$s class"))
         addAll(gone)
     }
 
     /** Whether [settings] are under the old names, and none of today's. */
-    fun isOld(settings: JsonObject): Boolean =
-        settings.keySet().any { it in oldKeys } && settings.keySet().none { it.startsWith("$FAST.") || it.startsWith("$AUTO.") }
+    fun isOld(settings: JsonObject): Boolean = settings.keySet().any { it in oldKeys } &&
+        settings.keySet().none { it.startsWith("$FAST.") || it.startsWith("$AUTO.") }
 
     /** [settings] under today's names; anything that isn't under the old ones comes back as it was. */
     fun convert(settings: JsonObject): JsonObject {

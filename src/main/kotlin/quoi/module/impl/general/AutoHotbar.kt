@@ -22,13 +22,6 @@ import quoi.module.settings.impl.ListSetting
 import quoi.utils.ChatUtils.modMessage
 import quoi.utils.ChatUtils.prefix
 import quoi.utils.StringUtils.noControlCodes
-
-import quoi.utils.skyblock.player.container.CONTAINER_MENU
-import quoi.utils.skyblock.player.container.IContainerSettings
-import quoi.utils.skyblock.player.container.task.ContainerManager
-import quoi.utils.skyblock.player.container.task.ContainerTaskResult
-import quoi.utils.skyblock.player.container.task.containerTask
-import quoi.utils.skyblock.player.container.task.presets.equipItem
 import quoi.utils.skyblock.player.HotbarItem
 import quoi.utils.skyblock.player.HotbarPreset
 import quoi.utils.skyblock.player.HotbarSwapperUtils
@@ -44,8 +37,14 @@ import quoi.utils.skyblock.player.HotbarSwapperUtils.findPreset
 import quoi.utils.skyblock.player.HotbarSwapperUtils.isSwapping
 import quoi.utils.skyblock.player.HotbarSwapperUtils.swapWithHotbar
 import quoi.utils.skyblock.player.MovementUtils.stop
-import quoi.utils.skyblock.player.PlayerUtils.suppressItemUse
 import quoi.utils.skyblock.player.PlayerUtils.restoreItemUse
+import quoi.utils.skyblock.player.PlayerUtils.suppressItemUse
+import quoi.utils.skyblock.player.container.CONTAINER_MENU
+import quoi.utils.skyblock.player.container.IContainerSettings
+import quoi.utils.skyblock.player.container.task.ContainerManager
+import quoi.utils.skyblock.player.container.task.ContainerTaskResult
+import quoi.utils.skyblock.player.container.task.containerTask
+import quoi.utils.skyblock.player.container.task.presets.equipItem
 import quoi.utils.ui.hud.impl.TextHud
 import kotlin.random.Random
 
@@ -59,17 +58,64 @@ object AutoHotbar : Module(
     "Auto Hotbar",
     desc = "Saves and equips hotbar presets."
 ) {
-    private val blockInput by switch("Block input", false, desc = "Blocks keyboard and mouse input during hotbar correction passes.")
-    private val helmetTimeout by slider("Helmet timeout", 100, 20, 400, 20, desc = "Maximum client ticks to wait for each helmet equipment step when the server is slow.")
+    private val blockInput by switch(
+        "Block input",
+        false,
+        desc = "Blocks keyboard and mouse input during hotbar correction passes."
+    )
+    private val helmetTimeout by slider(
+        "Helmet timeout",
+        100,
+        20,
+        400,
+        20,
+        desc = "Maximum client ticks to wait for each helmet equipment step when the server is slow."
+    )
     private val helmetMenu = object : IContainerSettings by CONTAINER_MENU {
         override val blockInput get() = this@AutoHotbar.blockInput
     }
-    private val swapPassDelay by slider("Swap pass delay", 5, 0, 20, 1, desc = "Base delay in ticks before each hotbar correction pass.")
-    private val passDelayRandomness by slider("Pass delay randomness", 3, 0, 20, 1, desc = "Adds 0 to this many random ticks to each correction pass delay.")
-    private val clickDelay by slider("Click delay", 2, 0, 10, 1, desc = "Base delay in ticks after each hotbar swap click.")
-    private val clickDelayRandomness by slider("Click delay randomness", 2, 0, 10, 1, desc = "Adds 0 to this many random ticks after each hotbar swap click.")
-    private val postSwapDelay by slider("Post swap delay", 5, 0, 20, 1, desc = "Delay in ticks after the final hotbar swap before movement and input are restored.")
-    private val presetsSetting = register(ListSetting<HotbarPreset, MutableList<HotbarPreset>>("Presets", mutableListOf()))
+    private val swapPassDelay by slider(
+        "Swap pass delay",
+        5,
+        0,
+        20,
+        1,
+        desc = "Base delay in ticks before each hotbar correction pass."
+    )
+    private val passDelayRandomness by slider(
+        "Pass delay randomness",
+        3,
+        0,
+        20,
+        1,
+        desc = "Adds 0 to this many random ticks to each correction pass delay."
+    )
+    private val clickDelay by slider(
+        "Click delay",
+        2,
+        0,
+        10,
+        1,
+        desc = "Base delay in ticks after each hotbar swap click."
+    )
+    private val clickDelayRandomness by slider(
+        "Click delay randomness",
+        2,
+        0,
+        10,
+        1,
+        desc = "Adds 0 to this many random ticks after each hotbar swap click."
+    )
+    private val postSwapDelay by slider(
+        "Post swap delay",
+        5,
+        0,
+        20,
+        1,
+        desc = "Delay in ticks after the final hotbar swap before movement and input are restored."
+    )
+    private val presetsSetting =
+        register(ListSetting<HotbarPreset, MutableList<HotbarPreset>>("Presets", mutableListOf()))
     private val presets get() = presetsSetting.value
     private val validFloors = listOf("f1", "f2", "f3", "f4", "f5", "f6", "f7", "m1", "m2", "m3", "m4", "m5", "m6", "m7")
     private val validClasses = listOf("healer", "mage", "berserk", "archer", "tank")
@@ -411,7 +457,9 @@ object AutoHotbar : Module(
             val current = Dungeon.floor?.name?.lowercase()
             if (current != required.lowercase()) {
                 if (reportMismatch) {
-                    modMessage("&cPreset &e${preset.name} &crequires floor &4$required &cbut you're on &4${current ?: "unknown"}&c.")
+                    modMessage(
+                        "&cPreset &e${preset.name} &crequires floor &4$required &cbut you're on &4${current ?: "unknown"}&c."
+                    )
                 }
                 return false
             }
@@ -421,7 +469,9 @@ object AutoHotbar : Module(
             val current = Dungeon.currentDungeonPlayer.clazz.name.lowercase()
             if (current != required.lowercase()) {
                 if (reportMismatch) {
-                    modMessage("&cPreset &e${preset.name} &crequires class &4$required &cbut you're playing &4$current&c.")
+                    modMessage(
+                        "&cPreset &e${preset.name} &crequires class &4$required &cbut you're playing &4$current&c."
+                    )
                 }
                 return false
             }
@@ -436,15 +486,18 @@ object AutoHotbar : Module(
             return
         }
 
-        modMessage(presets.joinToString("\n") { preset ->
-            val trigger = preset.message ?: "None"
-            val floor = preset.requiredFloor ?: "None"
-            val clazz = preset.requiredClass ?: "None"
-            val match = if (preset.partialMessageMatch) "partial" else "full"
-            val helmet = preset.selectedHelmetName ?: "None"
-            val once = if (preset.oncePerRun) "on" else "off"
-            "&e${preset.name} &7- trigger: &f$trigger&7, match: &f$match&7, helmet: &f$helmet&7, once per run: &f$once&7, floor: &f$floor&7, class: &f$clazz"
-        }, id = "hotbar_presets".hashCode())
+        modMessage(
+            presets.joinToString("\n") { preset ->
+                val trigger = preset.message ?: "None"
+                val floor = preset.requiredFloor ?: "None"
+                val clazz = preset.requiredClass ?: "None"
+                val match = if (preset.partialMessageMatch) "partial" else "full"
+                val helmet = preset.selectedHelmetName ?: "None"
+                val once = if (preset.oncePerRun) "on" else "off"
+                "&e${preset.name} &7- trigger: &f$trigger&7, match: &f$match&7, helmet: &f$helmet&7, once per run: &f$once&7, floor: &f$floor&7, class: &f$clazz"
+            },
+            id = "hotbar_presets".hashCode()
+        )
     }
 
     private fun delete(presetName: String) {

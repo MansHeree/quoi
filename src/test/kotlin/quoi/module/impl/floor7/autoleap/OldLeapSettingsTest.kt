@@ -144,7 +144,14 @@ class OldLeapSettingsTest {
         assertEquals(true, converted.get("Auto Leap.First crush leap").asBoolean)
         assertEquals("Berserk", converted.get("Auto Leap.First crush leap.Class").asString)
         assertEquals("Mage", converted.get("Auto Leap.S1 leap.Class").asString)
-        for (key in listOf("Fast mode", "Block inputs", "Green pad leap", "PY healer leap")) assertFalse(converted.has(key))
+        for (key in listOf(
+            "Fast mode",
+            "Block inputs",
+            "Green pad leap",
+            "PY healer leap"
+        )) {
+            assertFalse(converted.has(key))
+        }
     }
 
     @Test

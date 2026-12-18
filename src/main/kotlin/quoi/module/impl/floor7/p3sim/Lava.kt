@@ -31,14 +31,22 @@ object Lava {
     private const val COOLDOWN = 4
 
     private class Seen(val ns: Long, val inLava: Boolean, val pitch: Float)
+
     // Each player's own ([perPlayer]).
     private val seen: java.util.ArrayDeque<Seen> by perPlayer { java.util.ArrayDeque() }
     private var bouncedAt by perPlayer { -1000 }
     private var hurtAt by perPlayer { -1000 }
-    fun reset() { seen.clear(); bouncedAt = -1000; hurtAt = -1000 }
+    fun reset() {
+        seen.clear()
+        bouncedAt = -1000
+        hurtAt = -1000
+    }
 
     fun tick(p: ServerPlayer) {
-        if (p.isSpectator || p.isCreative) { reset(); return }
+        if (p.isSpectator || p.isCreative) {
+            reset()
+            return
+        }
         val now = Fight.serverTick
         // Never on fire in the sim (vanilla lava lights you every tick you touch it).
         if (p.remainingFireTicks > 0) p.clearFire()
@@ -56,16 +64,24 @@ object Lava {
         val sinceLast = now - bouncedAt
         bouncedAt = now
         val vy = if (s.pitch <= HIGH_PITCH) VY_HIGH else VY
-        Fight.afterMs(if (half > 0) Fight.pingMs() / 2 else 0.0, "lava bounce") { if (!p.isRemoved) bounce(p, vy, sinceLast) }
+        Fight.afterMs(
+            if (half >
+                0
+            ) Fight.pingMs() / 2 else 0.0,
+            "lava bounce"
+        ) { if (!p.isRemoved) bounce(p, vy, sinceLast) }
     }
 
     /** The 1.8 in-lava check: box x/z ±0.2, feet +0.4 to +1.4, any lava block it overlaps. */
     private fun inLava(p: ServerPlayer): Boolean {
         val l = Sim.level
-        for (x in Math.floor(p.x - 0.2).toInt()..Math.floor(p.x + 0.2).toInt())
-            for (y in Math.floor(p.y + 0.4).toInt()..Math.floor(p.y + 1.4).toInt())
-                for (z in Math.floor(p.z - 0.2).toInt()..Math.floor(p.z + 0.2).toInt())
+        for (x in Math.floor(p.x - 0.2).toInt()..Math.floor(p.x + 0.2).toInt()) {
+            for (y in Math.floor(p.y + 0.4).toInt()..Math.floor(p.y + 1.4).toInt()) {
+                for (z in Math.floor(p.z - 0.2).toInt()..Math.floor(p.z + 0.2).toInt()) {
                     if (l.getFluidState(BlockPos(x, y, z)).`is`(FluidTags.LAVA)) return true
+                }
+            }
+        }
         return false
     }
 

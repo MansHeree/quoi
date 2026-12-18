@@ -8,6 +8,7 @@ import quoi.utils.skyblock.player.SwapManager
 @TypeName("swap")
 class SwapAction(val item: String = "") : P3Action {
     override val colour get() = Colour.ORANGE
+
     @Transient
     override val priority = 50
     override suspend fun execute(player: LocalPlayer) {

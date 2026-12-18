@@ -1,7 +1,7 @@
 package quoi.module.impl.floor7.p3sim
 
-import quoi.module.impl.floor7.p3sim.SimCore
 import net.minecraft.client.Minecraft
+import quoi.module.impl.floor7.p3sim.SimCore
 import java.io.File
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
@@ -21,9 +21,13 @@ class GhostRecording(val clazz: String, val skill: String) {
         if (frames.size == n) frames += f else frames[n] = f
     }
 
-    fun event(n: Int, type: String, a: String = "", k: Int = 0) { if (n >= 0) events += GhostRun.Ev(n, type, a, k) }
+    fun event(n: Int, type: String, a: String = "", k: Int = 0) {
+        if (n >= 0) events += GhostRun.Ev(n, type, a, k)
+    }
 
-    fun section(s: Int, n: Int) { if (s in 1..5 && sectionN[s] < 0) sectionN[s] = n }
+    fun section(s: Int, n: Int) {
+        if (s in 1..5 && sectionN[s] < 0) sectionN[s] = n
+    }
 
     /** The run, its time the core's opening; null without one (it never got there, nothing recorded). */
     fun finish(date: Long = System.currentTimeMillis()): GhostRun? {
@@ -52,12 +56,21 @@ object GhostStore {
     var root: File? = null
     private val dir get() = root ?: File(Minecraft.getInstance().gameDirectory, "config/quoi!/p3sim/p3sim-best")
 
-    private fun file(skill: String, clazz: String) = File(File(dir, skill.replace(Regex("[^A-Za-z0-9 _-]"), "_")), "$clazz.json.gz")
+    private fun file(skill: String, clazz: String) =
+        File(File(dir, skill.replace(Regex("[^A-Za-z0-9 _-]"), "_")), "$clazz.json.gz")
 
     @Synchronized fun best(skill: String, clazz: String): GhostRun? = cache.getOrPut("$skill/$clazz") {
         // The file stream gets its own use: GZIPInputStream's constructor throws on a broken file, and
         // a stream left open keeps Windows from replacing that file in offer().
-        runCatching { file(skill, clazz).takeIf { it.exists() }?.let { f -> f.inputStream().use { raw -> GZIPInputStream(raw).use { GhostRun.fromJson(it.readBytes().decodeToString()) } } } }.getOrNull()
+        runCatching {
+            file(skill, clazz).takeIf {
+                it.exists()
+            }?.let { f ->
+                f.inputStream().use { raw ->
+                    GZIPInputStream(raw).use { GhostRun.fromJson(it.readBytes().decodeToString()) }
+                }
+            }
+        }.getOrNull()
     }
 
     /** [new] beats [old]: a faster core (a tie: the newer). */
@@ -71,12 +84,18 @@ object GhostStore {
         f.parentFile.mkdirs()
         val tmp = File(f.path + ".tmp")
         GZIPOutputStream(tmp.outputStream()).use { it.write(run.toJson().encodeToByteArray()) }
-        if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        if (!tmp.renameTo(f)) {
+            f.delete()
+            tmp.renameTo(f)
+        }
         cache["${run.skill}/${run.clazz}"] = run
         return true to old
     }
 
-    @Synchronized fun forget(skill: String, clazz: String) { file(skill, clazz).delete(); cache.remove("$skill/$clazz") }
+    @Synchronized fun forget(skill: String, clazz: String) {
+        file(skill, clazz).delete()
+        cache.remove("$skill/$clazz")
+    }
 
     @Synchronized fun clearCache() = cache.clear()
 }
@@ -104,7 +123,10 @@ object GhostCapture {
     }
 
     /** The run ended before the core (a restart, Stop...): nothing kept. */
-    fun drop() { rec = null; phase = null }
+    fun drop() {
+        rec = null
+        phase = null
+    }
 
     /** Something no real run has ([why]: a menu teleport, creative...): this run can't be a best. */
     fun invalidate(why: String) {
@@ -129,11 +151,24 @@ object GhostCapture {
         val r = rec ?: return
         if (p !== phase) return
         val player = Sim.player ?: return
-        if (player.isCreative || player.isSpectator || player.abilities.flying) { invalidate("creative, spectator or flying"); return }
+        if (player.isCreative || player.isSpectator ||
+            player.abilities.flying
+        ) {
+            invalidate("creative, spectator or flying")
+            return
+        }
         val n = p.n
         r.section(p.section, n)
         val pos = player.position()
-        r.frame(n, GhostRun.Frame(P(pos.x, pos.y, pos.z), player.yRot, player.xRot, heldKey(SimItems.idOf(player.mainHandItem))))
+        r.frame(
+            n,
+            GhostRun.Frame(
+                P(pos.x, pos.y, pos.z),
+                player.yRot,
+                player.xRot,
+                heldKey(SimItems.idOf(player.mainHandItem))
+            )
+        )
         if (player.isSwinging && !wasSwinging) r.event(n, "swing")
         wasSwinging = player.isSwinging
         if (p.section >= 5) {
@@ -150,7 +185,11 @@ object GhostCapture {
         SimCore.safely("p3sim ghost save") {
             val (saved, old) = GhostStore.offer(run)
             val label = Roles.label(Party.CLASSES.first { it.name == run.clazz })
-            if (saved) Sim.note("§dNew best as $label§7 (${run.skill}): §f${secs(run.time)}§7${old?.let { " (was ${secs(it.time)})" } ?: ""}. The $label bot can play it (menu > Plan).")
+            if (saved) Sim.note(
+                "§dNew best as $label§7 (${run.skill}): §f${secs(run.time)}§7${old?.let {
+                    " (was ${secs(it.time)})"
+                } ?: ""}. The $label bot can play it (menu > Plan)."
+            )
         }
     }
 

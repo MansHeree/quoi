@@ -71,7 +71,9 @@ class LeapPlanTest {
     fun `a relic leap is skipped while your leap is on its way`() {
         assertIs<LeapPlan.Skip>(plan(auto = true, running = own("A"), ownTriggerAgoMs = 0))
         assertIs<LeapPlan.Skip>(plan(auto = true, queued = own("A"), ownTriggerAgoMs = 0))
-        assertIs<LeapPlan.Skip>(plan(auto = true, landing = own("A", headSent = true), ownLeapAgoMs = 5000, ownTriggerAgoMs = 0))
+        assertIs<LeapPlan.Skip>(
+            plan(auto = true, landing = own("A", headSent = true), ownLeapAgoMs = 5000, ownTriggerAgoMs = 0)
+        )
     }
 
     @Test
@@ -94,7 +96,10 @@ class LeapPlanTest {
     @Test
     fun `your leap drops Auto Leap's queued one`() {
         assertEquals(LeapPlan.Go(dropQueued = true), plan(auto = false, queued = auto("A")))
-        assertEquals(LeapPlan.Go(takeOver = true, dropQueued = true), plan(auto = false, running = auto("A"), queued = auto("B")))
+        assertEquals(
+            LeapPlan.Go(takeOver = true, dropQueued = true),
+            plan(auto = false, running = auto("A"), queued = auto("B"))
+        )
     }
 
     @Test
@@ -103,9 +108,29 @@ class LeapPlanTest {
 
     @Test
     fun `a leap of yours always goes`() {
-        val states = listOf(null, own("A"), auto("A"), own("A", headSent = true), auto("A", headSent = true), auto("A", overdue = true))
-        for (running in states) for (queued in states) for (landing in states) for (ago in listOf(null, 0L, 100L, 5000L)) {
-            for (trigger in listOf(null, 0L, 3000L)) assertIs<LeapPlan.Go>(plan(auto = false, running, queued, landing, ago, trigger))
+        val states =
+            listOf(
+                null,
+                own("A"),
+                auto("A"),
+                own("A", headSent = true),
+                auto("A", headSent = true),
+                auto("A", overdue = true)
+            )
+        for (running in states) {
+            for (queued in states) {
+                for (landing in states) {
+                    for (ago in listOf(null, 0L, 100L, 5000L)) {
+                        for (trigger in listOf(
+                            null,
+                            0L,
+                            3000L
+                        )) {
+                            assertIs<LeapPlan.Go>(plan(auto = false, running, queued, landing, ago, trigger))
+                        }
+                    }
+                }
+            }
         }
     }
 }

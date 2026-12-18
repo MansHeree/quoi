@@ -133,7 +133,10 @@ object EventDispatcher {
         dispatchedChat.firstOrNull { it.first === packet }?.let { return it.second }
         val text = packet.content
         val string = text.string
-        val cancelled = if (packet.overlay) ChatEvent.ActionBar(string, text).post() else ChatEvent.Packet(string, string.noControlCodes, text).post()
+        val cancelled = if (packet.overlay) ChatEvent.ActionBar(
+            string,
+            text
+        ).post() else ChatEvent.Packet(string, string.noControlCodes, text).post()
         dispatchedChat.addLast(packet to cancelled)
         if (dispatchedChat.size > 128) dispatchedChat.removeFirst()
         return cancelled

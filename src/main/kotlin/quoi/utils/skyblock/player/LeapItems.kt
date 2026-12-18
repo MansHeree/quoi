@@ -15,6 +15,7 @@ enum class LeapItem(val id: String, val label: String, val cooldownMs: Long) {
 
 sealed interface LeapPick {
     data class Use(val item: LeapItem) : LeapPick
+
     /** Every leap you have is cooling down; [item] is ready soonest, in [ms]. */
     data class Wait(val item: LeapItem, val ms: Long) : LeapPick
     data object NoneInHotbar : LeapPick

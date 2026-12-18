@@ -21,7 +21,8 @@ object UserCounter {
     fun show() = thread(isDaemon = true, name = "quoi users") {
         @Suppress("TooGenericExceptionCaught")
         val message = try {
-            link.counts()?.let { "&a${it.online}&7 online now, &b${it.total}&7 users in total." } ?: "&eThe user counter isn't set up yet."
+            link.counts()?.let { "&a${it.online}&7 online now, &b${it.total}&7 users in total." }
+                ?: "&eThe user counter isn't set up yet."
         } catch (e: Exception) {
             logger.warn("Couldn't reach the user counter.", e)
             "&cCouldn't reach the user counter."

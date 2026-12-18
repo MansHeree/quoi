@@ -12,12 +12,21 @@ class MineTargetRulesTest {
     )
 
     @Test fun blockMarkedUnderAnotherChatPhaseIsStillMined() {
-        assertEquals(BossMineTarget(108, 121, 103), MineTargetRules.find(wall, BlockPos(108, 121, 103), "F7", inBoss = true))
-        assertEquals(BossMineTarget(86, 127, 45), MineTargetRules.find(wall, BlockPos(86, 127, 45), "F7", inBoss = true))
+        assertEquals(
+            BossMineTarget(108, 121, 103),
+            MineTargetRules.find(wall, BlockPos(108, 121, 103), "F7", inBoss = true)
+        )
+        assertEquals(
+            BossMineTarget(86, 127, 45),
+            MineTargetRules.find(wall, BlockPos(86, 127, 45), "F7", inBoss = true)
+        )
     }
 
     @Test fun f7AndM7ShareMarkedBlocks() {
-        assertEquals(BossMineTarget(108, 121, 103), MineTargetRules.find(wall, BlockPos(108, 121, 103), "M7", inBoss = true))
+        assertEquals(
+            BossMineTarget(108, 121, 103),
+            MineTargetRules.find(wall, BlockPos(108, 121, 103), "M7", inBoss = true)
+        )
         assertTrue(MineTargetRules.applies("M7", "F7", inBoss = true))
     }
 
