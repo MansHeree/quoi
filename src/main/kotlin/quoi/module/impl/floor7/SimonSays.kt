@@ -39,7 +39,6 @@ import quoi.utils.skyblock.player.RotationAnimation
 import quoi.utils.skyblock.player.RotationUtils.rotate
 import quoi.utils.skyblock.player.RotationUtils.rotationTask
 import quoi.utils.skyblock.player.interact.AuraManager
-import kotlin.random.Random
 
 @Suppress("UNNECESSARY_SAFE_CALL")
 object SimonSays : Module(

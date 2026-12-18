@@ -30,9 +30,9 @@ fun ContainerTaskBuilder.equipItem(name: String, itemId: String? = null, timeout
     }
 
     check("Equipment name must not be empty") { itemId != null || normalizedName.isNotEmpty() }
-    openContainer("stats", equipmentMenu, timeout = timeout)
+    openContainer("stats", EQUIPMENT_MENU, timeout = timeout)
     quickMove(item(matches).inv, timeout = timeout).onlyIf { !equipped() }
-    awaitContainer(equipmentMenu, waitForItems = true, timeout = timeout, failureMessage = "Equipment swap was not confirmed: $name")
+    awaitContainer(EQUIPMENT_MENU, waitForItems = true, timeout = timeout, failureMessage = "Equipment swap was not confirmed: $name")
     check("Item was not equipped: $name", equipped)
     closeContainer()
 }
