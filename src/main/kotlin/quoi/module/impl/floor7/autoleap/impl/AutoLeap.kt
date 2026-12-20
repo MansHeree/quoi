@@ -1,9 +1,7 @@
 package quoi.module.impl.floor7.autoleap.impl
 
-import net.minecraft.client.player.AbstractClientPlayer
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.sounds.SoundEvents
-import net.minecraft.world.phys.AABB
 import quoi.QuoiMod.logger
 import quoi.api.events.BossBarEvent
 import quoi.api.events.ChatEvent
@@ -22,6 +20,7 @@ import quoi.module.impl.floor7.autoleap.LeapSettings
 import quoi.module.impl.floor7.autoleap.LeapTarget
 import quoi.module.impl.floor7.autoleap.Leaps
 import quoi.module.impl.floor7.autoleap.NecronDeathWatch
+import quoi.module.impl.floor7.autoleap.Recore
 import quoi.module.settings.UIComponent.Companion.childOf
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.player.LeapManager
@@ -72,8 +71,6 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
     private var recoreArmed = false
     private var recoreWaiting = false
     private var recoreArmedAt = 0L
-    // (in front of the core's door on section 4's side, where people wait for it to open (54.5, 115, 50.5), and its entrance)
-    private val coreDoor = AABB(50.0, 110.0, 48.0, 59.0, 121.0, 59.0)
     private val s2Stack = LeapTarget(
         this, "S2 stack leap",
         "In section 2, after your first terminal, leap to the target to stack their terminals while they still have one " +
@@ -180,17 +177,15 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
                 logger.info("[AutoLeap] recore dropped: you leapt yourself")
                 return@on
             }
-            if (Floor7.getStageAt() == Stage.S5 || coreDoor.contains(player.position())) {
+            if (Recore.youAreThere()) {
                 recoreWaiting = false
                 logger.info("[AutoLeap] recore skipped: you are at the core already")
                 return@on
             }
             if (Dungeon.isDead) return@on
-            val alive = Dungeon.dungeonTeammatesNoSelf.filter { !it.isDead }
-            val inCore = alive.firstOrNull { (it.entity as? AbstractClientPlayer)?.let { e -> Floor7.getStageAt(e) } == Stage.S5 }
-            val target = inCore ?: alive.firstOrNull { it.entity?.let { e -> coreDoor.contains(e.position()) } == true } ?: return@on
+            val (target, inCore) = Recore.target() ?: return@on
             recoreWaiting = false
-            logger.info("[AutoLeap] recore: leaping to {} {} from {}", target.name, if (inCore != null) "in the core" else "at the core door", player.blockPosition())
+            logger.info("[AutoLeap] recore: leaping to {} {} from {}", target.name, if (inCore) "in the core" else "at the core door", player.blockPosition())
             Leaps.leap(target.name, auto = true)
         }
 

@@ -2,6 +2,7 @@ package quoi.module.impl.floor7.autoleap.impl
 
 import com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT
 import net.minecraft.world.phys.AABB
+import quoi.QuoiMod.logger
 import quoi.api.events.MouseEvent
 import quoi.api.events.core.on
 import quoi.api.skyblock.dungeon.Dungeon
@@ -10,6 +11,8 @@ import quoi.api.skyblock.dungeon.enums.Phase
 import quoi.module.Module
 import quoi.module.impl.floor7.autoleap.LeapSettings
 import quoi.module.impl.floor7.autoleap.LeapTarget
+import quoi.module.impl.floor7.autoleap.Leaps
+import quoi.module.impl.floor7.autoleap.Recore
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 
 class FastLeap(parent: Module) : LeapSettings(parent, "Fast Leap", automatic = false) {
@@ -37,18 +40,32 @@ class FastLeap(parent: Module) : LeapSettings(parent, "Fast Leap", automatic = f
             !betweenPads.matches()
     }
 
+    private val recore by switch(
+        "Recore",
+        desc = "In P3, a left click leaps to whichever teammate is in the core, or else waiting at its door, even before section 4 " +
+            "is done (an early enter). If nobody is there, or you are, you get your usual leap."
+    )
+
     private val spiritLeapIds = setOf("INFINITE_SPIRIT_LEAP", "SPIRIT_LEAP")
     private val targets = listOf(crystal, predev, relic, p1, p4, yellow, purple, betweenPads, stormDeath, middle, i4)
 
     init {
         on<MouseEvent.Click> {
             if (button != MOUSE_BUTTON_LEFT || !state || player.mainHandItem.skyblockId !in spiritLeapIds) return@on
-            if (!doorOpenerLeap && !p3.value && targets.none { it.enabled }) return@on
+            if (!doorOpenerLeap && !p3.value && !recore && targets.none { it.enabled }) return@on
             cancel()
-            if (attemptLeap()) return@on
+            if (attemptLeap() || recoreLeap()) return@on
             if (!p3.value || !Floor7.inF7Boss) return@on
             leapToSection(Floor7.getStageAt())
         }
+    }
+
+    private fun recoreLeap(): Boolean {
+        if (!recore || !Floor7.inPhase(Phase.P3) || Recore.youAreThere()) return false
+        val (target, inCore) = Recore.target() ?: return false
+        logger.info("[FastLeap] recore: leaping to {} {}", target.name, if (inCore) "in the core" else "at the core door")
+        Leaps.leap(target.name)
+        return true
     }
 
     private fun attemptLeap(): Boolean {
