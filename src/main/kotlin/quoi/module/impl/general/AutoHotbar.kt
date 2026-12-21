@@ -3,7 +3,6 @@ package quoi.module.impl.general
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
-import net.minecraft.client.KeyMapping
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket
 import quoi.QuoiMod
 import quoi.api.abobaui.dsl.px
@@ -36,6 +35,8 @@ import quoi.utils.skyblock.player.HotbarSwapperUtils.findMatchingInventorySlot
 import quoi.utils.skyblock.player.HotbarSwapperUtils.findPreset
 import quoi.utils.skyblock.player.HotbarSwapperUtils.isSwapping
 import quoi.utils.skyblock.player.HotbarSwapperUtils.swapWithHotbar
+import quoi.utils.skyblock.player.MovementUtils.releaseKeys
+import quoi.utils.skyblock.player.MovementUtils.restoreKeys
 import quoi.utils.skyblock.player.MovementUtils.stop
 import quoi.utils.skyblock.player.PlayerUtils.restoreItemUse
 import quoi.utils.skyblock.player.PlayerUtils.suppressItemUse
@@ -45,8 +46,9 @@ import quoi.utils.skyblock.player.container.task.ContainerManager
 import quoi.utils.skyblock.player.container.task.ContainerTaskResult
 import quoi.utils.skyblock.player.container.task.containerTask
 import quoi.utils.skyblock.player.container.task.presets.equipItem
+import quoi.utils.ticks
 import quoi.utils.ui.hud.impl.TextHud
-import kotlin.random.Random
+import quoi.utils.wait
 
 /*
  * TODO:
@@ -211,11 +213,7 @@ object AutoHotbar : Module(
         }
 
         on<TickEvent.Start> {
-            if (blockingGameInput) {
-                player.stop()
-                if (blockInput) suppressItemUse(AutoHotbar)
-                else restoreItemUse(AutoHotbar)
-            }
+            if (blockingGameInput) haltPlayer()
         }
 
         on<WorldEvent.Change> {
@@ -368,8 +366,7 @@ object AutoHotbar : Module(
     }
 
     private suspend fun waitRandomDelay(baseDelay: Int, randomness: Int) {
-        val randomTicks = if (randomness <= 0) 0 else Random.nextInt(randomness + 1)
-        wait(baseDelay + randomTicks)
+        wait((baseDelay..baseDelay + randomness).ticks())
     }
 
     // fast (boss routes): same delays as configured, but stop once a pass has nothing left to fix
@@ -378,9 +375,8 @@ object AutoHotbar : Module(
         waitRandomDelay(swapPassDelay, passDelayRandomness)
 
         blockingGameInput = true
-        player.stop()
+        haltPlayer()
         try {
-            if (blockInput) suppressItemUse(AutoHotbar)
             var swapped = false
             for ((index, includeHotbar) in passes.withIndex()) {
                 if (fast && index > 0 && (HOTBAR_START..HOTBAR_END).none { needsFix(preset, it) }) break
@@ -393,12 +389,23 @@ object AutoHotbar : Module(
         }
     }
 
+    /** While input is blocked: releases every held key and stops the item in use; otherwise just stops moving. */
+    private fun haltPlayer() {
+        if (blockInput) {
+            releaseKeys()
+            suppressItemUse(AutoHotbar)
+        } else {
+            player.stop()
+            restoreItemUse(AutoHotbar)
+        }
+    }
+
     private fun stopInputBlock() {
         if (!blockingGameInput) return
 
         blockingGameInput = false
         val restore = Runnable {
-            KeyMapping.setAll()
+            restoreKeys()
             restoreItemUse(AutoHotbar)
         }
         if (mc.isSameThread) restore.run()

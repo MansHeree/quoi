@@ -14,6 +14,8 @@ import quoi.api.events.core.on
 import quoi.api.skyblock.dungeon.Dungeon
 import quoi.api.skyblock.dungeon.Dungeon.getMageCooldownMultiplier
 import quoi.api.skyblock.dungeon.odonscanning.ScanUtils
+import quoi.api.skyblock.location.Island
+import quoi.api.skyblock.location.Location
 import quoi.utils.Scheduler.scheduleLoop
 import quoi.utils.Shortcuts
 import quoi.utils.StringUtils.capitaliseFirst
@@ -25,11 +27,37 @@ import kotlin.math.roundToInt
 
 @Init
 object SkyblockPlayer : EventListener, Shortcuts {
+    /**
+     * SkyBlock health, or vanilla health in the Rift.
+     */
     inline val health: Int
         // (HUDs read this while they are set up, before there is a player)
-        get() = mc.player?.let { (maxHealth * it.health / it.maxHealth).toInt() } ?: 0
+        get() = mc.player?.let { scaleHealth(it.health, it.maxHealth) } ?: 0
+
+    /**
+     * The Rift shows no SkyBlock health, so hearts count there.
+     */
+    val inRift: Boolean
+        get() = Location.currentArea.isArea(Island.Rift)
+
+    /**
+     * Max health from the action bar, or `0` until it shows one in this world.
+     */
     var maxHealth: Int = 0
         private set
+
+    /**
+     * Max for [health]: vanilla max health in the Rift, otherwise [maxHealth].
+     */
+    val effectiveMaxHealth: Int
+        get() = if (inRift) player.maxHealth.roundToInt() else maxHealth
+
+    fun scaleHealth(health: Float, vanillaMax: Float): Int = when {
+        inRift -> health.roundToInt()
+        maxHealth <= 0 || vanillaMax <= 0f -> 0
+        else -> (maxHealth * health / vanillaMax).toInt()
+    }
+
     var absorption: Int = 0
         private set
 
@@ -83,9 +111,14 @@ object SkyblockPlayer : EventListener, Shortcuts {
     val OVERFLOW_REGEX = Regex("§3([\\d,]+)[\\uE017ʬ]") // §3100ʬ
     val STACKS_REGEX = Regex("§6([0-9]+[ᝐ⁑Ѫ])") // §610⁑
     val SALVATION_REGEX = Regex("T([1-3])!") // no idea
+
+    /**
+     * based on NoammAddons (CC0-1.0)
+     * author: Noamm9
+     * original: https://github.com/Noamm9/NoammAddons/blob/fd000be897fd2facf1b8dfbfd28416206c544860/src/main/kotlin/com/github/noamm9/utils/ActionBarParser.kt#L25
+     */
     val VITALITY_REGEX =
         // https://regex101.com/r/tLHZYG/1
-        // https://github.com/Noamm9/NoammAddons/blob/fd000be897fd2facf1b8dfbfd28416206c544860/src/main/kotlin/com/github/noamm9/utils/ActionBarParser.kt#L25
         Regex("§4([\\d.,]+)/([\\d,.]+)[♨\uE028]( Vitality)?")
 
     val MANA_USAGE_REGEX =
@@ -144,9 +177,9 @@ object SkyblockPlayer : EventListener, Shortcuts {
 
         on<PacketEvent.Received, ClientboundSetHealthPacket>(Priority.LOWEST) {
             val player = mc.player ?: return@on
-            if (maxHealth <= 0) return@on
-            val previous = (maxHealth * player.health / player.maxHealth).toInt()
-            val current = (maxHealth * packet.health / player.maxHealth).toInt()
+            if (!inRift && maxHealth <= 0) return@on
+            val previous = scaleHealth(player.health, player.maxHealth)
+            val current = scaleHealth(packet.health, player.maxHealth)
             if (previous != current) SkyblockPlayerEvent.HealthChange(previous, current).post()
         }
 
@@ -160,6 +193,9 @@ object SkyblockPlayer : EventListener, Shortcuts {
         }
 
         on<WorldEvent.Change> {
+            // values from the previous island would stick around
+            maxHealth = 0
+            absorption = 0
             InvincibilityType.entries.forEach { it.reset() }
             commandsTick = 80
         }
@@ -176,9 +212,9 @@ object SkyblockPlayer : EventListener, Shortcuts {
     }
 
     /**
-     * modified OdinFabric (BSD 3-Clause)
-     * copyright (c) 2025-2026 odtheking
-     * original: https://github.com/odtheking/OdinFabric/blob/main/src/main/kotlin/com/odtheking/odin/features/impl/dungeon/InvincibilityTimer.kt
+     * modified Odin (BSD-3-Clause)
+     * copyright (c) 2025, odtheking
+     * original: https://github.com/odtheking/Odin/blob/main/src/main/kotlin/com/odtheking/odin/features/impl/dungeon/InvincibilityTimer.kt
      */
     enum class InvincibilityType(val regex: Regex, val cooldownTime: Int) {
         BONZO(Regex("^Your (?:. )?Bonzo's Mask saved your life!$"), 3600),

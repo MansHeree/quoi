@@ -1,7 +1,6 @@
 package quoi.utils.skyblock.player.container.task
 
 import kotlinx.coroutines.*
-import net.minecraft.client.KeyMapping
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.InventoryScreen
 import quoi.QuoiMod.logger
@@ -15,11 +14,15 @@ import quoi.utils.StringUtils.width
 import quoi.utils.render.DrawContextUtils.drawText
 import quoi.utils.scaledHeight
 import quoi.utils.scaledWidth
+import quoi.utils.skyblock.player.MovementUtils.releaseKeys
+import quoi.utils.skyblock.player.MovementUtils.restoreKeys
 import quoi.utils.skyblock.player.MovementUtils.stop
 import quoi.utils.skyblock.player.PlayerUtils.restoreItemUse
 import quoi.utils.skyblock.player.PlayerUtils.suppressItemUse
 import quoi.utils.skyblock.player.container.ContainerUtils
 import quoi.utils.skyblock.player.container.MenuCloser
+import quoi.utils.ticks
+import quoi.utils.wait
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -43,10 +46,17 @@ object ContainerManager : EventListener {
             if (activeTask?.blocksInput == true) suppressItemUse(ContainerManager)
             else restoreItemUse(ContainerManager)
             val task = activeTask ?: return@on
-            if (task.stopsMovement) {
-                mc.player?.stop()
-                movementKeysSuppressed = true
-            } else restoreMovementIfAllowed()
+            when {
+                task.blocksInput -> {
+                    releaseKeys()
+                    movementKeysSuppressed = true
+                }
+                task.stopsMovement -> {
+                    mc.player?.stop()
+                    movementKeysSuppressed = true
+                }
+                else -> restoreMovementIfAllowed()
+            }
             if (task.ticksSinceLastClick < Int.MAX_VALUE) task.ticksSinceLastClick++
         }
         on<TickEvent.Start>(Priority.HIGHEST) {
@@ -160,7 +170,7 @@ object ContainerManager : EventListener {
         @Suppress("TooGenericExceptionCaught")
         try {
             checkNotNull(player) { "Player is unavailable" }
-            wait(task.settings.startDelay.sample())
+            wait(task.settings.startDelay.ticks())
             for (action in task.actions) {
                 coroutineContext.ensureActive()
                 if (mc.player !== player) throw CancellationException("Player changed")
@@ -183,7 +193,7 @@ object ContainerManager : EventListener {
                 }
                 // subtract ticks already spent in other actions from the click delay
                 if (!task.force && action is ItemAction) {
-                    wait(maxOf(0, task.settings.clickDelay.sample() - task.ticksSinceLastClick))
+                    wait(maxOf(0, task.settings.clickDelay.ticks().next() - task.ticksSinceLastClick))
                 }
                 coroutineContext.ensureActive()
                 // don't click a replacement menu until an await action has accepted it
@@ -206,7 +216,7 @@ object ContainerManager : EventListener {
                     }
                 }
             }
-            wait(task.settings.endDelay.sample())
+            wait(task.settings.endDelay.ticks())
         } catch (_: CancellationException) {
             result = ContainerTaskResult.Cancelled
         } catch (e: Exception) {
@@ -269,9 +279,10 @@ object ContainerManager : EventListener {
      * Restores held movement keys after the task stops blocking them
      */
     private fun restoreMovementIfAllowed() {
-        if (!movementKeysSuppressed || activeTask?.stopsMovement == true) return
+        val task = activeTask
+        if (!movementKeysSuppressed || task?.stopsMovement == true || task?.blocksInput == true) return
         movementKeysSuppressed = false
-        KeyMapping.setAll()
+        restoreKeys()
     }
 
     @JvmStatic
@@ -280,6 +291,4 @@ object ContainerManager : EventListener {
         activeTask?.silentInventoryOpen = true
         return true
     }
-
-    private fun Pair<Int, Int>.sample(): Int = (first..second).random()
 }

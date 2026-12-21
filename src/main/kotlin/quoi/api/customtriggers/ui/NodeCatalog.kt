@@ -75,8 +75,8 @@ object NodeCatalog {
             listOf("%title%")
         ),
         "health_lost" to Info(
-            "Health lost",
-            "Starts when you lose at least a set amount of health in one tick.",
+            "Health dropped",
+            "Starts once when your health drops below a threshold. In the Rift, your hearts count.",
             listOf("%lost%", "%health%", "%max_health%")
         ),
         // conditions

@@ -318,11 +318,4 @@ This build counts who's using it: `/quoi users` shows how many people are online
 Join the [quoi! Discord](https://discord.gg/QCWgrQ57pN) or DM me (@jcnlk).
 
 ## License
-quoi! is licensed under the [GNU General Public License v3.0](LICENSE).
-
-## Credits
-
-- [Odin](https://github.com/odtheking/OdinFabric) - UI rendering API, world renderer, and module config system
-- [Zen](https://github.com/StellariumMC/zen) - Event manager inspiration
-- [devonian](https://github.com/Synnerz/devonian) - commands API inspiration
-- [Stivais](https://github.com/Stivais/) - AuroraUI UI library
+quoi! is licensed under [GPL-3.0](LICENSE). Credits and third-party licenses are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
