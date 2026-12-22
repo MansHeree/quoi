@@ -29,6 +29,11 @@ import quoi.utils.skyblock.player.LeapManager
 private const val STACK_TARGET_TERMINALS = 2
 
 class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = true) {
+    private val maxorDeath = LeapTarget(
+        this,
+        "Maxor death leap",
+        "Leap when Maxor dies while you are still in P1."
+    ) { Floor7.inPhase(Phase.P1) && Floor7.inPhaseAt(Phase.P1) }
     private val firstCrush = LeapTarget(
         this,
         "First crush leap",
@@ -84,6 +89,7 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
     private val terminalMessage = Regex("^(.{1,16}) (?:activated|completed) (?:a )?terminal! \\((\\d)/(\\d)\\)")
     private var crystalCount = 0
     private var crushCount = 0
+    private var maxorDead = false
     private var p4Leaped = false
     private var pickedUpRelic = false
     // (when your relic came into your hotbar: you set the relic leap off, so your leap down to the relic before it doesn't
@@ -124,6 +130,19 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
                     i4.leap()
                 }
             }
+        }
+
+        /*
+         * based on NoammAddons (CC0-1.0)
+         * author: Noamm9
+         * original: https://github.com/Noamm9/NoammAddons/blob/9d7af24cbbebf7a9f25d48221672e2b3899b91c8/src/main/kotlin/com/github/noamm9/features/impl/floor7/F7Titles.kt
+         *           https://github.com/Noamm9/NoammAddons/blob/9d7af24cbbebf7a9f25d48221672e2b3899b91c8/src/main/kotlin/com/github/noamm9/utils/dungeons/F7Listener.kt
+         */
+        on<BossBarEvent.Update> {
+            if (maxorDead || !Floor7.inPhase(Phase.P1) || !unformatted.contains("maxor", ignoreCase = true)) return@on
+            if (progress >= 0.01f) return@on
+            maxorDead = true
+            maxorDeath.leap()
         }
 
         // S2 stack leap: only your first terminal in section 2 counts, whatever it was (Melody too) and however long it took
@@ -251,6 +270,7 @@ class AutoLeap(parent: Module) : LeapSettings(parent, "Auto Leap", automatic = t
     fun reset() {
         crystalCount = 0
         crushCount = 0
+        maxorDead = false
         p4Leaped = false
         pickedUpRelic = false
         relicAt = 0L
