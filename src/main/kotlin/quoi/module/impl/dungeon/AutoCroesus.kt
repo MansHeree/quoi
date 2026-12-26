@@ -21,6 +21,7 @@ import quoi.api.input.Keyboard
 import quoi.api.skyblock.SkyblockPrices
 import quoi.api.skyblock.SkyblockPrices.BazaarPriceType
 import quoi.api.skyblock.location.Island
+import quoi.config.Config
 import quoi.config.configList
 import quoi.module.Module
 import quoi.module.impl.dungeon.autocroesus.*
@@ -184,6 +185,7 @@ object AutoCroesus : Module(
             log.clear()
             claiming = true
             modMessage("&aAuto Croesus activated without updating prices.")
+            startClaiming()
         }.description("Starts claiming without updating prices.")
 
         ac.sub("api") {
@@ -233,6 +235,7 @@ object AutoCroesus : Module(
             if (!success) return@ensureFresh modMessage("&cAuto Croesus could not update prices.")
             claiming = true
             modMessage("&aAuto Croesus activated.")
+            startClaiming()
         }
     }
 
@@ -243,14 +246,17 @@ object AutoCroesus : Module(
             value == "RESET" -> {
                 list.clear()
                 list.addAll(defaults)
+                Config.save()
                 modMessage("&a$name reset to defaults.")
             }
             list.any { it.equals(value, true) } -> {
                 list.removeAll { it.equals(value, true) }
+                Config.save()
                 modMessage("Removed $value from $name.")
             }
             else -> {
                 list.add(value)
+                Config.save()
                 modMessage("Added $value to $name.")
             }
         }

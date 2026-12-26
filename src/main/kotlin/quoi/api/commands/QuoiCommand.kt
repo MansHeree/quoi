@@ -31,7 +31,7 @@ import quoi.config.Config
 import quoi.config.ConfigProfiles
 import quoi.config.configProfiles
 import quoi.module.impl.general.chat.impl.CompactChat
-import quoi.module.impl.render.clickgui.ClickGui.clickGui
+import quoi.module.impl.render.clickgui.ClickGui
 import quoi.utils.ChatUtils.command
 import quoi.utils.ChatUtils.literal
 import quoi.utils.ChatUtils.modMessage
@@ -55,7 +55,7 @@ import quoi.utils.ui.screens.UIScreen.Companion.open
 object QuoiCommand : EventListener {
     val command = BaseCommand("quoi", "requise") {
         // https://imgur.com/a/tpz09C5
-        open(clickGui)
+        ClickGui.openClickGui()
     }
 
     val devCommand = BaseCommand("quoidev")
@@ -257,7 +257,8 @@ object QuoiCommand : EventListener {
             }
 
             val targetWarp = island.command!!
-            var warpToTarget = true
+            val leaveWarp = if (island == Island.Hub) "home" else "hub"
+            var warpToTarget = !currentArea.isArea(island)
             var attemptedInWorld: Long? = null
             var retryAt = Long.MIN_VALUE
 
@@ -288,7 +289,7 @@ object QuoiCommand : EventListener {
 
                 if (now < transferCooldownEnd) return@scheduleLoop
 
-                command("warp ${if (warpToTarget) targetWarp else "hub"}")
+                command("warp ${if (warpToTarget) targetWarp else leaveWarp}")
                 attemptedInWorld = worldChangeId
                 retryAt = now + 5_000L
             }

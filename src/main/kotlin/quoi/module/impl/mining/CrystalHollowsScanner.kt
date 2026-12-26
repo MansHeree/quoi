@@ -113,10 +113,19 @@ object CrystalHollowsScanner : Module(
                                 )
                         ) return@position
                         existing.add(realPos)
-                        ChatUtils.modMessage("Found ${structure.displayName} at ${pos.x}, ${pos.y}, ${pos.z}")
+                        ChatUtils.modMessage(
+                            "Found ${structure.displayName} at ${realPos.x}, ${realPos.y}, ${realPos.z}"
+                        )
                     }
                 }
                 foundRouteBlocks.addAll(result.routeBlocks.filterNot { it in foundRouteBlocks })
+                // neighbour chunks that weren't loaded yet were scanned as air
+                foundRouteBlocks.removeAll { pos ->
+                    routeDirections.any {
+                        val state = world.getBlockState(pos.relative(it))
+                        !state.isAir && state.block !in glassBlocks
+                    }
+                }
             }
         }
 

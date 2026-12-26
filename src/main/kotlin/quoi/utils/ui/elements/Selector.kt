@@ -28,6 +28,7 @@ inline fun <T> ElementScope<*>.selector(
     closeOnSelect: Boolean = true,
     crossinline onSelect: (T) -> Unit,
 ) = popup(copies(), smooth = false) {
+    closesOnEscape()
     onClick {
         closePopup()
     }
@@ -36,8 +37,8 @@ inline fun <T> ElementScope<*>.selector(
         constrain(
             pos.x,
             pos.y,
-            w = Bounding + thickness - 0.5.px,
-            h = Bounding + thickness - 0.5.px
+            w = Bounding + thickness,
+            h = Bounding + thickness
         ),
         colour = colour,
         5.radius()

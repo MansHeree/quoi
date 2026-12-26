@@ -3,24 +3,19 @@ package quoi.api.skyblock
 import net.minecraft.network.protocol.game.ClientboundSetHealthPacket
 import net.minecraft.world.entity.ai.attributes.Attributes
 import quoi.annotations.Init
-import quoi.api.events.ChatEvent
-import quoi.api.events.PacketEvent
-import quoi.api.events.SkyblockPlayerEvent
-import quoi.api.events.TickEvent
-import quoi.api.events.WorldEvent
+import quoi.api.events.*
 import quoi.api.events.core.EventListener
 import quoi.api.events.core.Priority
 import quoi.api.events.core.on
 import quoi.api.skyblock.dungeon.Dungeon
-import quoi.api.skyblock.dungeon.Dungeon.getMageCooldownMultiplier
 import quoi.api.skyblock.dungeon.odonscanning.ScanUtils
 import quoi.api.skyblock.location.Island
 import quoi.api.skyblock.location.Location
-import quoi.utils.Scheduler.scheduleLoop
 import quoi.utils.Shortcuts
 import quoi.utils.StringUtils.capitaliseFirst
 import quoi.utils.StringUtils.toFixed
 import quoi.utils.skyblock.item.ItemUtils.lore
+import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.player.PetUtils
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -96,8 +91,12 @@ object SkyblockPlayer : EventListener, Shortcuts {
     var maxSecrets: Int = -1
         private set
 
-    var currentMask: Mask = Mask.NONE
-        private set
+    val currentMask: Mask
+        get() = when (player.inventory.getItem(39).skyblockId) {
+            "BONZO_MASK", "STARRED_BONZO_MASK" -> Mask.BONZO
+            "SPIRIT_MASK", "STARRED_SPIRIT_MASK" -> Mask.SPIRIT
+            else -> Mask.NONE
+        }
 
     inline val canUseCommands get() = commandsTick <= 0
 
@@ -199,16 +198,6 @@ object SkyblockPlayer : EventListener, Shortcuts {
             InvincibilityType.entries.forEach { it.reset() }
             commandsTick = 80
         }
-
-        // TODO: make this less shit
-        scheduleLoop {
-            val name = player.inventory.getItem(39).displayName.string
-            currentMask = when {
-                name.contains("Bonzo") -> Mask.BONZO
-                name.contains("Spirit") -> Mask.SPIRIT
-                else -> Mask.NONE
-            }
-        }
     }
 
     /**
@@ -222,8 +211,6 @@ object SkyblockPlayer : EventListener, Shortcuts {
         PHOENIX(Regex("^Your Phoenix Pet saved you from certain death!$"), 1200);
 
         companion object {
-            private val BONZO_COOLDOWN_REGEX = Regex("^Cooldown: ([\\d.]+)s$")
-
             fun fromMessage(message: String): InvincibilityType? = entries.firstOrNull { it.regex.matches(message) }
         }
 
@@ -232,25 +219,21 @@ object SkyblockPlayer : EventListener, Shortcuts {
         var currentCooldown = 0
             private set
 
-        fun proc(customCooldown: Int = defaultCooldown()) {
-            val multiplier = getMageCooldownMultiplier()
-            currentCooldown = when (this) {
-                BONZO, SPIRIT -> (customCooldown * multiplier).toInt()
-                PHOENIX -> customCooldown
-            }
+        fun proc() {
+            currentCooldown = getCooldown()
             SkyblockPlayerEvent.Invincibility.Proc(this).post()
         }
 
-        private fun defaultCooldown(): Int {
-            if (this != BONZO) return cooldownTime
-
-            return player.inventory.getItem(39).lore
-                ?.firstNotNullOfOrNull { line ->
-                    BONZO_COOLDOWN_REGEX.matchEntire(line.trim())
-                        ?.groupValues?.get(1)?.toDoubleOrNull()
-                }
+        private fun getCooldown(): Int = when (this) {
+            BONZO -> player.inventory.getItem(39).lore
+                ?.firstOrNull { it.startsWith("Cooldown: ") }
+                ?.substringAfter("Cooldown: ")
+                ?.substringBefore('s')
+                ?.toDoubleOrNull()
                 ?.let { (it * 20).roundToInt() }
                 ?: cooldownTime
+
+            SPIRIT, PHOENIX -> cooldownTime
         }
 
         fun tick() {

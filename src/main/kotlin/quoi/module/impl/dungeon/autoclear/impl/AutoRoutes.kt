@@ -41,6 +41,7 @@ import quoi.utils.skyblock.player.SwapManager
 
 object AutoRoutes : Module(
     "Auto Routes",
+    desc = "Runs saved routes through dungeon rooms. Edit them with /route.",
     area = Island.Dungeon(inClear = true),
     tag = Tag.BETA
 ) {
@@ -186,8 +187,8 @@ object AutoRoutes : Module(
             if (breakerRing != null) lines.add("&6DB Editor")
             if (currentChain != null) lines.add("&bChain: $currentChain")
             lines.forEachIndexed { i, string ->
-                val x = (scaledWidth - string.noControlCodes.width()) / 2f
-                val y = scaledHeight / 2f + 10 + i * 10
+                val x = (ctx.guiWidth() - string.noControlCodes.width()) / 2f
+                val y = ctx.guiHeight() / 2f + 10 + i * 10
                 ctx.drawText(string, x, y)
             }
         }

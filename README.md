@@ -1,7 +1,7 @@
 # quoi!
 
 [![discord badge](https://img.shields.io/discord/1371490329508839455?label=discord&color=9089DA&logo=discord&style=for-the-badge)](https://discord.gg/QCWgrQ57pN)
-![minecraft-version](https://img.shields.io/badge/Minecraft-26.2%20%7C%2026.3%20%7C%2026.4-6BAA57?style=for-the-badge&logoColor=white)
+![minecraft-version](https://img.shields.io/badge/Minecraft-26.2%20%7C%2026.3%20%7C%2026.4.x-6BAA57?style=for-the-badge&logoColor=white)
 [![GitHub downloads](https://img.shields.io/github/downloads/Mansheree/quoi/total?label=downloads&color=6BAA57&logo=github&logoColor=white&style=for-the-badge)](https://github.com/Mansheree/quoi/releases)
 ![online now](https://img.shields.io/endpoint?url=https%3A%2F%2Fmod-users.mansheree.workers.dev%2Fbadge%2Fquoi%2Fonline&style=for-the-badge)
 ![total users](https://img.shields.io/endpoint?url=https%3A%2F%2Fmod-users.mansheree.workers.dev%2Fbadge%2Fquoi%2Ftotal&style=for-the-badge)
@@ -23,14 +23,12 @@ Download the JAR for your Minecraft version from the latest successful [Custom b
 - `/quoi wardrobe <1-9>` - Equips a wardrobe slot.
 - `/quoi equip <item>` - Equips items from your inventory.
 - `/quoi leap <name|class>` - Leaps to a dungeon teammate.
-- `/quoi order [p1] [p2] [p3] [p4]` - Shows or sets the Leap Menu order.
 - `/quoi ct` - Opens the Custom Triggers editor.
 - `/quoi autocroesus <go|forcego|api|reset|copylog|loot|alwaysbuy|worthless> ...` - Controls Auto Croesus.
 - `/quoi autosell <add|remove|clear|list> [item]` - Manages the Auto Sell list.
 - `/quoi autoclicker <add|remove|clear> <left|right>` - Manages Auto Clicker whitelists.
 - `/quoi blocking <whitelist|blacklist> <add|remove|toggle|list|clear> ...` - Manages Visual Blocking item lists.
 - `/quoi hotbar <save|load|list|delete|setmsg|setfloor|setclass> ...` - Manages Auto Hotbar presets.
-- `/quoi petkeybinds <add|get|list|remove|clear|addfromuuidname|removefromuuidname> ...` - Manages pet keybind entries.
 - `/quoi antiafk <delay>` - Runs the anti-AFK helper.
 - `/quoi findlobby <area> <day|server|player> <value>` - Searches for matching lobbies.
 - `/route <em|add|rm|restore|clear|edit|editdb|chain|convert|reload> ...` - Edits and runs Auto Routes.
@@ -69,8 +67,6 @@ Download the JAR for your Minecraft version from the latest successful [Custom b
   - Shows the F3/M3 Fire Freeze timer and can automate its use.
 - **Interactive Map** (Beta)
   - Teleports to rooms and locked doors selected on the map.
-- **Leap Menu**
-  - Adds sorting, custom order, keybinds, and class-only display to the Spirit Leap menu.
 - **Puzzle Solvers**
   - Shows dungeon puzzle solutions, with optional automation.
   - **Ice Fill** - Draws the path and can walk it automatically.
@@ -151,8 +147,6 @@ Download the JAR for your Minecraft version from the latest successful [Custom b
   - Saves and restores hotbar presets, with chat triggers and dungeon floor or class requirements.
 - **Auto Join SkyBlock**
   - Joins SkyBlock after connecting to Hypixel.
-- **Auto Kick**
-  - Kicks party members by dungeon class or detected Skyblocker messages.
 - **Auto Loadout**
   - Equips one of 12 loadout slots through keybinds or `/quoi loadout`.
 - **Auto Sell**
@@ -169,7 +163,6 @@ Download the JAR for your Minecraft version from the latest successful [Custom b
   - **Copy chat** - Copies clicked messages, optionally including formatting codes.
   - **Infinite chat limit** - Removes the vanilla 100-message limit.
   - **Keep history** - Preserves chat across disconnects.
-  - **Disable auto scroll** - Keeps your scroll position when messages arrive.
   - **Auto dialogue** - Continues NPC dialogues automatically.
   - **Chat replacements** - Cleans up dungeon and Party Finder messages and hides unwanted messages.
 - **Escrow Fix**
@@ -178,8 +171,6 @@ Download the JAR for your Minecraft version from the latest successful [Custom b
   - Adds inventory search and a HUD.
   - **Search bar** - Finds items by name or lore and evaluates arithmetic.
   - **Inventory HUD** - Shows inventory slots, with an optional player model.
-- **Pet Keybinds**
-  - Adds Pets menu keybinds and saved pet commands.
 - **Player Display**
   - Adds SkyBlock stat HUDs and can hide vanilla status bars.
   - **Health** - Shows health, a health bar, and effective health.
@@ -190,8 +181,6 @@ Download the JAR for your Minecraft version from the latest successful [Custom b
   - Shows configurable titles or subtitles for AutoPet rules, invincibility procs, and Shadow Assassin alerts.
 - **Tweaks**
   - Fixes camera bounce when sneaking, mutes sounds, and fixes SkyBlock cooldowns, interactions, fog, and cursor resets.
-- **Wardrobe Keybinds**
-  - Adds Wardrobe slot, page, and unequip keybinds.
 
 </details>
 
@@ -252,7 +241,7 @@ Download the JAR for your Minecraft version from the latest successful [Custom b
 <summary><b>Render</b></summary>
 
 - **Click GUI**
-  - Configures modules, themes, keybinds, and HUDs.
+  - Configures modules, themes, keybinds, HUDs, and the size of menus and HUDs.
 - **Custom Main Menu**
   - Replaces the vanilla menu with custom backgrounds, colours, and server shortcuts.
 - **Etherwarp Overlay**
@@ -260,7 +249,7 @@ Download the JAR for your Minecraft version from the latest successful [Custom b
 - **Hide Players**
   - Hides players by distance or context, with optional click-through.
 - **Info HUD**
-  - Shows FPS, TPS, ping, Minecraft day, and a clock.
+  - Shows FPS, TPS, ping, and Minecraft day.
 - **Item Animations**
   - Customises held item position, scale, rotation, swings, and other animations.
 - **Name Tags**

@@ -16,6 +16,7 @@ import quoi.module.impl.dungeon.autoclear.impl.AutoRoutes
 import quoi.module.impl.render.clickgui.ClickGui
 import quoi.module.settings.Saving
 import quoi.utils.ui.hud.HudManager
+import quoi.utils.ui.hud.LegacyPlacement
 import quoi.utils.ui.screens.UIScreen
 import java.io.File
 import java.nio.file.Files
@@ -54,8 +55,10 @@ object Config : EventListener {
         try {
             if (!::defaults.isInitialized) defaults = decode(snapshot())
             val file = configProfiles.active.moduleFile
-            val modules = readSavedModules(file) ?: readSavedModules(backupOf(file))?.also {
-                logger.warn("${file.name} was empty or broken; restored settings from ${backupOf(file).name}")
+            val saved = readSavedModules(file)
+            val source = if (saved != null) file else backupOf(file)
+            val modules = saved ?: readSavedModules(source)?.also {
+                logger.warn("${file.name} was empty or broken; restored settings from ${source.name}")
             }
             if (modules == null && file.isFile && file.length() > 0L) {
                 // both unreadable: keep a copy of the broken one, then start from defaults
@@ -63,6 +66,7 @@ object Config : EventListener {
                 runCatching { Files.copy(file.toPath(), broken.toPath()) }
                 logger.error("${file.name} and its backup are unreadable; kept a copy as ${broken.name}")
             }
+            modules?.let { backupOldLayout(source, it) }
             applyModules(modules.orEmpty())
             loaded = true
         } catch (e: Exception) {
@@ -118,6 +122,7 @@ object Config : EventListener {
         if (target == configProfiles.active) return target.name
 
         val next = readModules(target.moduleFile)
+        backupOldLayout(target.moduleFile, next)
         if (mc.gui.screen() is UIScreen) mc.gui.setScreen(null)
         val changes = configProfiles.prepareReloads(target)
         val previous = snapshot()
@@ -150,6 +155,18 @@ object Config : EventListener {
         ClickGui.resetLayout()
         HudManager.reloadLayout()
         return target.name
+    }
+
+    /**
+     * Older versions can't read the new HUD positions
+     */
+    private fun backupOldLayout(file: File, values: Map<String, ModuleValues>) {
+        val outdated = values.values.any { module ->
+            module.settings.values.any { it is JsonObject && LegacyPlacement.isLegacy(it) }
+        }
+        val backup = File(file.parentFile, "${file.nameWithoutExtension}.before-hud-update.json")
+        if (!outdated || backup.exists()) return
+        runCatching { file.copyTo(backup) }.onFailure { logger.warn("Could not back up ${file.name}", it) }
     }
 
     private fun refreshRoutes() {

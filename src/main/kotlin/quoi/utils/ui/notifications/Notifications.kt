@@ -7,16 +7,16 @@ import quoi.api.abobaui.dsl.ms
 import quoi.api.animations.Animation
 import quoi.api.colour.Colour
 import quoi.api.colour.withAlpha
+import quoi.api.customtriggers.ui.ellipsize
 import quoi.api.events.GuiEvent
 import quoi.api.events.RenderEvent
 import quoi.api.events.core.EventListener
 import quoi.api.events.core.on
 import quoi.utils.ThemeManager.theme
-import quoi.utils.height
+import quoi.utils.ui.layout.Viewport
+import quoi.utils.ui.layout.Viewports
 import quoi.utils.ui.rendering.UIRenderer
 import quoi.utils.ui.rendering.UIRenderer.defaultFont
-import quoi.utils.width
-import kotlin.math.max
 
 /**
  * Toasts in the bottom right corner, drawn over the hud and any open screen.
@@ -50,7 +50,9 @@ object Notifications : EventListener {
     private const val GAP = 10f
     private const val PADDING = 12f
     private const val ACCENT_WIDTH = 4f
+    private const val TEXT_WIDTH = WIDTH - PADDING * 2 - ACCENT_WIDTH
     private const val RADIUS = 8f
+    private const val OUTLINE = 1.5f
     private const val TITLE_SIZE = 17f
     private const val TEXT_SIZE = 14f
     private const val LINE_GAP = 3f
@@ -124,8 +126,10 @@ object Notifications : EventListener {
         toasts.removeAll { it.removed }
         if (toasts.isEmpty()) return
 
+        val viewport = Viewports.menu()
         UIRenderer.frame(ctx) {
-            var bottom = height - MARGIN
+            UIRenderer.scale(viewport.scale, viewport.scale)
+            var bottom = viewport.height - MARGIN
             var visible = 0
 
             for (toast in toasts) {
@@ -144,7 +148,7 @@ object Notifications : EventListener {
                     it.get()
                 } ?: targetY.also { toast.y = Animation(it, it, MOVE, Animation.Style.EaseOutQuint) }
 
-                drawToast(toast, y)
+                drawToast(toast, y, viewport)
 
                 // free the slot while fading out
                 val exitProgress = toast.exit?.get() ?: 0f
@@ -154,9 +158,9 @@ object Notifications : EventListener {
     }
 
     private fun layout(toast: Toast) {
-        val textWidth = WIDTH - PADDING * 2 - ACCENT_WIDTH
         val lines = if (toast.message.isBlank()) emptyList()
-        else toast.message.split('\n').flatMap { UIRenderer.wrapText(it, textWidth, TEXT_SIZE, defaultFont) }
+        else toast.message.split('\n').flatMap { UIRenderer.wrapText(it, TEXT_WIDTH, TEXT_SIZE, defaultFont) }
+            .map { ellipsize(it, TEXT_WIDTH, TEXT_SIZE) }
 
         toast.lines = lines
         toast.height = PADDING * 2 + TITLE_SIZE +
@@ -164,14 +168,14 @@ object Notifications : EventListener {
             PROGRESS_HEIGHT
     }
 
-    private fun drawToast(toast: Toast, y: Float) {
+    private fun drawToast(toast: Toast, y: Float, viewport: Viewport) {
         val enter = toast.enter.get()
         val exit = toast.exit?.get() ?: 0f
         val alpha = enter * (1f - exit)
         if (alpha <= 0.01f) return
 
         val slide = (1f - enter) * (WIDTH * 0.6f) + exit * (WIDTH * 0.3f)
-        val x = width - MARGIN - WIDTH + slide
+        val x = viewport.width - MARGIN - WIDTH + slide
         val h = toast.height
         val accent = toast.type.accent
 
@@ -188,13 +192,17 @@ object Notifications : EventListener {
             radius = RADIUS,
             colour = Colour.BLACK.withAlpha(0.3f).rgb
         )
-        UIRenderer.rect(x, y, WIDTH, h, theme.surfaceContainer.withAlpha(0.94f).rgb, RADIUS)
-        UIRenderer.hollowRect(x, y, WIDTH, h, 1.5f, theme.outlineVariant.rgb, RADIUS)
-        UIRenderer.rect(x, y, ACCENT_WIDTH, h, accent.rgb, RADIUS, RADIUS, 0f, 0f)
+        drawBox(x, y, h, theme.surfaceContainer.withAlpha(0.94f).rgb, theme.outlineVariant.rgb)
+
+        // cut out of the whole box to get the same corners
+        UIRenderer.pushScissor(x - OUTLINE, y - OUTLINE, ACCENT_WIDTH + OUTLINE, h + OUTLINE * 2)
+        drawBox(x, y, h, accent.rgb, accent.rgb)
+        UIRenderer.popScissor()
 
         val textX = x + ACCENT_WIDTH + PADDING
         var textY = y + PADDING
-        UIRenderer.formattedText(toast.title, textX, textY, TITLE_SIZE, theme.onSurface.rgb, defaultFont)
+        val title = ellipsize(toast.title, TEXT_WIDTH, TITLE_SIZE)
+        UIRenderer.formattedText(title, textX, textY, TITLE_SIZE, theme.onSurface.rgb, defaultFont)
         textY += TITLE_SIZE + LINE_GAP * 2
 
         toast.lines?.forEach {
@@ -204,23 +212,20 @@ object Notifications : EventListener {
 
         // remaining time
         val remaining = if (toast.exiting) 0f else 1f - (toast.elapsed.toFloat() / toast.duration).coerceIn(0f, 1f)
-        val trackX = x + ACCENT_WIDTH
-        val trackW = WIDTH - ACCENT_WIDTH
-        val barY = y + h - PROGRESS_HEIGHT
-        UIRenderer.pushScissor(trackX, barY, trackW, PROGRESS_HEIGHT)
-        UIRenderer.rect(
-            trackX,
-            barY,
-            max(0f, trackW * remaining),
-            PROGRESS_HEIGHT,
-            accent.withAlpha(0.8f).rgb,
-            0f,
-            0f,
-            0f,
-            0f
+        UIRenderer.pushScissor(
+            x + ACCENT_WIDTH,
+            y + h - PROGRESS_HEIGHT / 2f,
+            (WIDTH - ACCENT_WIDTH + OUTLINE) * remaining,
+            PROGRESS_HEIGHT / 2f + OUTLINE
         )
+        drawBox(x, y, h, accent.rgb, accent.rgb)
         UIRenderer.popScissor()
 
         UIRenderer.pop()
+    }
+
+    private fun drawBox(x: Float, y: Float, h: Float, colour: Int, outline: Int) {
+        UIRenderer.rect(x, y, WIDTH, h, colour, RADIUS)
+        UIRenderer.hollowRect(x, y, WIDTH, h, OUTLINE, outline, RADIUS)
     }
 }

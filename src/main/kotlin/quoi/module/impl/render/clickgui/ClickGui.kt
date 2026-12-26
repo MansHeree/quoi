@@ -2,6 +2,7 @@
 package quoi.module.impl.render.clickgui
 
 import com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT
+import net.minecraft.client.gui.screens.Screen
 import net.minecraft.util.Util
 import quoi.annotations.AlwaysActive
 import quoi.annotations.Internal
@@ -12,6 +13,7 @@ import quoi.api.abobaui.constraints.impl.size.Bounding
 import quoi.api.abobaui.constraints.impl.size.Copying
 import quoi.api.abobaui.constraints.impl.size.Fill
 import quoi.api.abobaui.dsl.*
+import quoi.api.abobaui.elements.Element
 import quoi.api.abobaui.elements.ElementScope
 import quoi.api.abobaui.elements.Layout.Companion.divider
 import quoi.api.abobaui.elements.impl.Block.Companion.outline
@@ -42,9 +44,12 @@ import quoi.utils.StringUtils.noControlCodes
 import quoi.utils.ThemeManager.theme
 import quoi.utils.ui.elements.themedInput
 import quoi.utils.ui.hud.HudManager
+import quoi.utils.ui.layout.Viewport
+import quoi.utils.ui.layout.Viewports
 import quoi.utils.ui.onHover
 import quoi.utils.ui.rendering.UIRenderer
 import quoi.utils.ui.rendering.UIRenderer.defaultFont
+import quoi.utils.ui.screens.UIScreen
 import quoi.utils.ui.screens.UIScreen.Companion.open
 import java.net.URI
 
@@ -89,11 +94,28 @@ object ClickGui : Module(
 
     override fun onKeybind() {
         if (mc.gui.screen() != null) return
-        open(clickGui)
+        openClickGui()
     }
 
     private const val MODULE_SIZE = 30.0f
     private const val MODULE_TEXT_SIZE = 18.0f
+    private const val COLUMN_WIDTH = 260f
+    private const val COLUMN_GAP = 5f
+    private const val MARGIN = 10f
+    private const val HEADER_HEIGHT = MODULE_SIZE + 5f
+
+    fun openClickGui(parent: Screen? = null) = mc.schedule {
+        mc.gui.setScreen(UIScreen(clickGui, viewport = ::viewport, parent = parent))
+    }
+
+    internal fun viewport() = Viewports.menu(
+        Viewport.Extent(
+            columnX(Category.entries.last()) + COLUMN_WIDTH,
+            MARGIN + HEADER_HEIGHT
+        )
+    )
+
+    private fun columnX(category: Category) = MARGIN + (COLUMN_WIDTH + COLUMN_GAP) * category.ordinal
 
     var clickGui: AbobaUI.Instance = clickGui()
         private set
@@ -105,22 +127,15 @@ object ClickGui : Module(
         }
 
         for (category in Category.entries) {
-            val data = Data.categoryData[category] ?: error("no good")
-
-            column(at(x = data.x.px, y = data.y.px)) panel@{
+            column(at(columnX(category).px, MARGIN.px)) {
                 dropShadow(
                     colour = Colour.BLACK.withAlpha(0.25f),
                     blur = 10f,
                     spread = 5f,
                     radius = 6.radius()
                 )
-                onRemove {
-                    data.x = element.x
-                    data.y = element.y
-                }
-                val height = Animatable(from = Bounding, to = 0.px, swapIf = !data.extended)
                 block(
-                    size(260.px, (MODULE_SIZE + 5).px),
+                    size(COLUMN_WIDTH.px, HEADER_HEIGHT.px),
                     colour = theme.surface,
                     radius(tl = 6, tr = 6)
                 ) {
@@ -129,19 +144,10 @@ object ClickGui : Module(
                         size = 70.percent,
                         colour = theme.onSurface
                     )
-
-                    onClick(MOUSE_BUTTON_RIGHT) {
-                        height.animate(0.25.seconds, style = Animation.Style.EaseInOutQuint)
-                        redraw()
-                        data.extended = !data.extended
-                        true
-                    }
-
-                    draggable(moves = this@panel.element)
                 }
 
                 val scrollable = scrollable(size(Copying, Bounding)) {
-                    column(size(Copying, height)) {
+                    column(size(Copying, Bounding)) {
                         block(
                             copies(),
                             colour = colour { theme.surface.withAlpha(0.7f).rgb }
@@ -153,7 +159,7 @@ object ClickGui : Module(
                 }
 
                 block(
-                    size(260.px, 10.px),
+                    size(COLUMN_WIDTH.px, 10.px),
                     colour = theme.surface,
                     radius(bl = 6, br = 6)
                 )
@@ -167,7 +173,7 @@ object ClickGui : Module(
         column(
             constrain(
                 x = Centre,
-                y = 90.percent,
+                y = 18.px.alignOpposite,
                 w = 375.px,
                 h = Bounding
             ),
@@ -218,7 +224,10 @@ object ClickGui : Module(
                                 query.isEmpty() ||
                                 normaliseSearchText(m.name).contains(query) ||
                                 normaliseSearchText(m.desc).contains(query) ||
-                                m.settings.any { normaliseSearchText(it.name).contains(query) }
+                                m.settings.any {
+                                    // every module has a key bind
+                                    it.value !== m.keybinding && normaliseSearchText(it.name).contains(query)
+                                }
                         }
                     }
                 }
@@ -301,6 +310,8 @@ object ClickGui : Module(
 
     private fun normaliseSearchText(string: String?) = string.noControlCodes.lowercase().trim()
 
+    private var lastTooltip: Pair<Element, Popup>? = null
+
     fun ElementScope<*>.description(desc: String) {
         if (desc.isEmpty()) return
 
@@ -308,6 +319,11 @@ object ClickGui : Module(
 
         onHover(duration = 0.5.seconds) {
             if (popup != null) return@onHover
+            // only show the innermost tooltip
+            lastTooltip?.let { (owner, shown) ->
+                if (owner.hovered && element in generateSequence(owner.parent) { it.parent }) return@onHover
+                shown.closePopup()
+            }
 
             val x =
                 if (element.x >= ui.main.width / 2)
@@ -336,7 +352,7 @@ object ClickGui : Module(
                         }
                     }
                 }
-            }
+            }.also { lastTooltip = element to it }
         }
 
         onMouseExit {
@@ -354,9 +370,10 @@ object ClickGui : Module(
         )
 
     fun reopen() {
+        val parent = (mc.gui.screen() as? UIScreen)?.parent
         mc.gui.setScreen(null)
         resetLayout()
-        open(clickGui)
+        openClickGui(parent)
     }
 
     internal fun resetLayout() {

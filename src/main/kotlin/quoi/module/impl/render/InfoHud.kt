@@ -8,7 +8,7 @@ import quoi.api.ServerInfo.medianPing
 import quoi.api.abobaui.constraints.Constraint
 import quoi.api.abobaui.constraints.impl.measurements.Undefined
 import quoi.api.abobaui.dsl.size
-import quoi.api.abobaui.dsl.withScale
+import quoi.api.abobaui.dsl.withOrigin
 import quoi.api.abobaui.elements.Element
 import quoi.api.colour.Colour
 import quoi.api.commands.QuoiCommand
@@ -20,13 +20,8 @@ import quoi.utils.StringUtils.percentColour
 import quoi.utils.StringUtils.toFixed
 import quoi.utils.WorldUtils.day
 import quoi.utils.render.DrawContextUtils.drawText
-import quoi.utils.ui.data.Anchor
-import quoi.utils.ui.elements.clock
 import quoi.utils.ui.hud.impl.TextHud
 import quoi.utils.ui.rendering.UIRenderer
-import quoi.utils.ui.textPair
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 
 object InfoHud : Module(
     name = "Info HUD",
@@ -42,7 +37,7 @@ object InfoHud : Module(
     private val tpsType by selector("TPS type", TpsType.Average).visibleIf { showTps }
     private val pingType by selector("Ping type", PingType.Average).visibleIf { showPing }
 
-    private val hud: TextHud = textHud("Info HUD") hudScope@{
+    private val hud: TextHud = textHud("Info HUD", toggleable = false) hudScope@{
         visibleIf { preview || enabledMetrics().isNotEmpty() }
 
         object : Element(size(InfoSize(true), InfoSize(false))), InfoElement {
@@ -68,7 +63,7 @@ object InfoHud : Module(
             }
 
             override fun drawCtx() {
-                withScale {
+                withOrigin {
                     drawMetrics { text, x, y, colour ->
                         ctx.drawText(text, x, y, colour.rgb, lineHeight / mc.font.lineHeight, shadow)
                     }
@@ -95,6 +90,9 @@ object InfoHud : Module(
             }
 
             private fun drawMetrics(drawText: (String, Float, Float, Colour) -> Unit) {
+                // keep right and centre anchors aligned when values change their width
+                if (width != measuredSize(true)) redraw()
+
                 val metrics = displayMetrics()
                 var x = 1f
                 var y = 0f
@@ -143,32 +141,6 @@ object InfoHud : Module(
         ::tpsType,
         ::pingType
     ).setting()
-
-    private val t12 = DateTimeFormatter.ofPattern("hh:mm a")
-    private val t24 = DateTimeFormatter.ofPattern("HH:mm")
-    private val clockType by segmented("Type", "Text", listOf("Text", "Clock²"))
-    private val clockFormat by switch("Twelve hours")
-    private val clockColour by colourPicker("Colour", Colour.WHITE).visibleIf { clockType.selected == "Text" }
-    private val clockShadow by switch("Shadow", true).visibleIf { clockType.selected == "Text" }
-    private val clockFont by segmented("Font", TextHud.HudFont.Minecraft).visibleIf { clockType.selected == "Text" }
-    private val clockAnchor by selector("Anchor", Anchor.TopLeft).visibleIf { clockType.selected == "Text" }
-    private val clockSpeed by slider("Speed", 0.4, 0.1, 1.0, 0.1, unit = "s").visibleIf { clockType.selected != "Text" }
-
-    @Suppress("unused")
-    private val timeHud by hud("Time display") {
-        if (clockType.selected == "Text") {
-            textPair(
-                string = "Time:",
-                supplier = { LocalTime.now().format(if (clockFormat) t12 else t24) },
-                labelColour = clockColour,
-                shadow = clockShadow,
-                font = clockFont.selected.get()
-            )
-        } else {
-            clock(clockFormat, clockSpeed)
-        }
-    }.withSettings(::clockType, ::clockFormat, ::clockColour, ::clockShadow, ::clockFont, ::clockAnchor, ::clockSpeed)
-        .setting()
 
     init {
         QuoiCommand.command.sub("tps") {

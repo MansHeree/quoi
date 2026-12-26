@@ -5,9 +5,10 @@ import net.minecraft.resources.Identifier
 import quoi.QuoiMod.MOD_ID
 import quoi.api.abobaui.dsl.px
 import quoi.api.abobaui.dsl.size
+import quoi.api.abobaui.dsl.withOrigin
+import quoi.api.abobaui.elements.Element
 import quoi.api.colour.Colour
 import quoi.api.colour.withAlpha
-import quoi.api.events.RenderEvent
 import quoi.api.events.TickEvent
 import quoi.api.events.WorldEvent
 import quoi.api.events.core.on
@@ -36,7 +37,8 @@ import quoi.module.impl.mining.CrystalHollowsScanner.enabled as chScanner
 
 object CrystalHollowsMap : Module(
     "Crystal Hollows Map",
-    area = Island.CrystalHollows
+    area = Island.CrystalHollows,
+    desc = "Displays a map of the Crystal Hollows with your position."
 ) {
     private val iconScale by slider("Icon scale", 2.0f, 0.1f, 5.0f, 0.1f)
     private val drawPlayers by switch("Draw players")
@@ -59,7 +61,7 @@ object CrystalHollowsMap : Module(
         if (preview) image(
             "crystalhollowsmap.png".image(),
             size(MAP_SIZE.px, MAP_SIZE.px)
-        )
+        ) else MapElement().add()
     }.withSettings(
         ::iconScale, ::drawPlayers, ::drawOutOfRange, ::drawNames, ::textScale,
         ::other, ::drawChunks, ::chunksCol, ::drawRouteBlocks, ::drawStructures
@@ -96,8 +98,6 @@ object CrystalHollowsMap : Module(
         }
 
         on<TickEvent.End> {
-            if (!drawPlayers) return@on
-
             mapPlayers.keys.retainAll(WorldUtils.players.map { it.profile.name }.toSet())
 
             playerEntities.forEach {
@@ -110,12 +110,14 @@ object CrystalHollowsMap : Module(
                 it.value.uuid != player.uuid && now - it.value.lastSeen > 60_000
             }
         }
+    }
 
-        on<RenderEvent.Overlay> {
-            hollowsMap.withTransform(ctx) {
-                ctx.renderMap()
-            }
+    private class MapElement : Element(size(MAP_SIZE.px, MAP_SIZE.px)) {
+        init {
+            usingCtx = true
         }
+
+        override fun drawCtx() = withOrigin { ctx.renderMap() }
     }
 
     private fun GuiGraphicsExtractor.renderMap() {
@@ -149,7 +151,7 @@ object CrystalHollowsMap : Module(
             }
         }
         if (drawStructures) drawStructures()
-        if (drawPlayers) drawPlayers()
+        drawPlayers()
     }
 
     private fun GuiGraphicsExtractor.drawStructures() {
@@ -172,7 +174,8 @@ object CrystalHollowsMap : Module(
 
     private fun GuiGraphicsExtractor.drawPlayers() {
         val l = playerEntities.map { it.uuid }
-        mapPlayers.values.sortedBy { it.name == player.name.string }.forEach { p ->
+        val shown = mapPlayers.values.filter { drawPlayers || it.uuid == player.uuid }
+        shown.sortedBy { it.name == player.name.string }.forEach { p ->
             val inRange = l.contains(p.uuid)
             if (p.uuid != player.uuid && (drawOutOfRange || inRange)) drawName(p.name, p.x, p.z)
 

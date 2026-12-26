@@ -27,6 +27,7 @@ import quoi.utils.DualTime
 import quoi.utils.Shortcuts
 import quoi.utils.StringUtils.noControlCodes
 import quoi.utils.StringUtils.toFixed
+import quoi.utils.skyblock.item.ItemUtils.cleanName
 import quoi.utils.skyblock.item.ItemUtils.skyblockId
 import quoi.utils.skyblock.player.container.CONTAINER_MENU
 import quoi.utils.skyblock.player.container.ContainerUtils
@@ -312,9 +313,9 @@ object LeapManager : EventListener {
         ownTriggerAt: Long = 0L,
     ) {
         check(mc.isSameThread) { "Leap requests must be submitted on the client thread" }
-        if (name == "" || !inDungeons) return
+        if (name == "") return
 
-        val teammate = dungeonTeammatesNoSelf.firstOrNull { !it.isDead && it.name == name }
+        val teammate = dungeonTeammatesNoSelf.firstOrNull { !it.isDead && it.name.equals(name, true) }
         startLeap(teammate, formatName(name), settings, swapBack, auto, ownTriggerAt)
     }
 
@@ -330,7 +331,7 @@ object LeapManager : EventListener {
         ownTriggerAt: Long = 0L,
     ) {
         check(mc.isSameThread) { "Leap requests must be submitted on the client thread" }
-        if (clazz == DungeonClass.Unknown || !inDungeons) return
+        if (clazz == DungeonClass.Unknown) return
 
         val teammate = dungeonTeammatesNoSelf.firstOrNull { !it.isDead && it.clazz == clazz }
         startLeap(teammate, "&${clazz.colourCode}${clazz.name}", settings, swapBack, auto, ownTriggerAt)
@@ -344,6 +345,7 @@ object LeapManager : EventListener {
         auto: Boolean,
         ownTriggerAt: Long,
     ) {
+        if (!inDungeons) return modMessage("&cFailed to leap! You're not in a dungeon!")
         teammate ?: return modMessage("&cFailed to leap! $formattedTarget &cnot found")
         if (activeLeap?.target?.name == teammate.name || pendingLeap?.target?.name == teammate.name) return
 
@@ -498,7 +500,7 @@ object LeapManager : EventListener {
                 action { leap.timing.loaded = leap.timing.now() }
             }
             pickup(
-                item { it.displayName.string.contains(leap.target.name) }.menu,
+                item { it.cleanName.substringAfterLast(' ') == leap.target.name }.menu,
                 failureMessage = "target not found in leap menu",
             )
 
