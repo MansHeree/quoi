@@ -32,8 +32,6 @@ import quoi.utils.ChatUtils
 import quoi.utils.ChatUtils.modMessage
 import quoi.utils.render.*
 import quoi.utils.render.DrawContextUtils.drawText
-import quoi.utils.scaledHeight
-import quoi.utils.scaledWidth
 import quoi.utils.StringUtils.noControlCodes
 import quoi.utils.StringUtils.width
 import quoi.utils.skyblock.player.RotationUtils.pitch
@@ -249,8 +247,8 @@ object AutoP3 : Module(
         on<RenderEvent.Overlay> {
             if (!editMode) return@on
             val text = "Edit mode"
-            val x = (scaledWidth - text.noControlCodes.width()) / 2f
-            val y = scaledHeight / 2f + 10
+            val x = (ctx.guiWidth() - text.noControlCodes.width()) / 2f
+            val y = ctx.guiHeight() / 2f + 10
             ctx.drawText(text, x, y)
         }
 
