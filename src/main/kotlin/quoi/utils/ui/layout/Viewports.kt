@@ -29,6 +29,11 @@ object Viewports {
     fun guiFactor(viewport: Viewport): Float = viewport.scale / mc.window.guiScale.coerceAtLeast(1)
 
     /**
+     * Window pixels per GUI pixel of a vanilla screen
+     */
+    fun guiScale(): Float = mc.window.guiScale.toFloat()
+
+    /**
      * Window pixels per screen coordinate, above 1 on HiDPI displays
      */
     fun pixelRatio(): Float {

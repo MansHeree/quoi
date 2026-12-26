@@ -2,6 +2,7 @@ package quoi.module.impl.dungeon.recorder
 
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import quoi.QuoiMod.mc
+import quoi.utils.ui.layout.Viewports
 import quoi.utils.ui.rendering.UIRenderer
 import java.util.Locale
 
@@ -41,7 +42,7 @@ internal object RouteTimeline {
         val barY = y + HEIGHT - 11f
         val next = events.firstOrNull { it.tick > tick && it.label.isNotEmpty() }
         val font = UIRenderer.defaultFont
-        val scale = mc.window.guiScale.toFloat()
+        val scale = Viewports.guiScale()
 
         // UIRenderer draws in window pixels; everything below is in GUI pixels, scaled once.
         UIRenderer.frame(ctx) {

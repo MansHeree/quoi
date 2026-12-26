@@ -19,6 +19,7 @@ import quoi.utils.render.drawLine
 import quoi.utils.render.drawText
 import quoi.utils.render.drawWireFrameBox
 import quoi.utils.ui.data.Radii
+import quoi.utils.ui.layout.Viewports
 import quoi.utils.ui.rendering.UIRenderer
 import java.util.Locale
 import kotlin.math.abs
@@ -253,7 +254,7 @@ internal class RecordingEditorScreen(
         val top = cardTop.toFloat()
         val w = width.toFloat()
         val font = UIRenderer.defaultFont
-        val scale = minecraft.window.guiScale.toFloat()
+        val scale = Viewports.guiScale()
         val rowsShown = visibleRows
         val rows = actions.drop(listScroll).take(rowsShown)
         val hoverRow = if (mouseX in listX..(listX + LIST_W) && mouseY in listRowsTop until listRowsTop + rowsShown * ROW) (mouseY - listRowsTop) / ROW else -1
