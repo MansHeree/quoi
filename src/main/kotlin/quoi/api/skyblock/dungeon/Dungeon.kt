@@ -182,7 +182,7 @@ object Dungeon : EventListener, Shortcuts {
             chatDeaths = 0
             batKillers.clear()
             dungeonTeammates.clear()
-            Puzzle.entries.forEach { it.status = null }
+            Puzzle.entries.forEach { it.reset() }
             puzzles.clear()
             floor = if (ClickGui.forceDungeons) ClickGui.dungeonFloor.selected
             else if (Location.onP3Sim || Location.inLocalP3Sim) Floor.F7
@@ -286,9 +286,8 @@ object Dungeon : EventListener, Shortcuts {
                             "The BLOOD DOOR has been opened!" -> dungeonStats.bloodOpen = true
                         }
 
-                        when (partyMessageRegex.matchEntire(message)?.groups?.get("message")?.value?.lowercase()) {
-                            "blaze done!", "blaze done", "blaze puzzle solved!" ->
-                                puzzles.find { it == Puzzle.BLAZE }.let { it?.status = PuzzleStatus.Completed }
+                        if (inDungeons) PuzzleMessages.read(message)?.let {
+                            it.puzzle.announce(it.status, it.player, it.official)
                         }
                     }
 
@@ -434,16 +433,17 @@ object Dungeon : EventListener, Shortcuts {
 
     private fun getDungeonPuzzles(tabList: List<String>) {
         for (entry in tabList) {
-            val (name, status) = puzzleRegex.find(entry)?.destructured ?: continue
+            val (name, status, failedBy) = puzzleRegex.find(entry)?.destructured ?: continue
             val puzzle = Puzzle.entries.find { it.displayName == name }?.takeIf { it != Puzzle.UNKNOWN } ?: continue
             if (puzzle !in puzzles) puzzles.add(puzzle)
 
-            puzzle.status = when (status) {
+            val state = when (status) {
                 "✖" -> PuzzleStatus.Failed
                 "✔" -> PuzzleStatus.Completed
                 "✦" -> PuzzleStatus.Incomplete
                 else -> continue
             }
+            puzzle.onTab(state, failedBy.ifEmpty { null })
         }
     }
 
@@ -568,7 +568,6 @@ object Dungeon : EventListener, Shortcuts {
     private val secretCountRegex = Regex("^ Secrets Found: (\\d+)$")
     private val openedRoomsRegex = Regex("^ Opened Rooms: (\\d+)$")
     private val floorRegex = Regex("The Catacombs \\((\\w+)\\)$")
-    private val partyMessageRegex = Regex("^Party > (?:\\[[^]]+] )*(?<sender>\\w+): (?<message>.+)$")
     private val puzzleCountRegex = Regex("^\\s*Puzzles: \\((\\d+)\\)$")
     private val deathsRegex = Regex("^\\s*Team Deaths: (\\d+)$")
     private val cryptRegex = Regex("^ Crypts: (\\d+)$")

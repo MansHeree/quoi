@@ -281,6 +281,8 @@ A stopwatch you can use anywhere. Timer rings from Action Rings control the same
   - Shows the F3/M3 Fire Freeze timer and can automate its use.
 - **Interactive Map** (Beta)
   - Teleports to rooms and locked doors selected on the map.
+- **Puzzle HUD**
+  - Lists the run's puzzles, whether they're done or failed, and who did them, from the tab list, the game's chat lines, and teammates' completion messages.
 - **Puzzle Solvers**
   - Shows dungeon puzzle solutions, with optional automation.
   - **Ice Fill** - Draws the path and can walk it automatically.

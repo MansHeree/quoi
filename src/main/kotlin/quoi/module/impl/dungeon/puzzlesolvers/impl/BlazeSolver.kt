@@ -257,7 +257,7 @@ object BlazeSolver : SettingGroup(PuzzleSolvers, "Blaze"), Repositionable { // t
         if (previousCount == 0 || blazes.isNotEmpty()) return
         stopRepositioning()
         if (previousCount != 1 || Puzzle.BLAZE.status == PuzzleStatus.Failed) return
-        Dungeon.puzzles.find { it == Puzzle.BLAZE }?.status = PuzzleStatus.Completed
+        Puzzle.BLAZE.announce(PuzzleStatus.Completed, player.name.string, official = false)
         if (announce) ChatUtils.command("pc Blaze done!")
     }
 
