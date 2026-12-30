@@ -22,6 +22,12 @@ object RsaEther {
     const val STAND_EYE_HEIGHT = 1.6200000047683716
     const val EPSILON = 0.001f.toDouble()
 
+    /**
+     * How far the pathfinder may plan a warp for a route. It counts whole blocks along the look's main axis, as Hypixel
+     * does, which can come out 2.6 further; the routes' own checks follow a look for 61 blocks straight.
+     */
+    const val PLAN_RANGE = 61.0 - 2.6
+
     private fun passable(b: Block) = b is ButtonBlock || b is SkullBlock || b is DoublePlantBlock || b is WallSkullBlock ||
         b is LadderBlock || b is SaplingBlock || b is FlowerBlock || b is StemBlock || b is CropBlock || b is RailBlock ||
         b is BubbleColumnBlock || b is SnowLayerBlock || b is TripWireBlock || b is TripWireHookBlock || b is FireBlock ||

@@ -851,7 +851,7 @@ object RsaAutoRoutes : Module("RSA Routes", area = null, desc = "RSA's auto rout
         Thread({
             val config = quoi.api.pathfinding.PathConfig(feedback = false)
             val found = goals.asSequence()
-                .mapNotNull { g -> runCatching { quoi.api.pathfinding.impl.EtherwarpPathfinder.findPath(from, g, config) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { g to it } }
+                .mapNotNull { g -> warpPath(from, g, config)?.let { g to it } }
                 .firstOrNull()
             mc.execute {
                 navSearching = false
@@ -905,7 +905,7 @@ object RsaAutoRoutes : Module("RSA Routes", area = null, desc = "RSA's auto rout
                 // (the nearest spots first, two and a half seconds of looking at most)
                 val until = System.currentTimeMillis() + 2500
                 val found = spots.take(10).asSequence().takeWhile { System.currentTimeMillis() < until }
-                    .mapNotNull { g -> runCatching { quoi.api.pathfinding.impl.EtherwarpPathfinder.findPath(from, g, config) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { g to it } }
+                    .mapNotNull { g -> warpPath(from, g, config)?.let { g to it } }
                     .firstOrNull()
                 mc.execute {
                     navSearching = false
@@ -946,7 +946,7 @@ object RsaAutoRoutes : Module("RSA Routes", area = null, desc = "RSA's auto rout
             val config = quoi.api.pathfinding.PathConfig(feedback = false)
             val until = System.currentTimeMillis() + 2500
             val found = spots.take(10).asSequence().takeWhile { System.currentTimeMillis() < until }
-                .mapNotNull { g -> runCatching { quoi.api.pathfinding.impl.EtherwarpPathfinder.findPath(from, g, config) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { g to it } }
+                .mapNotNull { g -> warpPath(from, g, config)?.let { g to it } }
                 .firstOrNull()
             mc.execute {
                 navSearching = false
@@ -993,6 +993,10 @@ object RsaAutoRoutes : Module("RSA Routes", area = null, desc = "RSA's auto rout
         return ground.sortedBy { (_, feet) -> feet.distanceTo(pos) }.map { it.first } +
             jump.filter { (_, feet) -> fromJump(feet) }.sortedBy { (_, feet) -> feet.distanceTo(pos) }.map { it.first }
     }
+
+    /** The pathfinder's warps from [from] to [to], each short enough for this module's own check of where it lands; null if there's no way. */
+    private fun warpPath(from: Vec3, to: BlockPos, config: quoi.api.pathfinding.PathConfig) =
+        runCatching { quoi.api.pathfinding.impl.EtherwarpPathfinder.findPath(from, to, config, dist = RsaEther.PLAN_RANGE) }.getOrNull()?.takeIf { it.isNotEmpty() }
 
     /** The next warp of the way to a start ring, once you've landed from the last one. */
     private fun tickNav(player: net.minecraft.client.player.LocalPlayer, pos: Vec3) {
@@ -3682,7 +3686,7 @@ object RsaAutoRoutes : Module("RSA Routes", area = null, desc = "RSA's auto rout
         if (spots.isEmpty() || rings.isEmpty()) return done("fixpaths ${loc(Vec3.atCenterOf(secret))}: ${spots.size} spots, ${rings.size} rings")
         Thread({
             val config = quoi.api.pathfinding.PathConfig(feedback = false)
-            fun path(from: Vec3, to: BlockPos) = runCatching { quoi.api.pathfinding.impl.EtherwarpPathfinder.findPath(from, to, config) }.getOrNull()?.takeIf { it.isNotEmpty() }
+            fun path(from: Vec3, to: BlockPos) = warpPath(from, to, config)
             var best: Triple<Start, List<Pair<Vec3, Vec3>>, Int>? = null
             var noOut = 0; var noBack = 0
             for (r in rings) for (s in spots) {
