@@ -13,8 +13,8 @@ import quoi.api.input.Keybinds
 import quoi.api.input.Keyboard
 import quoi.config.Config
 import quoi.module.Module
-import quoi.module.impl.general.slotlocking.SlotLocking
 import quoi.module.impl.general.inventory.impl.InventorySearch
+import quoi.module.impl.general.slotlocking.SlotLocking
 import quoi.utils.ChatUtils.modMessage
 import quoi.utils.StringUtils.noControlCodes
 import quoi.utils.skyblock.item.ItemUtils.cleanName

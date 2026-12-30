@@ -28,12 +28,14 @@ object Location : EventListener {
         private set
     var onP3Sim: Boolean = false
         private set
+
     /**
      * In a local P3 sim: a singleplayer world named p3sim, the F7 boss arena where the boss's lines and the device and
      * terminal messages come as Hypixel sends them. quoi takes it as the F7 boss, like the p3sim server.
      */
     val inLocalP3Sim: Boolean
         get() = mc.singleplayerServer?.worldData?.levelName == "p3sim"
+
     /**
      * In a P3 Sim world, your own or a party's: island checks take it as SkyBlock's F7 boss, though it's singleplayer.
      * Set by the P3 Sim, which only 26.3's build has.

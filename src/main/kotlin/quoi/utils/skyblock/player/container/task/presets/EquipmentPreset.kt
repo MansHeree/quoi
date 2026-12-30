@@ -20,7 +20,9 @@ private const val EQUIPMENT_MENU = "Stats & Equipment"
 fun ContainerTaskBuilder.equipItem(name: String, itemId: String? = null, timeout: Int = 20) {
     val normalizedName = name.normalizeItemName()
     val matches = { stack: ItemStack ->
-        !stack.isEmpty && if (itemId != null) stack.skyblockId == itemId else stack.cleanName.normalizeItemName().contains(normalizedName)
+        !stack.isEmpty &&
+            if (itemId != null) stack.skyblockId == itemId
+            else stack.cleanName.normalizeItemName().contains(normalizedName)
     }
     val equipped = {
         mc.player?.let { player ->
@@ -32,7 +34,12 @@ fun ContainerTaskBuilder.equipItem(name: String, itemId: String? = null, timeout
     check("Equipment name must not be empty") { itemId != null || normalizedName.isNotEmpty() }
     openContainer("stats", EQUIPMENT_MENU, timeout = timeout)
     quickMove(item(matches).inv, timeout = timeout).onlyIf { !equipped() }
-    awaitContainer(EQUIPMENT_MENU, waitForItems = true, timeout = timeout, failureMessage = "Equipment swap was not confirmed: $name")
+    awaitContainer(
+        EQUIPMENT_MENU,
+        waitForItems = true,
+        timeout = timeout,
+        failureMessage = "Equipment swap was not confirmed: $name"
+    )
     check("Item was not equipped: $name", equipped)
     closeContainer()
 }
