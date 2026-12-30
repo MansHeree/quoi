@@ -235,6 +235,10 @@ object SimonSays : Module(
                         progress = i + 1
                         notePress(pos)
                         trace("button-powered-observed") { "pos=$pos index=$i; may be local prediction, not server confirmation" }
+                    } else if (pos == lastPressPos) {
+                        // (the server's word that it took the last press: on high ping the button had come back up on the
+                        // wall before it, and that isn't the release a break is counted from)
+                        notePress(pos)
                     }
                 }
             }
