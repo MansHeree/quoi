@@ -2,6 +2,7 @@ package quoi.module.impl.dungeon.puzzlesolvers.impl
 
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
+import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket
 import net.minecraft.world.entity.decoration.ItemFrame
 import net.minecraft.world.item.MapItem
 import net.minecraft.world.level.block.Blocks
@@ -10,12 +11,15 @@ import net.minecraft.world.phys.Vec3
 import quoi.api.colour.Colour
 import quoi.api.colour.withAlpha
 import quoi.api.events.DungeonEvent
+import quoi.api.events.PacketEvent
 import quoi.api.events.RenderEvent
 import quoi.api.events.TickEvent
 import quoi.api.events.WorldEvent
 import quoi.api.events.core.Event
 import quoi.api.events.core.on
 import quoi.api.skyblock.dungeon.Dungeon
+import quoi.api.skyblock.dungeon.enums.Puzzle
+import quoi.api.skyblock.dungeon.enums.PuzzleStatus
 import quoi.api.skyblock.dungeon.odonscanning.tiles.OdonRoom
 import quoi.module.impl.dungeon.autoclear.executor.ClearExecutor
 import quoi.module.impl.dungeon.puzzlesolvers.PuzzleSolvers
@@ -49,6 +53,10 @@ object TicTacToeSolver : SettingGroup(PuzzleSolvers, "Tic tac toe"), Repositiona
         Colour.MINECRAFT_YELLOW.withAlpha(0.7f),
         true
     ).childOf(::prediction)
+    private val announce by switch(
+        "Announce completion",
+        desc = "Tells the party once your last move is made, a few seconds before the game does."
+    ).asParent()
     private val auto by switch("Auto").asParent()
     private val autoReposition by switch(
         "Auto reposition",
@@ -64,6 +72,7 @@ object TicTacToeSolver : SettingGroup(PuzzleSolvers, "Tic tac toe"), Repositiona
     private var predictedMove: BlockPos? = null
 
     private var lastClick = 0L
+    private val finish = TicTacToeFinish()
     private var shouldReposition = false
     private var repositionStep = 0
     override var repositionTicker: Ticker? = null
@@ -93,8 +102,14 @@ object TicTacToeSolver : SettingGroup(PuzzleSolvers, "Tic tac toe"), Repositiona
             }
         }
 
+        on<PacketEvent.Sent, ServerboundUseItemOnPacket> {
+            val room = Dungeon.currentRoom ?: return@on
+            val (x, y, z) = room.getRelativeCoords(packet.hitResult.blockPos)
+            if (x == 8 && y in 70..72 && z in 15..17) finish.onOwnMove(System.currentTimeMillis())
+        }
+
         on<TickEvent.End> {
-            if (!solver && !auto && !triggerbot) return@on
+            if (!solver && !auto && !triggerbot && !announce) return@on
             if (ClearExecutor.active) return@on
             val room = Dungeon.currentRoom ?: return@on
 
@@ -166,6 +181,12 @@ object TicTacToeSolver : SettingGroup(PuzzleSolvers, "Tic tac toe"), Repositiona
                     board[row * 3 + col] = if (colour == 114) 'X' else 'O'
                     validFrames++
                 }
+            }
+
+            if (finish.isSolved(board, System.currentTimeMillis())) {
+                Puzzle.TTT.announce(PuzzleStatus.Completed, player.name.string, official = false)
+                // without a "!", or some mods don't recognise it
+                if (announce) ChatUtils.command("pc Tic Tac Toe done")
             }
 
             if (getScore(board) != 0 || validFrames >= 8) {
@@ -273,15 +294,6 @@ object TicTacToeSolver : SettingGroup(PuzzleSolvers, "Tic tac toe"), Repositiona
         return best
     }
 
-    private fun getScore(board: CharArray): Int {
-        for (i in WIN_SETS.indices step 3) {
-            val c = board[WIN_SETS[i]]
-            if (c != EMPTY && c == board[WIN_SETS[i + 1]] && c == board[WIN_SETS[i + 2]])
-                return if (c == 'X') -10 else 10
-        }
-        return 0
-    }
-
     private fun reset() {
         lastBoardHash = 0
         bestMove = null
@@ -293,12 +305,6 @@ object TicTacToeSolver : SettingGroup(PuzzleSolvers, "Tic tac toe"), Repositiona
     }
 
     private val MOVE_ORDER = intArrayOf(4, 0, 2, 6, 8, 1, 3, 5, 7) // centre -> cornesr -> edges
-    private val WIN_SETS = intArrayOf(
-        0, 1, 2, 3, 4, 5, 6, 7, 8, // horiz
-        0, 3, 6, 1, 4, 7, 2, 5, 8, // vert
-        0, 4, 8, 2, 4, 6 // diag
-    )
-    private const val EMPTY = '\u0000'
 
     private val REPOSITION_SPOTS_NEW = listOf(BlockPos(16, 68, 25), BlockPos(8, 68, 16))
     private val REPOSITION_SPOTS_OLD = listOf(BlockPos(12, 69, 21), BlockPos(16, 68, 18), BlockPos(9, 68, 16))
@@ -314,5 +320,47 @@ object TicTacToeSolver : SettingGroup(PuzzleSolvers, "Tic tac toe"), Repositiona
         val relative = room.getRelativeCoords(pos)
         relative.x in 0..31 && relative.z in 0..31 &&
             level.getBlockState(pos).block.let { it == Blocks.CHEST || it == Blocks.TRAPPED_CHEST }
+    }
+}
+
+private val WIN_SETS = intArrayOf(
+    0, 1, 2, 3, 4, 5, 6, 7, 8, // horiz
+    0, 3, 6, 1, 4, 7, 2, 5, 8, // vert
+    0, 4, 8, 2, 4, 6 // diag
+)
+private const val EMPTY = '\u0000'
+
+private fun getScore(board: CharArray): Int {
+    for (i in WIN_SETS.indices step 3) {
+        val c = board[WIN_SETS[i]]
+        if (c != EMPTY && c == board[WIN_SETS[i + 1]] && c == board[WIN_SETS[i + 2]])
+            return if (c == 'X') -10 else 10
+    }
+    return 0
+}
+
+/**
+ * Tells when your move has settled the board. The game (X) moves first and last, so with 8 marks only its last move is
+ * left. If that one can't win, the puzzle is solved, though the game takes about 3 more seconds to say so.
+ */
+internal class TicTacToeFinish {
+    private var ownMove = 0L
+    private var settled = false
+
+    fun onOwnMove(now: Long) {
+        ownMove = now
+    }
+
+    /** `true` once per finished board, and only if the last player move was yours. */
+    fun isSolved(board: CharArray, now: Long): Boolean {
+        val wasSettled = settled
+        settled = board.count { it != EMPTY } >= 8
+        if (!settled || wasSettled || now - ownMove > OWN_MOVE_MS) return false
+        return getScore(CharArray(board.size) { if (board[it] == EMPTY) 'X' else board[it] }) >= 0
+    }
+
+    private companion object {
+        // from your click to its mark on the board; the next player move takes longer, the game moves in between
+        const val OWN_MOVE_MS = 2000L
     }
 }
