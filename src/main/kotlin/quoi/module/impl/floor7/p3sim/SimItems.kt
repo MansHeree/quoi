@@ -1515,7 +1515,8 @@ object SimItems {
         val seen = clickPos ?: p.position()
         val eye = Vec3(seen.x, seen.y + 1.27, seen.z)
         val dir = look(p)
-        val hit = dda(eye, dir, range)
+        // Hypixel counts the range in whole blocks along the look's main axis.
+        val hit = dda(eye, dir, quoi.api.pathfinding.util.EtherwarpRaycaster.reach(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, range))
         if (hit == null) { etherwarpRefused?.invoke("no block within ${range.toInt()}"); return }
         val (x, y, z) = hit
         val s = state(x, y, z)
