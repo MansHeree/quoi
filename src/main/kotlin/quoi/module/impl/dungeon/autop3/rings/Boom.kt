@@ -31,7 +31,7 @@ class BoomAction(val yaw: Float = 0f, val pitch: Float = 0f, val target: BlockPo
         val direction = target?.let { getDirection(player.eyePosition, it.center) }
         P3Rotations.turnTo(direction?.yaw ?: yaw, direction?.pitch ?: pitch)
         val eyePos = player.eyePosition
-        val block = target ?: eyePos.getEtherPos(yaw, pitch, 6.0).pos ?: return
+        val block = target ?: eyePos.getEtherPos(yaw, pitch, 6.0, wholeBlocks = false).pos ?: return
         if (eyePos.distanceToSqr(block.center) > 36.0) return
 
         if (!player.mainHandItem.skyblockId.equalsOneOf("INFINITE_SUPERBOOM_TNT", "SUPERBOOM_TNT")) {
