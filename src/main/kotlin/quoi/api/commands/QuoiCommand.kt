@@ -207,9 +207,11 @@ object QuoiCommand : EventListener {
         }
 
         with(command) {
-            "hud" { open(HudManager.editor()) }.description("Opens Hud editor.")
+            "hud" { open(HudManager.editor()) }.description("Opens Hud editor.").aliases("huds", "edithud")
 
-            val config = "config" { showConfigs() }.description("Manages global Quoi configs.")
+            val config = "config" {
+                showConfigs()
+            }.description("Manages global Quoi configs.").aliases("configs", "cfg")
             config.sub("list") { showConfigs() }.description("Lists global configs.")
             config.sub("save") {
                 updateConfig {
@@ -235,7 +237,7 @@ object QuoiCommand : EventListener {
                     if (previous != active) "Deleted config '$deleted'. Loaded '${active.name}'."
                     else "Deleted config '$deleted'."
                 }
-            }.description("Deletes a saved config.")
+            }.description("Deletes a saved config.").aliases("remove", "rm")
                 .suggests { configProfiles.names() - ConfigProfiles.DEFAULT }
         }
 
@@ -261,6 +263,7 @@ object QuoiCommand : EventListener {
             var warpToTarget = !currentArea.isArea(island)
             var attemptedInWorld: Long? = null
             var retryAt = Long.MIN_VALUE
+            var failedWarps = 0
 
             modMessage("Starting to look for $criteria $value")
 
@@ -282,8 +285,12 @@ object QuoiCommand : EventListener {
                     if (worldChangeId != attemptWorld) {
                         warpToTarget = !warpToTarget
                         attemptedInWorld = null
+                        failedWarps = 0
                     } else if (now < retryAt) {
                         return@scheduleLoop
+                    } else if (++failedWarps == 5) {
+                        modMessage("&cCancelling, warping failed 5 times!")
+                        return@scheduleLoop it.cancel()
                     }
                 }
 
@@ -293,7 +300,7 @@ object QuoiCommand : EventListener {
                 attemptedInWorld = worldChangeId
                 retryAt = now + 5_000L
             }
-        }.description("Finds lobby with specified criteria.")
+        }.description("Finds lobby with specified criteria.").aliases("lobby")
             .requires("&cYou are not in skyblock!") { inSkyblock }
             .suggests("area") { Island.entries.filter { it.command != null }.map { it.displayName.replace(" ", "_") } }
             .suggests("criteria", "day", "server", "player")
@@ -316,7 +323,7 @@ object QuoiCommand : EventListener {
                     false
                 }
             }
-        }.description("Prevents afk kick.").suggests("delay", "40")
+        }.description("Prevents afk kick.").aliases("afk").suggests("delay", "40")
     }
 
     private fun showConfigs() = with(configProfiles) {

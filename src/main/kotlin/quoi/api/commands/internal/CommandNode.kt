@@ -1,5 +1,6 @@
 package quoi.api.commands.internal
 
+import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 import net.minecraft.network.chat.ClickEvent
@@ -70,13 +71,28 @@ abstract class CommandNode<T : CommandNode<T>>(val name: String) {
     // a failing command shouldn't crash the game
     @Suppress("TooGenericExceptionCaught")
     protected fun executeSafe(ctx: CommandContext<FabricClientCommandSource>, cb: () -> Unit): Int {
-        if (!checkRequirement(ctx.source)) return 0
+        if (name != "help" && !checkRequirement(ctx.source)) return 0
         return try {
             cb()
             1
         } catch (e: Exception) {
             logger.error("Failed to execute command /${path()}", e)
+            modMessage("&cSomething went wrong while running &e/${path()}&c. Check the log for details.")
             0
+        }
+    }
+
+    protected fun attachSubcommands(node: LiteralArgumentBuilder<FabricClientCommandSource>) {
+        val used = subcommands.keys.toMutableSet()
+        subcommands.forEach { (name, overloads) ->
+            val aliases = overloads.flatMap { it.aliases }.distinct()
+            aliases.forEach { check(used.add(it)) { "Duplicate alias '$it' in /${path()}" } }
+
+            (listOf(name) + aliases).forEach { literalName ->
+                val subLiteral = LiteralArgumentBuilder.literal<FabricClientCommandSource>(literalName)
+                overloads.forEach { it.attachTo(subLiteral) }
+                node.then(subLiteral)
+            }
         }
     }
 
@@ -107,6 +123,7 @@ abstract class CommandNode<T : CommandNode<T>>(val name: String) {
                 }
 
                 line.append(" §8:§r ${cmd.description}")
+                if (cmd.aliases.isNotEmpty()) line.append(" §8(${cmd.aliases.joinToString()})")
 
                 line.withStyle(
                     Style.EMPTY.withClickEvent(ClickEvent.SuggestCommand("/${cmd.path()}"))

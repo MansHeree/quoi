@@ -231,7 +231,7 @@ object SimonSays : Module(
                     )
                 ) {
                     val i = clicks.indexOf(pos)
-                    if (i != -1) {
+                    if (i >= progress) {
                         progress = i + 1
                         notePress(pos)
                         trace("button-powered-observed") { "pos=$pos index=$i; may be local prediction, not server confirmation" }

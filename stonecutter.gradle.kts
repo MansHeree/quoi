@@ -109,6 +109,12 @@ tasks.register("buildAll") {
     dependsOn(stonecutter.tasks.names("collectJar"))
 }
 
+tasks.register("checkAll") {
+    group = "verification"
+    description = "Checks formatting and builds every Minecraft version. Requires the VCS version to be active."
+    dependsOn("spotlessCheck", "buildAll")
+}
+
 tasks.register("buildActive") {
     group = "build"
     description = "Builds only the active Minecraft version."
@@ -258,6 +264,11 @@ stonecutter parameters {
     swaps["pose_rotation"] = when {
         !sdl -> "pose.mulPose(Axis.\$1.rotationDegrees(\$2))"
         else -> "pose.rotateDegrees(Axis.\$1, \$2)"
+    }
+    swaps["sound_resolve_method"] = when {
+        is264 -> "method = \"resolveAndSelectSound\","
+        sdl -> "method = \"getOrResolve\","
+        else -> "method = \"resolve\","
     }
     val chatRenderArgs = if (!is264) "III" else "I"
     swaps["chat_render_method"] =

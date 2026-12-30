@@ -143,7 +143,7 @@ object AutoClicker : Module(
         leftClickKeybind.onRelease = { leftBlockedUntilRelease = false }
         rightClickKeybind.onRelease = { rightBlockedUntilRelease = false }
 
-        val autoclicker = command.sub("autoclicker").description("Auto Clicker module settings.")
+        val autoclicker = command.sub("autoclicker").description("Auto Clicker module settings.").aliases("clicker")
 
         autoclicker.sub("add") { button: String ->
             stupid(button) { list ->
@@ -161,7 +161,7 @@ object AutoClicker : Module(
 
                 modMessage("&aRemoved ${player.mainHandItem.displayName.formattedString} &afrom $button list!")
             }
-        }.suggests("button", "left", "right")
+        }.aliases("delete", "rm").suggests("button", "left", "right")
         autoclicker.sub("clear") { button: String ->
             stupid(button) { list ->
                 list.clear()
@@ -315,7 +315,7 @@ object AutoClicker : Module(
         rightClicking = false
         stopClicking(true)
         stopClicking(false)
-        mc.options.keyAttack.isDown = false
+        if (isMining) mc.options.keyAttack.isDown = false
         isMining = false
         lastHeldSlot = -1
     }

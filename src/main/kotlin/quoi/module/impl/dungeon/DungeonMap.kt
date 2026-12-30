@@ -23,6 +23,13 @@ object DungeonMap : Module(
         true,
         desc = "Shows found secrets / secrets needed for 300 / total secrets, score, deaths and bonuses."
     )
+    val secretAssumptions by multiSelect(
+        "S+ assumptions",
+        setOf("Full clear", "Crypts"),
+        listOf("Full clear", "Crypts", "Mimic", "Prince", "Bats"),
+        desc = "Calculates the secrets needed for 300 score as if the selected score sources were already done."
+    )
+        .childOf(::showInfo)
     val checkmarkStyle by selector(
         "Checkmark style",
         "Room Name",
@@ -67,7 +74,7 @@ object DungeonMap : Module(
 
     val showHeads by switch("Show player heads", true)
     val showOwnHead by switch("Show own head").childOf(::showHeads)
-    val iconScale by slider("Icon scale", 1f, 0.1f, 3.0f, 0.1f).childOf(::showHeads)
+    val iconScale by slider("Icon scale", 1f, 0.1f, 3.0f, 0.1f)
     val iconBorder by switch("Border", true).json("Icon border").childOf(::showHeads)
     val classColour by switch("Class border colour", true).childOf(::iconBorder)
     val iconBorderColour by colourPicker("Border colour", Colour.BLACK).json("Icon border colour")
@@ -87,6 +94,7 @@ object DungeonMap : Module(
         ::font,
         ::fontScale,
         ::showInfo,
+        ::secretAssumptions,
         ::checkmarkStyle,
         ::limitRoomNameSize,
         ::checkmarkScale,

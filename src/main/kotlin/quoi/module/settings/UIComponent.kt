@@ -29,6 +29,8 @@ abstract class UIComponent<T>(name: String, desc: String,) : Setting<T>(name, de
     private val isVisible: Boolean
         get() = isLocallyVisible && (parent?.let { !it.collapsed && it.isVisible } ?: true)
 
+    internal val isReachable: Boolean get() = isLocallyVisible && parent?.isReachable != false
+
     var parent: UIComponent<*>? = null
     val children: MutableList<UIComponent<*>> = mutableListOf()
 
@@ -100,7 +102,7 @@ abstract class UIComponent<T>(name: String, desc: String,) : Setting<T>(name, de
             scope.column(size(w = Copying)) {
                 group(size(w = Copying - chevronSpaceAnim)) {
                     this.draw(asSub)
-                }
+                }.description(description)
 
                 chevronImage = settingChevron(
                     y = if (this@UIComponent.value is Boolean ||
@@ -138,7 +140,7 @@ abstract class UIComponent<T>(name: String, desc: String,) : Setting<T>(name, de
                             }
                         }
 
-                        child.render(this, !child.isParent.invoke()).description(child.description)
+                        child.render(this, !child.isParent.invoke())
                     }
                 }
             }

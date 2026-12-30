@@ -77,6 +77,7 @@ fun <T : Number> ElementScope<*>.numberInput(
 
         onTextChanged { event ->
             element.parent?.positionChildren()
+            event.string = event.string.replace(',', '.')
             if (!event.string.all { it in "0123456789.-" || unit.contains(it, ignoreCase = true) }) event.cancel()
         }
 
@@ -92,6 +93,8 @@ fun <T : Number> ElementScope<*>.numberInput(
         }
 
         onFocusLost {
+            if (string == format(value)) return@onFocusLost
+
             var num = string
                 .filter { it.isDigit() || it == '.' || it == '-' }
                 .toDoubleOrNull()
@@ -101,7 +104,7 @@ fun <T : Number> ElementScope<*>.numberInput(
                 }
 
             num = when (unit) {
-                "%" -> num.coerceIn(0.0, 100.0) / if (normalisedPercent) 100.0 else 1.0
+                "%" if (normalisedPercent) -> num.coerceIn(0.0, 100.0) / 100.0
                 "°" if (normalisedDegrees) -> (num.coerceIn(0.0, 360.0) / 360.0)
                 else -> num.coerceIn(min?.toDouble() ?: -Double.MAX_VALUE, max?.toDouble() ?: Double.MAX_VALUE)
             }
@@ -268,6 +271,7 @@ fun ElementScope<*>.lengthInput(
             onTextChanged { event ->
                 var str = event.string
                 if (lengthText != null) {
+                    if (string.length == length && str.length > length) return@onTextChanged event.cancel()
                     if (str.length > length) str = str.take(length)
 
                     lengthText.string = "${str.length}/$length"

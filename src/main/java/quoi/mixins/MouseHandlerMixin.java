@@ -65,8 +65,8 @@ public class MouseHandlerMixin {
     private void onMouseMove(long window, double mx, double my, CallbackInfo ci) {
         if (checkShit(window)) return;
         if (new MouseEvent.Move(mx, my).post()) {
-            this.xpos = mx;
-            this.ypos = my;
+            xpos = mx;
+            ypos = my;
             ci.cancel();
         }
     }

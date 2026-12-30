@@ -58,6 +58,7 @@ public class LocalPlayerMixin extends AbstractClientPlayer {
     //?}
 
     @ModifyExpressionValue(
+            //~ if >=26.3 '"tick"' -> '"sendChanges"'
             method = {"sendPosition", "tick"},
             at = @At(
                     value = "INVOKE",
@@ -71,6 +72,7 @@ public class LocalPlayerMixin extends AbstractClientPlayer {
     }
 
     @ModifyExpressionValue(
+            //~ if >=26.3 '"tick"' -> '"sendChanges"'
             method = {"sendPosition", "tick"},
             at = @At(
                     value = "INVOKE",

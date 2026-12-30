@@ -82,7 +82,7 @@ object AutoSell : Module(
     }
 
     init {
-        val autoSellCommand = command.sub("autosell").description("Auto Sell module settings.")
+        val autoSellCommand = command.sub("autosell").description("Auto Sell module settings.").aliases("sell")
 
         autoSellCommand.sub("add") { item: GreedyString? ->
             setSellEntry(item?.string ?: player.mainHandItem.normalizedName, add = true)
@@ -90,7 +90,9 @@ object AutoSell : Module(
 
         autoSellCommand.sub("remove") { item: GreedyString? ->
             setSellEntry(item?.string ?: player.mainHandItem.normalizedName, add = false)
-        }.description("Removes an item from the auto sell list.").suggests("item") { sellList.toList() }
+        }.description("Removes an item from the auto sell list.").aliases("delete", "rm").suggests("item") {
+            sellList.toList()
+        }
 
         autoSellCommand.sub("clear") {
             modMessage("Auto sell list cleared.")

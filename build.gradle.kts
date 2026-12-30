@@ -160,6 +160,8 @@ loom {
 tasks {
     test {
         useJUnitPlatform()
+        // JOML otherwise calls sun.misc.Unsafe methods that are deprecated for removal.
+        systemProperty("joml.nounsafe", "true")
     }
 
     register<Sync>("collectJar") {

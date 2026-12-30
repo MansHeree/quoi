@@ -163,6 +163,7 @@ object HudManager : EventListener {
         }
 
         onClick {
+            hudSettings?.closePopup()
             selected?.closePopup()
             selected = null
             ui.unfocus()
@@ -182,6 +183,7 @@ object HudManager : EventListener {
                 var clickedY = 0f
 
                 onClick {
+                    hudSettings?.closePopup()
                     dragging = true
 
                     clickedX = ui.mx - element.x
@@ -215,7 +217,7 @@ object HudManager : EventListener {
                                 textSupplied(
                                     supplier = {
                                         var str = "x: ${element.x.toInt()}, y: ${element.y.toInt()}"
-                                        if (element.scaleX != 1.0f) str += ", scale: ${element.scaleX.toFixed(1)}"
+                                        if (hud.scale.value != 1.0f) str += ", scale: ${hud.scale.value.toFixed(1)}"
                                         str
                                     },
                                     colour = theme.onSurfaceVariant,
@@ -505,7 +507,7 @@ object HudManager : EventListener {
             onValue()
             onClose()
         }
-        onClick {
+        if (hudElement == null) onClick {
             closePopup()
         }
 
