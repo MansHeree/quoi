@@ -11,7 +11,12 @@ internal val partyMessageRegex =
  * What a chat line says about a puzzle. An [official] line comes from the game, which sends it to the whole team; the
  * others are what a teammate's mod sent to party chat.
  */
-internal data class PuzzleNews(val puzzle: Puzzle, val status: PuzzleStatus, val player: String?, val official: Boolean)
+internal data class PuzzleNews(
+    val puzzle: Puzzle,
+    val status: PuzzleStatus,
+    val official: Boolean,
+    val failedBy: String? = null
+)
 
 /** Reads puzzle news out of chat. The game only announces some puzzles; the tab list has the rest. */
 internal object PuzzleMessages {
@@ -56,24 +61,24 @@ internal object PuzzleMessages {
     private fun readGame(message: String): PuzzleNews? {
         gameRegex.matchEntire(message)?.destructured?.let { (result, player, deed) ->
             val puzzle = gameDeeds.entries.find { it.key in deed }?.value ?: return null
-            val status = if (result == "SOLVED") PuzzleStatus.Completed else PuzzleStatus.Failed
-            return PuzzleNews(puzzle, status, player, true)
+            return if (result == "SOLVED") PuzzleNews(puzzle, PuzzleStatus.Completed, true)
+            else PuzzleNews(puzzle, PuzzleStatus.Failed, true, player)
         }
         quizRegex.matchEntire(message)?.destructured?.let { (player, deed) ->
-            val status = if (deed.startsWith("answered")) PuzzleStatus.Completed else PuzzleStatus.Failed
-            return PuzzleNews(Puzzle.QUIZ, status, player, true)
+            return if (deed.startsWith("answered")) PuzzleNews(Puzzle.QUIZ, PuzzleStatus.Completed, true)
+            else PuzzleNews(Puzzle.QUIZ, PuzzleStatus.Failed, true, player)
         }
         val reset = ownDraftRegex.matchEntire(message)?.groupValues?.get(1)?.lowercase() ?: return null
-        return names[reset]?.let { PuzzleNews(it, PuzzleStatus.Incomplete, null, true) }
+        return names[reset]?.let { PuzzleNews(it, PuzzleStatus.Incomplete, true) }
     }
 
     private fun readParty(message: String): PuzzleNews? {
         val party = partyMessageRegex.matchEntire(message) ?: return null
         val text = party.groups["message"]!!.value.lowercase().trim()
         draftRegex.matchEntire(text)?.let { reset ->
-            return names[reset.groupValues[1]]?.let { PuzzleNews(it, PuzzleStatus.Incomplete, null, false) }
+            return names[reset.groupValues[1]]?.let { PuzzleNews(it, PuzzleStatus.Incomplete, false) }
         }
         val puzzle = names[doneRegex.matchEntire(text)?.groupValues?.get(1)] ?: return null
-        return PuzzleNews(puzzle, PuzzleStatus.Completed, party.groups["sender"]!!.value, false)
+        return PuzzleNews(puzzle, PuzzleStatus.Completed, false)
     }
 }

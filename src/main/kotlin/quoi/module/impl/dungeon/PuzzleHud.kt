@@ -19,14 +19,14 @@ import quoi.utils.ui.data.TextAlignment
 
 object PuzzleHud : Module(
     "Puzzle HUD",
-    desc = "Lists the run's puzzles and who finished them. Reads the tab list, the scanned rooms, the game's chat " +
+    desc = "Lists the run's puzzles and whether they're done. Reads the tab list, the scanned rooms, the game's chat " +
         "lines and your teammates' completion messages.",
     area = Island.Dungeon
 ) {
-    private val showNames by switch(
-        "Show names",
+    private val showFailedBy by switch(
+        "Show who failed",
         true,
-        desc = "Shows who solved or failed a puzzle, when a message or the tab list said so."
+        desc = "Names the player who failed a puzzle, like the tab list does."
     )
     private val showUnopened by switch(
         "Show unopened",
@@ -73,7 +73,7 @@ object PuzzleHud : Module(
             found = found.filter { it in known } + known.filter { it !in found }
 
             val unknown = (Dungeon.puzzleCount - found.size).coerceAtLeast(0)
-            lines = withTitle(found.map { line(it, symbol(it), it.player) } + List(unknown) { line(Puzzle.UNKNOWN) })
+            lines = withTitle(found.map { line(it, symbol(it), it.failedBy) } + List(unknown) { line(Puzzle.UNKNOWN) })
         }
     }
 
@@ -84,9 +84,9 @@ object PuzzleHud : Module(
         else -> UNOPENED
     }
 
-    private fun line(puzzle: Puzzle, symbol: String = UNOPENED, player: String? = null): String {
+    private fun line(puzzle: Puzzle, symbol: String = UNOPENED, failedBy: String? = null): String {
         val name = if (puzzle == Puzzle.BLAZE) "Blaze" else puzzle.displayName
-        return "$name§8: [$symbol§8]" + if (showNames && player != null) " §7(§6$player§7)" else ""
+        return "$name§8: [$symbol§8]" + if (showFailedBy && failedBy != null) " §7(§6$failedBy§7)" else ""
     }
 
     private fun withTitle(puzzles: List<String>) =
@@ -94,8 +94,8 @@ object PuzzleHud : Module(
 
     private fun example() = withTitle(
         listOf(
-            line(Puzzle.BLAZE, DONE, "Player1"),
-            line(Puzzle.QUIZ, FAILED, "Player2"),
+            line(Puzzle.BLAZE, DONE),
+            line(Puzzle.QUIZ, FAILED, "Player1"),
             line(Puzzle.WATER_BOARD, OPENED),
             line(Puzzle.ICE_FILL),
             line(Puzzle.UNKNOWN)

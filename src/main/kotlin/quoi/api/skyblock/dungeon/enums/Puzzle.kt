@@ -31,36 +31,37 @@ enum class Puzzle(val displayName: String, var status: PuzzleStatus? = null) {
     val rooms: List<String>
         get() = if (this == BLAZE) listOf("Higher Blaze", "Lower Blaze") else listOf(displayName)
 
-    var player: String? = null
+    /** Who failed it, as long as it's failed. */
+    var failedBy: String? = null
         private set
 
     // chat said it's done; the tab list can go on showing it as open (Blaze, until its chest is opened)
     private var announced = false
 
-    /** What the tab list shows; it names the [player] of a failed puzzle. */
-    fun onTab(status: PuzzleStatus, player: String? = null) {
+    /** What the tab list shows. */
+    fun onTab(status: PuzzleStatus, failedBy: String? = null) {
         if (status == PuzzleStatus.Incomplete && announced) return
-        if (status != this.status) this.player = null
-        if (player != null) this.player = player
+        if (status != PuzzleStatus.Failed) this.failedBy = null
+        else if (failedBy != null) this.failedBy = failedBy
         if (status == PuzzleStatus.Failed) announced = false
         this.status = status
     }
 
     /**
      * What a chat line said. A mod can announce a failed puzzle as done all the same, so only an [official] line, the
-     * game's own, turns a failed one into a finished one. It's also right about the name.
+     * game's own, turns a failed one into a finished one.
      */
-    fun announce(status: PuzzleStatus, player: String?, official: Boolean) {
+    fun announce(status: PuzzleStatus, official: Boolean, failedBy: String? = null) {
         val done = status == PuzzleStatus.Completed
         if (done && this.status == PuzzleStatus.Failed && !official) return
-        if (!done || official || this.status != status || this.player == null) this.player = player
+        this.failedBy = failedBy
         announced = done
         this.status = status
     }
 
     fun reset() {
         status = null
-        player = null
+        failedBy = null
         announced = false
     }
 }

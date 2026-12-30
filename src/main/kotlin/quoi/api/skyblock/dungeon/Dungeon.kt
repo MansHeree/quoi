@@ -287,7 +287,7 @@ object Dungeon : EventListener, Shortcuts {
                         }
 
                         if (inDungeons) PuzzleMessages.read(message)?.let {
-                            it.puzzle.announce(it.status, it.player, it.official)
+                            it.puzzle.announce(it.status, it.official, it.failedBy)
                         }
                     }
 

@@ -13,10 +13,10 @@ class PuzzleMessagesTest {
     fun reset() = Puzzle.entries.forEach { it.reset() }
 
     private fun hear(message: String) = PuzzleMessages.read(message)?.let {
-        it.puzzle.announce(it.status, it.player, it.official)
+        it.puzzle.announce(it.status, it.official, it.failedBy)
     }
 
-    private fun state(puzzle: Puzzle) = puzzle.status to puzzle.player
+    private fun state(puzzle: Puzzle) = puzzle.status to puzzle.failedBy
 
     @Test
     fun `reads what teammates' mods send to party chat`() {
@@ -39,7 +39,7 @@ class PuzzleMessagesTest {
         )
         for ((text, puzzle) in messages) {
             assertEquals(
-                PuzzleNews(puzzle, Completed, "Player1", false),
+                PuzzleNews(puzzle, Completed, false),
                 PuzzleMessages.read("Party > [MVP+] Player1: $text"),
                 text
             )
@@ -49,7 +49,9 @@ class PuzzleMessagesTest {
     @Test
     fun `reads a sender without a rank and one with an emblem`() {
         for (sender in listOf("Player1", "[VIP] Player1", "[MVP++] Player1", "[MVP+] Player1 ♲", "♲ [MVP+] Player1")) {
-            assertEquals("Player1", PuzzleMessages.read("Party > $sender: Blaze done!")?.player, sender)
+            val line = "Party > $sender: Blaze done!"
+            assertEquals(PuzzleNews(Puzzle.BLAZE, Completed, false), PuzzleMessages.read(line), line)
+            assertEquals("Player1", partyMessageRegex.matchEntire(line)!!.groups["sender"]!!.value, line)
         }
     }
 
@@ -89,7 +91,8 @@ class PuzzleMessagesTest {
                 "I shall never forget this moment of misrememberance." to (Puzzle.QUIZ to Failed)
         )
         for ((line, news) in lines) {
-            assertEquals(PuzzleNews(news.first, news.second, "Player1", true), PuzzleMessages.read(line), line)
+            val failedBy = if (news.second == Failed) "Player1" else null
+            assertEquals(PuzzleNews(news.first, news.second, true, failedBy), PuzzleMessages.read(line), line)
         }
         assertNull(PuzzleMessages.read("[STATUE] Oruo the Omniscient: Player1 answered Question #1 correctly!"))
         assertNull(PuzzleMessages.read("There are no failed puzzles to reset... for now ;)"))
@@ -113,10 +116,9 @@ class PuzzleMessagesTest {
         Puzzle.BLAZE.onTab(Incomplete)
         hear("Party > [MVP+] Player1: Blaze done!")
         Puzzle.BLAZE.onTab(Incomplete)
-        hear("Party > [MVP+] Player2: Blaze puzzle solved!")
-        assertEquals(Completed to "Player1", state(Puzzle.BLAZE))
+        assertEquals(Completed to null, state(Puzzle.BLAZE))
         Puzzle.BLAZE.onTab(Completed)
-        assertEquals(Completed to "Player1", state(Puzzle.BLAZE))
+        assertEquals(Completed to null, state(Puzzle.BLAZE))
     }
 
     @Test
@@ -130,37 +132,27 @@ class PuzzleMessagesTest {
         Puzzle.BLAZE.onTab(Incomplete)
         assertEquals(Incomplete to null, state(Puzzle.BLAZE))
         hear("Party > [MVP+] Player1: Blaze done!")
-        assertEquals(Completed to "Player1", state(Puzzle.BLAZE))
+        assertEquals(Completed to null, state(Puzzle.BLAZE))
     }
 
     @Test
     fun `the game's line counts after a fail`() {
         hear("PUZZLE FAIL! Player1 lost Tic Tac Toe! Yikes!")
         hear("PUZZLE SOLVED! Player2 tied Tic Tac Toe! Good job!")
-        assertEquals(Completed to "Player2", state(Puzzle.TTT))
+        assertEquals(Completed to null, state(Puzzle.TTT))
     }
 
     @Test
-    fun `the game's line corrects the name`() {
-        hear("Party > [MVP+] Player2: Tic Tac Toe done")
-        assertEquals(Completed to "Player2", state(Puzzle.TTT))
-        hear("PUZZLE SOLVED! Player1 tied Tic Tac Toe! Good job!")
-        assertEquals(Completed to "Player1", state(Puzzle.TTT))
-        hear("Party > [MVP+] Player2: Tic Tac Toe done")
-        assertEquals(Completed to "Player1", state(Puzzle.TTT))
-    }
-
-    @Test
-    fun `the tab list alone is enough, and a later message adds the name`() {
+    fun `the tab list alone is enough and names who failed`() {
         Puzzle.WATER_BOARD.onTab(Incomplete)
         Puzzle.WATER_BOARD.onTab(Completed)
         assertEquals(Completed to null, state(Puzzle.WATER_BOARD))
 
-        Puzzle.TTT.onTab(Completed)
-        hear("Party > Player1: Tic Tac Toe done")
-        assertEquals(Completed to "Player1", state(Puzzle.TTT))
-
         Puzzle.QUIZ.onTab(Failed, "Player2")
         assertEquals(Failed to "Player2", state(Puzzle.QUIZ))
+        Puzzle.QUIZ.onTab(Failed)
+        assertEquals(Failed to "Player2", state(Puzzle.QUIZ))
+        Puzzle.QUIZ.onTab(Incomplete)
+        assertEquals(Incomplete to null, state(Puzzle.QUIZ))
     }
 }

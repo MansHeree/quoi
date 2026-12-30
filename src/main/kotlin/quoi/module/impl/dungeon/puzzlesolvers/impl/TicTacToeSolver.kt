@@ -177,7 +177,7 @@ object TicTacToeSolver : SettingGroup(PuzzleSolvers, "Tic tac toe"), Repositiona
 
             if (!solved && isSolved(board)) {
                 solved = true
-                Puzzle.TTT.announce(PuzzleStatus.Completed, null, official = false)
+                Puzzle.TTT.announce(PuzzleStatus.Completed, official = false)
                 // without a "!", or some mods don't recognise it
                 if (announce) ChatUtils.command("pc Tic Tac Toe done")
             }

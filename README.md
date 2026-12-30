@@ -282,7 +282,7 @@ A stopwatch you can use anywhere. Timer rings from Action Rings control the same
 - **Interactive Map** (Beta)
   - Teleports to rooms and locked doors selected on the map.
 - **Puzzle HUD**
-  - Lists the run's puzzles the way the tab list does, with who solved or failed them. The game's chat lines and teammates' completion messages count too.
+  - Lists the run's puzzles the way the tab list does. The game's chat lines and teammates' completion messages count too.
   - Names puzzles nobody has opened yet once their room is scanned, also by a supported map mod that shares rooms with teammates.
 - **Puzzle Solvers**
   - Shows dungeon puzzle solutions, with optional automation.
