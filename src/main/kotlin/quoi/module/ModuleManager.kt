@@ -2,6 +2,7 @@ package quoi.module
 
 import com.mojang.blaze3d.platform.InputConstants
 import quoi.QuoiMod.logger
+import quoi.QuoiMod.mc
 import quoi.api.events.GuiEvent
 import quoi.api.events.KeyEvent
 import quoi.api.events.MouseEvent
@@ -9,6 +10,7 @@ import quoi.api.events.core.EventListener
 import quoi.api.events.core.on
 import quoi.api.input.Keyboard
 import quoi.module.settings.impl.KeybindComponent
+import quoi.module.settings.impl.bindsFor
 
 object ModuleManager : EventListener {
     val modules = mutableListOf<Module>()
@@ -40,10 +42,13 @@ object ModuleManager : EventListener {
     private fun invokeKeybind(key: InputConstants.Key, pressed: Boolean) {
         if (key == InputConstants.UNKNOWN) return
 
-        modules.forEach { module ->
-            module.settings.filterIsInstance<KeybindComponent>()
-                .forEach { component -> component.value.handleInput(key, pressed) }
-        }
+        val binds = modules.flatMap { it.settings.filterIsInstance<KeybindComponent>() }.map { it.value }
+        if (!pressed) return binds.forEach { it.release(key) }
+
+        val held = Keyboard.modifierKeys.filterTo(HashSet()) { it != key && Keyboard.isKeyDown(it) }
+        val playing = mc.gui.screen() == null
+        val moving = if (playing) setOf(mc.options.keyShift.key, mc.options.keySprint.key) else emptySet()
+        bindsFor(binds.filter { it.key == key }, held, moving) { it.modifiers }.forEach { it.press() }
     }
 
     fun getModuleByName(name: String?): Module? = modules.firstOrNull { it.name.equals(name, true) }

@@ -200,6 +200,21 @@ class KeybindComponent(name: String, override val default: Keybinding = Keybindi
     }
 }
 
+/**
+ * The ones of [binds] that a press of their key is for while the Shift, Ctrl and Alt keys in [held] are down.
+ *
+ * H shouldn't trigger on Ctrl + H. The keys in [moving] (sneak and sprint) are often held for that alone though, so H
+ * still does on one of those, unless there's a bind for just that: the one made with the most of the held keys goes.
+ */
+internal fun <B, K> bindsFor(binds: List<B>, held: Set<K>, moving: Set<K>, modifiers: (B) -> Set<K>): List<B> {
+    val fitting = binds.filter { bind ->
+        val wanted = modifiers(bind)
+        held.containsAll(wanted) && moving.containsAll(held - wanted)
+    }
+    val most = fitting.maxOfOrNull { modifiers(it).size }
+    return fitting.filter { modifiers(it).size == most }
+}
+
 class Keybinding(
     var key: InputConstants.Key = InputConstants.UNKNOWN,
     val modifiers: MutableSet<InputConstants.Key> = mutableSetOf()
@@ -215,17 +230,15 @@ class Keybinding(
 
     private var pressedKey: InputConstants.Key? = null
 
-    internal fun handleInput(key: InputConstants.Key, pressed: Boolean) {
-        if (pressed) {
-            if (this.key != key) return
-            // H shouldn't trigger on Ctrl + H
-            if (modifierKeys.any { it != key && Keyboard.isKeyDown(it) != (it in modifiers) }) return
-            pressedKey = key
-            onPress?.invoke()
-        } else if (pressedKey == key) {
-            pressedKey = null
-            onRelease?.invoke()
-        }
+    internal fun press() {
+        pressedKey = key
+        onPress?.invoke()
+    }
+
+    internal fun release(key: InputConstants.Key) {
+        if (pressedKey != key) return
+        pressedKey = null
+        onRelease?.invoke()
     }
 
     /**
