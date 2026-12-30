@@ -1,10 +1,10 @@
 # Contributing to quoi!
 
-Bug reports, fixes and new features are welcome. For larger changes, open an [issue](https://github.com/jcnlk/quoi/issues) or ask on [Discord](https://discord.gg/QCWgrQ57pN) before you start, so you don't build something that won't be merged.
+Bug reports, fixes and new features are welcome. For larger changes, open an [issue](https://github.com/MansHeree/quoi/issues) or ask on [Discord](https://discord.gg/QCWgrQ57pN) before you start, so you don't build something that won't be merged.
 
 ## Reporting bugs
 
-Check the [existing issues](https://github.com/jcnlk/quoi/issues?q=is%3Aissue) first, then use the [bug report form](https://github.com/jcnlk/quoi/issues/new?template=bug_report.yml). Include:
+Check the [existing issues](https://github.com/MansHeree/quoi/issues?q=is%3Aissue) first, then use the [bug report form](https://github.com/MansHeree/quoi/issues/new?template=bug_report.yml). Include:
 
 - your quoi! and Minecraft versions
 - what you did, what you expected and what happened instead
@@ -16,7 +16,7 @@ Check the [existing issues](https://github.com/jcnlk/quoi/issues?q=is%3Aissue) f
 You need Git and JDK 25.
 
 1. Fork the repository and clone your fork.
-2. Create a branch from `multiversion`.
+2. Create a branch from `custom`.
 3. Enable the commit message hook:
 
    ```sh
@@ -100,7 +100,7 @@ Before you open a pull request, run the same check as CI. It checks formatting, 
 ./gradlew checkAll
 ```
 
-Then open the pull request against `multiversion`:
+Then open the pull request against `custom`:
 
 - Keep it to one fix or feature.
 - Describe what changes and why, and link the related issue if there is one.
