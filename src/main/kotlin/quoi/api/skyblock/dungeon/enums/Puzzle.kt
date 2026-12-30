@@ -27,6 +27,10 @@ enum class Puzzle(val displayName: String, var status: PuzzleStatus? = null) {
     QUIZ("Quiz"),
     BOMB_DEFUSE("Bomb Defuse");
 
+    /** The names of its rooms; Blaze has two. */
+    val rooms: List<String>
+        get() = if (this == BLAZE) listOf("Higher Blaze", "Lower Blaze") else listOf(displayName)
+
     var player: String? = null
         private set
 
@@ -44,12 +48,12 @@ enum class Puzzle(val displayName: String, var status: PuzzleStatus? = null) {
 
     /**
      * What a chat line said. A mod can announce a failed puzzle as done all the same, so only an [official] line, the
-     * game's own, turns a failed one into a finished one.
+     * game's own, turns a failed one into a finished one. It's also right about the name.
      */
     fun announce(status: PuzzleStatus, player: String?, official: Boolean) {
         val done = status == PuzzleStatus.Completed
         if (done && this.status == PuzzleStatus.Failed && !official) return
-        if (!done || this.status != status || this.player == null) this.player = player
+        if (!done || official || this.status != status || this.player == null) this.player = player
         announced = done
         this.status = status
     }

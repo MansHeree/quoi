@@ -282,14 +282,15 @@ A stopwatch you can use anywhere. Timer rings from Action Rings control the same
 - **Interactive Map** (Beta)
   - Teleports to rooms and locked doors selected on the map.
 - **Puzzle HUD**
-  - Lists the run's puzzles, whether they're done or failed, and who did them, from the tab list, the game's chat lines, and teammates' completion messages.
+  - Lists the run's puzzles the way the tab list does, with who solved or failed them. The game's chat lines and teammates' completion messages count too.
+  - Names puzzles nobody has opened yet once their room is scanned, also by a supported map mod that shares rooms with teammates.
 - **Puzzle Solvers**
   - Shows dungeon puzzle solutions, with optional automation.
   - **Ice Fill** - Draws the path and can walk it automatically.
   - **Teleport Maze** - Marks possible exit pads and can navigate the maze.
   - **Quiz** - Highlights correct answers, with auto answers or a triggerbot.
   - **Three Weirdos** - Finds the correct chest, with auto interactions or a triggerbot.
-  - **Tic Tac Toe** - Shows the best move, with auto play or a triggerbot.
+  - **Tic Tac Toe** - Shows the best move, with auto play or a triggerbot, and can tell the party when it's done.
   - **Water Board** - Shows the lever sequence, with auto clicks or a triggerbot.
   - **Creeper Beams** - Marks matching lanterns, with auto shots or a triggerbot.
   - **Blaze** - Shows the shooting order, with auto shots or a triggerbot.

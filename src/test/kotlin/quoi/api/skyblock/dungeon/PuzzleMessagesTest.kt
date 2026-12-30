@@ -37,11 +37,13 @@ class PuzzleMessagesTest {
             "SomeMod » Quiz solved in 28.1s! (25.3)" to Puzzle.QUIZ,
             "Water Board done!" to Puzzle.WATER_BOARD
         )
-        for ((text, puzzle) in messages) assertEquals(
-            PuzzleNews(puzzle, Completed, "Player1", false),
-            PuzzleMessages.read("Party > [MVP+] Player1: $text"),
-            text
-        )
+        for ((text, puzzle) in messages) {
+            assertEquals(
+                PuzzleNews(puzzle, Completed, "Player1", false),
+                PuzzleMessages.read("Party > [MVP+] Player1: $text"),
+                text
+            )
+        }
     }
 
     @Test
@@ -136,6 +138,16 @@ class PuzzleMessagesTest {
         hear("PUZZLE FAIL! Player1 lost Tic Tac Toe! Yikes!")
         hear("PUZZLE SOLVED! Player2 tied Tic Tac Toe! Good job!")
         assertEquals(Completed to "Player2", state(Puzzle.TTT))
+    }
+
+    @Test
+    fun `the game's line corrects the name`() {
+        hear("Party > [MVP+] Player2: Tic Tac Toe done")
+        assertEquals(Completed to "Player2", state(Puzzle.TTT))
+        hear("PUZZLE SOLVED! Player1 tied Tic Tac Toe! Good job!")
+        assertEquals(Completed to "Player1", state(Puzzle.TTT))
+        hear("Party > [MVP+] Player2: Tic Tac Toe done")
+        assertEquals(Completed to "Player1", state(Puzzle.TTT))
     }
 
     @Test
