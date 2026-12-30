@@ -2,7 +2,6 @@ package quoi.module.impl.dungeon.puzzlesolvers.impl
 
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
-import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket
 import net.minecraft.world.entity.decoration.ItemFrame
 import net.minecraft.world.item.MapItem
 import net.minecraft.world.level.block.Blocks
@@ -11,7 +10,6 @@ import net.minecraft.world.phys.Vec3
 import quoi.api.colour.Colour
 import quoi.api.colour.withAlpha
 import quoi.api.events.DungeonEvent
-import quoi.api.events.PacketEvent
 import quoi.api.events.RenderEvent
 import quoi.api.events.TickEvent
 import quoi.api.events.WorldEvent
@@ -55,7 +53,7 @@ object TicTacToeSolver : SettingGroup(PuzzleSolvers, "Tic tac toe"), Repositiona
     ).childOf(::prediction)
     private val announce by switch(
         "Announce completion",
-        desc = "Tells the party once your last move is made, a few seconds before the game does."
+        desc = "Tells the party once the game can't win any more, about 3 seconds before its own message."
     ).asParent()
     private val auto by switch("Auto").asParent()
     private val autoReposition by switch(
@@ -70,9 +68,9 @@ object TicTacToeSolver : SettingGroup(PuzzleSolvers, "Tic tac toe"), Repositiona
     private var lastBoardHash = 0
     private var bestMove: BlockPos? = null
     private var predictedMove: BlockPos? = null
+    private var solved = false
 
     private var lastClick = 0L
-    private val finish = TicTacToeFinish()
     private var shouldReposition = false
     private var repositionStep = 0
     override var repositionTicker: Ticker? = null
@@ -100,12 +98,6 @@ object TicTacToeSolver : SettingGroup(PuzzleSolvers, "Tic tac toe"), Repositiona
                 val colour = if (index == 0) Colour.CYAN else Colour.MINECRAFT_YELLOW
                 ctx.drawWireFrameBox(room.getRealCoords(spot).aabb, colour, depth = true)
             }
-        }
-
-        on<PacketEvent.Sent, ServerboundUseItemOnPacket> {
-            val room = Dungeon.currentRoom ?: return@on
-            val (x, y, z) = room.getRelativeCoords(packet.hitResult.blockPos)
-            if (x == 8 && y in 70..72 && z in 15..17) finish.onOwnMove(System.currentTimeMillis())
         }
 
         on<TickEvent.End> {
@@ -183,8 +175,9 @@ object TicTacToeSolver : SettingGroup(PuzzleSolvers, "Tic tac toe"), Repositiona
                 }
             }
 
-            if (finish.isSolved(board, System.currentTimeMillis())) {
-                Puzzle.TTT.announce(PuzzleStatus.Completed, player.name.string, official = false)
+            if (!solved && isSolved(board)) {
+                solved = true
+                Puzzle.TTT.announce(PuzzleStatus.Completed, null, official = false)
                 // without a "!", or some mods don't recognise it
                 if (announce) ChatUtils.command("pc Tic Tac Toe done")
             }
@@ -229,6 +222,7 @@ object TicTacToeSolver : SettingGroup(PuzzleSolvers, "Tic tac toe"), Repositiona
 
         on<WorldEvent.Change> {
             reset()
+            solved = false
         }
     }
 
@@ -340,27 +334,10 @@ private fun getScore(board: CharArray): Int {
 }
 
 /**
- * Tells when your move has settled the board. The game (X) moves first and last, so with 8 marks only its last move is
- * left. If that one can't win, the puzzle is solved, though the game takes about 3 more seconds to say so.
+ * The game (X) moves first and last, so with 8 marks only its last move is left. If that one can't win, the puzzle is
+ * solved, though the game takes about 3 more seconds to say so.
  */
-internal class TicTacToeFinish {
-    private var ownMove = 0L
-    private var settled = false
-
-    fun onOwnMove(now: Long) {
-        ownMove = now
-    }
-
-    /** `true` once per finished board, and only if the last player move was yours. */
-    fun isSolved(board: CharArray, now: Long): Boolean {
-        val wasSettled = settled
-        settled = board.count { it != EMPTY } >= 8
-        if (!settled || wasSettled || now - ownMove > OWN_MOVE_MS) return false
-        return getScore(CharArray(board.size) { if (board[it] == EMPTY) 'X' else board[it] }) >= 0
-    }
-
-    private companion object {
-        // from your click to its mark on the board; the next player move takes longer, the game moves in between
-        const val OWN_MOVE_MS = 2000L
-    }
+internal fun isSolved(board: CharArray): Boolean {
+    if (board.count { it != EMPTY } != 8) return false
+    return getScore(CharArray(board.size) { if (board[it] == EMPTY) 'X' else board[it] }) >= 0
 }
